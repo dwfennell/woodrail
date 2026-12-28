@@ -32,8 +32,8 @@ import { statusOf, TownLife } from "./game/town-life";
 import { DeliveryVans } from "./game/delivery-vans";
 import { Buses } from "./game/buses";
 import { TownCars } from "./game/town-cars";
-import { plotPrice } from "./game/towns";
-import { hasBank } from "./game/places";
+import { bridgeInWay, pieceSpots } from "./game/far-bridge";
+import { landPrice } from "./game/land-price";
 import { firstFoodNews } from "./game/food-text";
 import { deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, offerOnGrowth, payDelivery, redrawOldOffers } from "./game/rewards";
 import { landmarkOf, schoolTakesFor, placedSchools, schoolGrade } from "./game/landmarks";
@@ -65,8 +65,8 @@ import { attachPassengers, detachPassengers, waitingCap } from "./game/passenger
 import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
 import { secretOfStop } from "./game/secrets";
-import { isSecretKit } from "./track";
-import { centralWhy, countRider } from "./game/grand";
+import { isFarBridge, isSecretKit } from "./track";
+import { centralWhy, countRider, earned as grandEarned, MUSEUM_COINS } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
 import { ChainHintsController } from "./game/chain-hints-controller";
@@ -226,7 +226,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let mode = opening.mode;
   // Stations and depots never move (to take up joint play, or to close a near miss).
   // (And a found secret's halt: the game laid it, where the secret is. src/game/secrets.ts.)
-  const isFixedPiece = (id: number): boolean => [...game.stations.values(), ...game.depots.values(), ...game.ruins.values()].includes(id) || isSecretKit(game.layout.getPiece(id)?.type ?? "straight-216");
+  const isFixedPiece = (id: number): boolean => {
+    const type = game.layout.getPiece(id)?.type ?? "straight-216";
+    return [...game.stations.values(), ...game.depots.values(), ...game.ruins.values()].includes(id) || isSecretKit(type) || isFarBridge(type);
+  };
   /** Has the train lift's first-time tip been shown (on this device)? */
   let liftTipShown = liftTipSeen();
   /** An editor for the world's track and props (props-only edits skip the track's work). */
@@ -692,7 +695,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** The Add land card as things stand: the plot chosen, its price and the coins (src/ui/land-card.ts). */
   function landView(): LandView {
     const game_ = mode === "game";
-    const view: LandView = { job: "add", coins: game_ ? progress.coins : null, note: landNote, plot: null, price: game_ ? plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape)) : null, square: null, steps: [] };
+    const view: LandView = { job: "add", coins: game_ ? progress.coins : null, note: landNote, plot: null, price: game_ ? landPrice(game.landscape, chosen) : null, square: null, steps: [] };
     if (chosen) view.plot = landFacts(landForSale(game.landscape, chosen.px, chosen.pz));
     else view.note ??= ADD_LAND_TEXT;
     return view;
@@ -805,7 +808,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function buyLand(): void {
     if (!chosen) return;
     // Game mode: land costs coins.
-    const price = plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape));
+    const price = landPrice(game.landscape, chosen);
     if (mode === "game") {
       if (progress.coins < price) {
         hud.toast(`That land costs ${price} coins: you have ${progress.coins}. Towns pay for deliveries`, false, 3600);
@@ -1371,8 +1374,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let ticksToasted = false;
   /** Stickers earned now (in `checkGoals`, so about once a second; each is checked only when what it reads changed). */
   function checkStickers(announce: boolean, ticked: boolean): void {
-    // Shown once the core goals are all done: till then earned quietly (a dot on the chip), then one toast a check.
-    const open = goals.current() === null && goals.lockedCount === 0;
+    // Shown once the core goals are all done, or the Dinosaur museum is (it pays for them): till then earned quietly (a dot on the chip), then one toast a check.
+    const open = (goals.current() === null && goals.lockedCount === 0) || grandEarned(game.world, "museum");
     const loud = announce && open && stickersOpen;
     const fresh = stickers.update(game.world, { coins: progress.coins, counts: progress.counts, learned: progress.learned, goalsDone: (id) => goals.isDone(id) }, goals.doneCount, loud ? 1 : Infinity);
     if (fresh.length > 0) {
@@ -1394,7 +1397,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
   function showStickers(): void {
     const earned = stickers.ids();
-    goalsPanel.setStickers({ earned, unseen: earned.filter((id) => !stickersSeen.has(id)), open: stickersOpen });
+    goalsPanel.setStickers({ earned, unseen: earned.filter((id) => !stickersSeen.has(id)), open: stickersOpen, pays: grandEarned(game.world, "museum") ? MUSEUM_COINS : 0 });
   }
   function checkGoals(announce: boolean): void {
     if (mode !== "game" || !playing) return;
@@ -1726,10 +1729,16 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     mode: () => mode,
     progress: () => progress,
     townLife: () => townLife,
+    stickers: () => stickers.count,
     flyTo,
     note,
     checkGoals,
     scheduleSave,
+    // Fireworks over the far end, and the boats' horns, two from one side and one from the other.
+    firstCrossing: (at) => {
+      for (const [ms, pan] of [[300, -0.6], [1100, -0.6], [2600, 0.7]] as const) setTimeout(() => audio.whistle(0.8, pan), ms);
+      wonderDay.show(new Vector3(at.x, 90, at.z), 41, undefined, 1.3);
+    },
     industriesChanged,
   });
 
@@ -2195,6 +2204,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.siteRule =
       mode === "game"
         ? (type, pose, ignoreId, y) =>
+            // (Where the Bridge to the Far Shore is going up, its track to come: src/game/far-bridge.ts.)
+            bridgeInWay(game.world, pieceSpots(type, pose)) ??
             siteWhy(game.landscape, type, pose, (town) => schoolOf(game.world, town, (id) => ignores(ignoreId, id)), plantedCells(game.landscape, game.world.props)) ??
             haltWhy(game.landscape, type, pose) ??
             // (Grand Central stands by the city that's building it: src/game/grand.ts.)

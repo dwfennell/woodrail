@@ -16,7 +16,7 @@ import {
 } from "three";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { rng } from "../../lib/rng";
-import { FEAT_TREE, forEachInPlot, PLOT_DEPTH, PLOT_WIDTH, treeSeed, type Landscape } from "../../landscape";
+import { farPlot, FEAT_TREE, forEachInPlot, PLOT_DEPTH, PLOT_WIDTH, treeSeed, type Landscape } from "../../landscape";
 import { byTile, setCullBox } from "./tiles";
 import type { Materials } from "../materials";
 import { mapBoardGrain } from "../wood-grain";
@@ -28,7 +28,7 @@ const JITTER = 14;
 export const TREE_GREENS = ["#3f8f4a", "#2f7a43", "#5ba356", "#6fae4f", "#4c9a3c"];
 
 /** The turned trees, and the small countryside props (bushes, boulders) that stand and step aside like them. */
-export const TREE_KINDS = ["fir", "ball", "discs", "birch", "apple", "autumn", "willow", "bush", "rock"] as const;
+export const TREE_KINDS = ["fir", "ball", "discs", "birch", "apple", "autumn", "willow", "bush", "rock", "palm"] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 
 export interface TreePlacement {
@@ -53,6 +53,7 @@ export function treePlacements(land: Landscape, plots: readonly number[] = land.
   const g = land.grid;
   const out: TreePlacement[] = [];
   for (const slot of plots) {
+    const far = farPlot(land.coast ?? null, g.plots[slot].px, g.plots[slot].pz);
     forEachInPlot(slot, g.plots[slot], (i, col, row) => {
       if (g.feature[i] !== FEAT_TREE) return;
       const r = rng(treeSeed(land, i, col, row));
@@ -60,7 +61,7 @@ export function treePlacements(land: Landscape, plots: readonly number[] = land.
         x: g.centreX(col) + (r() * 2 - 1) * JITTER,
         z: g.centreZ(row) + (r() * 2 - 1) * JITTER,
         y: g.groundY(i),
-        kind: treeKind(r()),
+        kind: treeKind(r(), far ? FAR_ODDS : KIND_ODDS),
         scale: 0.8 + r() * 0.4,
         lean: r() * MAX_LEAN,
         leanDir: r() * Math.PI * 2,
@@ -73,8 +74,8 @@ export function treePlacements(land: Landscape, plots: readonly number[] = land.
 }
 
 /** Which shape a tree (or prop) is, from a uniform random number: mostly the three turned trees. */
-export function treeKind(v: number): TreeKind {
-  for (const [kind, upTo] of KIND_ODDS) if (v < upTo) return kind;
+export function treeKind(v: number, odds: readonly (readonly [TreeKind, number])[] = KIND_ODDS): TreeKind {
+  for (const [kind, upTo] of odds) if (v < upTo) return kind;
   return "rock";
 }
 
@@ -93,18 +94,27 @@ const KIND_ODDS: readonly (readonly [TreeKind, number])[] = [
   ["rock", 1],
 ];
 
+/** The far shore's (spec 2026-12-24-far-shore.md): palms most, round fruit trees among them, low scrub and rocks. */
+const FAR_ODDS: readonly (readonly [TreeKind, number])[] = [
+  ["palm", 0.62],
+  ["apple", 0.76],
+  ["bush", 0.9],
+  ["rock", 1],
+];
+
 /** The kinds the map plants (autumn trees are left out for now). */
 export const PLANTED_KINDS: readonly TreeKind[] = KIND_ODDS.map(([k]) => k);
 
 const BASE_H = 4;
 const TRUNK_H = 26;
 const BIRCH_H = 36;
+const PALM_H = 44;
 
-type CrownId = "fir" | "ball" | "discs" | "birch" | "willow" | "bush" | "rock";
+type CrownId = "fir" | "ball" | "discs" | "birch" | "willow" | "bush" | "rock" | "palm";
 interface KindLook {
   /** Stands on a round wooden base. */
   base: boolean;
-  trunk: "wood" | "birch" | null;
+  trunk: "wood" | "birch" | "palm" | null;
   crown: CrownId;
   /** Crown colours, picked by the placement's `tint`. */
   palette: readonly string[];
@@ -122,6 +132,7 @@ const LOOKS: Record<TreeKind, KindLook> = {
   willow: { base: true, trunk: "wood", crown: "willow", palette: ["#86b84a", "#9cc356", "#7aae46", "#a9c95e", "#8fbd52"] },
   bush: { base: false, trunk: null, crown: "bush", palette: ["#3a7d3c", "#2f6f38", "#4a8c40", "#3f8445", "#356f30"] },
   rock: { base: false, trunk: null, crown: "rock", palette: ["#9a9a96", "#8a8c8e", "#a8a49c", "#7f8184", "#b0aea8"] },
+  palm: { base: true, trunk: "palm", crown: "palm", palette: ["#4f9a3c", "#5fa844", "#458f45", "#6bb04a", "#57a04f"] },
 };
 const APPLE_REDS = ["#d42a1f", "#c21d1a", "#e0392a"];
 const BIRCH_BARK = "#f2efe8";
@@ -183,6 +194,44 @@ function birchCrown(segments: number, lowDetail: boolean, coarse = false): Buffe
   g.scale(1, 1.75, 1);
   g.translate(0, BASE_H + BIRCH_H + 16, 0);
   return g;
+}
+
+/** A palm's crown: broad carved fronds arching out and down from the trunk's top. */
+function palmCrown(coarse: boolean): BufferGeometry {
+  const parts: BufferGeometry[] = [new SphereGeometry(4.2, 8, 5)];
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const long = i % 2 ? 24 : 28;
+    const f = new SphereGeometry(1, coarse ? 6 : 10, coarse ? 4 : 6);
+    // (Its poles at the leaf's root and tip, so the facets run across it and it bends smoothly.)
+    f.rotateZ(Math.PI / 2);
+    f.scale(long / 2, 1.5, 4.6);
+    f.translate(long / 2, 0, 0);
+    const pos = f.getAttribute("position");
+    for (let k = 0; k < pos.count; k++) {
+      const u = pos.getX(k) / long;
+      pos.setY(k, pos.getY(k) + 3 + 14 * u - 27 * u * u);
+    }
+    f.computeVertexNormals();
+    f.rotateY((i / n) * Math.PI * 2);
+    parts.push(f);
+  }
+  const g = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
+  g.translate(0, BASE_H + PALM_H, 0);
+  return g;
+}
+
+/** A palm's trunk: slimmer to the top, turned in rings. */
+function palmTrunk(lowDetail: boolean): BufferGeometry {
+  const rings = lowDetail ? 1 : 6;
+  const p: Vector2[] = [];
+  for (let i = 0; i < rings; i++) {
+    const r = 5 - (i / rings) * 2;
+    p.push(new Vector2(r - 0.9, (i * PALM_H) / rings), new Vector2(r + 0.3, ((i + 0.85) * PALM_H) / rings));
+  }
+  p.push(new Vector2(2.4, PALM_H));
+  return new LatheGeometry(p, 8).translate(0, BASE_H, 0);
 }
 
 /** A white birch trunk with dark bark marks painted in vertex colours (for `paint`). */
@@ -299,6 +348,8 @@ function crownGeometry(id: CrownId, round: number, lowDetail: boolean, coarse = 
       return bushCrown(lowDetail, coarse);
     case "rock":
       return rockCrown(lowDetail, coarse);
+    case "palm":
+      return palmCrown(lowDetail || coarse);
   }
 }
 
@@ -392,6 +443,9 @@ export function buildTrees(placements: readonly TreePlacement[], mats: Materials
   let birchTrunks: InstancedMesh | null = null;
   const nBirch = count((l) => l.trunk === "birch");
   if (nBirch) birchTrunks = make(shape(`birch:${lowDetail}`, () => birchTrunk(lowDetail)), lowDetail ? crownMat : mats.paint, nBirch);
+  let palmTrunks: InstancedMesh | null = null;
+  const nPalms = count((l) => l.trunk === "palm");
+  if (nPalms) palmTrunks = make(shape(`palm-trunk:${lowDetail}`, () => mapBoardGrain(palmTrunk(lowDetail))), woodMat, nPalms);
   let appleMesh: InstancedMesh | null = null;
   const nApples = count((l) => !!l.apples);
   if (nApples) appleMesh = make(shape(`apples:${lowDetail}`, () => apples(lowDetail)), crownMat, nApples, () => shape("apples:coarse", () => apples(false, true)));
@@ -424,6 +478,7 @@ export function buildTrees(placements: readonly TreePlacement[], mats: Materials
     if (l.base && bases) parts.push(slot(bases, false));
     if (l.trunk === "wood" && trunks) parts.push(slot(trunks, true));
     if (l.trunk === "birch" && birchTrunks) parts.push(slot(birchTrunks, true, lowDetail ? BIRCH_BARK : undefined));
+    if (l.trunk === "palm" && palmTrunks) parts.push(slot(palmTrunks, true));
     parts.push(slot(crowns.get(l.crown)!, true, l.palette[t.tint % l.palette.length]));
     if (l.apples && appleMesh) parts.push(slot(appleMesh, true, APPLE_REDS[t.tint % APPLE_REDS.length]));
     return parts;

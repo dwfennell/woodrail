@@ -222,6 +222,12 @@ export const DEPOT_LAYOUT: Record<DepotRole, DepotLayout> = {
     },
     trackT: 60,
   },
+  cocoagrove: {
+    pad: { t: 108, l: 72, w: 196, d: 84 },
+    crane: { kind: "jib", t: 60, l: 40, height: 72 },
+    piles: { cocoa: { t: 60, l: 66, y: YARD, across: 3, rows: 2, axis: "t" } },
+    trackT: 60,
+  },
   orchard: {
     pad: { t: 108, l: 72, w: 196, d: 84 },
     crane: { kind: "jib", t: 60, l: 40, height: 72 },

@@ -139,6 +139,9 @@ export function payFor(kind: CargoKind, status: TownStatus): number {
   return (status.wants[kind] ?? 0) > 0 || FULL_PAY.has(kind) || (status.specialty === "market" && FOODS.has(kind)) ? price : Math.ceil(price / 2);
 }
 
+/** Coins for a plot of the far shore, however much land the map has (spec 2026-12-24-far-shore.md). */
+export const FAR_PLOT_PRICE = 600;
+
 /**
  * Coins for the next plot of land: dearer the more land you have (a new game's land is four plots); with a bank, a
  * quarter less. From `DEAR_PLOTS` held on, a third dearer each (spec 2026-11-28-late-game-coin-sinks.md, E: land stays

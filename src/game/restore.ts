@@ -257,11 +257,11 @@ export function nearestRuin(land: Landscape, role: SiteRole, from: readonly { x:
 }
 
 /** What each kind of old industry does, in a word for its payoff line ("It grows grain"). */
-const WORKING: Record<SiteRole, Msg> = { farm: msg("The farm is working!"), quarry: msg("The quarry is working!"), mine: msg("The mine is working!"), harbour: msg("The harbour is working!") };
+const WORKING: Record<SiteRole, Msg> = { farm: msg("The farm is working!"), quarry: msg("The quarry is working!"), mine: msg("The mine is working!"), harbour: msg("The harbour is working!"), cocoagrove: msg("The cocoa orchard is working!") };
 
 /** What it makes: "It grows grain." */
 function makesText(role: SiteRole, goods: string): string {
-  if (role === "farm") return tr("It grows {goods}.", { goods });
+  if (role === "farm" || role === "cocoagrove") return tr("It grows {goods}.", { goods });
   return role === "quarry" ? tr("It cuts {goods}.", { goods }) : tr("It digs up {goods}.", { goods });
 }
 

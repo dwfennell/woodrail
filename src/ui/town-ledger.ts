@@ -1,8 +1,8 @@
+import { tr } from "../i18n";
 import type { TownLedger } from "../game/town-ledger";
 import type { TownTab } from "../game/town-next";
 import { el } from "./dom";
 import { skylineSvg } from "./town-skyline";
-import { tr } from "../i18n";
 
 /** What the card's rows and buttons do when tapped. */
 export interface LedgerActions {
@@ -201,6 +201,7 @@ export function drawLedger(box: HTMLElement, v: TownLedger, town: { id: number; 
       rows.append(row(v.school.name, v.school.note, () => on.school(id)));
     }
     if (v.market > 1) rows.append(row("Market", "pays extra for goods"));
+    if (v.far) rows.append(row(tr("Far shore"), tr("pays half as much again for goods")));
     if (v.road) rows.append(row("Road", `${v.road}: grows faster`));
     if (v.van) rows.append(row("Van", v.van));
     if (v.bus) rows.append(row("Bus", v.bus));

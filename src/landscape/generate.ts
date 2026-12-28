@@ -1,7 +1,7 @@
 import { rng } from "../lib/rng";
 import type { Pose } from "../track";
 import { growTown } from "../roads/grow-town";
-import { coastNear, coastOf, SAND, shoreDistance, type Coast } from "./coast";
+import { coastNear, coastOf, farPlot, SAND, shoreDistance, type Coast } from "./coast";
 import { BORDER_BAND, hashInts, regionStubs, STUB_DEPTH, type Region, type Stub } from "./edges";
 import {
   CELL,
@@ -71,6 +71,8 @@ export interface Town {
    * grass, so a house taken to the edge and back leaves the town as it was.
    */
   claimed?: number[];
+  /** On the far shore (landscape/coast.ts `farPlot`): it pays more for goods (Game mode, `FAR_PAYS`), its houses white. */
+  far?: true;
   /**
    * Its station upgraded in place to a big station's kit (Game mode, src/game/station-upgrade.ts): the kit's model is
    * drawn instead of the station house and its sign.
@@ -96,7 +98,7 @@ export interface Depot {
 }
 
 /** The industries whose old yards stand on the map (see `MapSite`). */
-export const SITE_ROLES = ["farm", "quarry", "mine", "harbour"] as const;
+export const SITE_ROLES = ["farm", "quarry", "mine", "harbour", "cocoagrove"] as const;
 export type SiteRole = (typeof SITE_ROLES)[number];
 
 /**
@@ -378,9 +380,11 @@ function attemptRegion(seed: number, region: Region, starter: boolean, attempt: 
     });
   }
 
-  const placed = placeTowns(random, region, starter, siteRoom, area);
+  // (The far shore's land is made bare: its towns, small ones that fit by the beach, come with its extras, `farTowns`.)
+  const far = area === 1 && farPlot(coastOfMap, region.px0, region.pz0);
+  const placed = far ? [] : placeTowns(random, region, starter, siteRoom, area);
   // (The depots placed among all the towns placed, so they stand where they always did.)
-  const depots = placeDepots(local, seed, placed, region, starter, siteRoom, area);
+  const depots = far ? [] : placeDepots(local, seed, placed, region, starter, siteRoom, area);
   const towns = starter ? keepStarterTowns(placed, starterTowns) : placed;
   const protectedCells = new Set<number>();
 

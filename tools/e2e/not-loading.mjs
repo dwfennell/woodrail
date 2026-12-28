@@ -118,13 +118,17 @@ if (!(await p.evaluate(() => window.woodrail.hud.engineCardOpen))) await p.evalu
 // Sent on (its lever, as Go sets it: Go is e2e:touch's).
 await p.evaluate((e) => window.woodrail.sim.setLever(e, 1), setup.engine);
 const status = () => p.evaluate(() => document.querySelector(".engine-card .engine-status")?.textContent ?? "");
-await p.waitForFunction(() => /^Not loading/.test(document.querySelector(".engine-card .engine-status")?.textContent ?? ""), null, { timeout: 90000 }).catch(() => {}); // (Two frames in 20 s on a slow machine: still "Starting".)
-const said = await status();
-const box = await p.evaluate(() => {
+// (The words and their size read as they're seen, in one step: just sent on, the train may be "Starting" again a moment
+// after (`STARTING_FOR_S`, src/game/engine-status.ts), which a second read on a slow machine saw instead.)
+const readStatus = (want) => {
   const s = document.querySelector(".engine-card .engine-status");
+  const said = s?.textContent ?? "";
+  if (want && !said.startsWith(want)) return null;
   const r = s.getBoundingClientRect();
-  return { lines: Math.round(r.height / parseFloat(getComputedStyle(s).lineHeight)), right: r.right };
-});
+  return { said, lines: Math.round(r.height / parseFloat(getComputedStyle(s).lineHeight)), right: r.right };
+};
+// (Two frames in 20 s on a slow machine: still "Starting".)
+const { said, ...box } = await p.waitForFunction(readStatus, "Not loading", { timeout: 90000 }).then((h) => h.jsonValue(), () => p.evaluate(readStatus));
 check("the card says why it won't load at the sawmill: the workshop is full", /^Not loading planks at the sawmill( \d+)?: the workshop( \d+)? is full$/.test(said), JSON.stringify(said));
 check("…in two lines at most, on the phone", box.lines >= 1 && box.lines <= 2 && box.right > 0 && box.right <= 390, JSON.stringify(box));
 await p.evaluate(() => (window.woodrail.paused = true));

@@ -8,7 +8,7 @@
 //   3. The old harbour's plot (-2, -2: far from the start, a harbour, a river and hills), chosen by a tap on its badge,
 //      is drawn within the bound as it would be if bought (the payoff): the plot shown in the land around, its harbour
 //      ruin built (the ruins view's tile for it, as land around), and its river's felt drawn.
-//   4. The land around is made once: all 29 plots drawn in the end, and not made again for the same map
+//   4. The land around is made once: all 37 plots drawn in the end, and not made again for the same map
 //      (`aroundToken` steps once a load).
 // Times are the page's own clock, from the tap's pointerdown: a busy page answers the test late, not the player.
 // Pictures go to the out dir (default e2e-out/plots-ready).
@@ -29,7 +29,7 @@ const PLOT = { px: -2, pz: -2 };
 /**
  * The chosen plot is drawn within this long of the tap (s, the page's clock), or `BOUND_FRAMES` of this page's drawn
  * frames if that's longer. Measured on the dev server (SwiftShader, no throttling): 2.8 s, where before it waited for
- * all 29 plots, about 75 s; set at about three and a half times that, to still fail if it's made in turn again.
+ * all of its then 29 plots, about 75 s; set at about three and a half times that, to still fail if it's made in turn again.
  */
 const BOUND_S = 10;
 /**
@@ -302,10 +302,11 @@ await shot(p, `${OUT}/1-chosen-drawn.png`);
 if (!before.drawn) check("…drawn ahead of the rest: the land around was still being made", got.preparingWhenDrawn === true, JSON.stringify(got));
 else console.log("  (it was drawn before its tap: chosen first is step 2's)");
 
-// 4. Made once for the load: all of it drawn, the land around not made again.
+// 4. Made once for the load: all of it drawn, the land around not made again. (37 plots: 29 within a plot of its land,
+// and a row of 8 more out to the far side of the far shore, `plotsAround`.)
 await p.waitForFunction(() => !window.woodrail.aroundPreparing, null, { timeout: 600000, polling: 500 });
 const end = await p.evaluate(() => ({ runs: window.woodrail.aroundToken, shown: window.woodrail.landscapeView.aroundShownCount() }));
-check("all the land around is drawn in the end (29 plots)", end.shown === 29, JSON.stringify(end));
+check("all the land around is drawn in the end (37 plots)", end.shown === 37, JSON.stringify(end));
 check("…made once since the map loaded, not again", end.runs === runs0, JSON.stringify({ runs0, ...end }));
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

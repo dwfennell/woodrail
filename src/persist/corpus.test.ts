@@ -82,7 +82,7 @@ describe("the save corpus: every save in the repo loads and round-trips", () => 
     for (let v = MIGRATES_FROM; v <= SAVE_VERSION; v++) expect(versions.has(v), `a v${v} save`).toBe(true);
   });
 
-  it("gives the towns of a save from before roofs had colours more than red ones", () => {
+  it("gives the towns of a save from before roofs had colours more than one roof colour", () => {
     const e = entries.find((x) => x.file.endsWith("2026-11-23-teal-line-double-track.txt"))!;
     const roofs = (variants: (number | undefined)[]) => new Set(variants.map((v) => Math.floor((v ?? 0) / ROW_BODIES.length)));
     const old = (e.save as { props: { building?: number; variant?: number }[] }).props.filter((p) => p.building !== undefined);

@@ -64,6 +64,7 @@ export function edgeContract(seed: number, vertical: boolean, px: number, pz: nu
   if (coast) {
     const other = vertical ? { px: px - 1, pz } : { px, pz: pz - 1 };
     const dry = (k: number) => {
+      // (Nor over the far shore: it's all past the coast, and dry.)
       if (seaPlot(coast, px, pz) || seaPlot(coast, other.px, other.pz)) return false;
       for (let d = -STUB_DEPTH - 1; d <= STUB_DEPTH; d++) {
         const col = vertical ? px * PLOT_COLS + d : px * PLOT_COLS + k;

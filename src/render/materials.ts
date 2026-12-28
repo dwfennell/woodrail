@@ -2,6 +2,7 @@ import { Color, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } 
 import type { Texture } from "three";
 import { withRowColours } from "./row-paint";
 import { isRoofPaint, stained } from "./woodblock";
+import { withFarGold } from "./far-gold";
 import { beechTextures, feltTextures, feltTileTextures, mottleTexture, stitchTexture, type SurfaceTextures } from "./textures";
 
 export interface Materials {
@@ -115,7 +116,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
 
   const mottle = mottleTexture();
   const feltTiles = feltTileTextures(small);
-  const feltMaterial = (color: string, repeat: number, sheen: string, mottleStrength: number, warmth = 0) => {
+  const feltMaterial = (color: string, repeat: number, sheen: string, mottleStrength: number, warmth = 0, gold = 0) => {
     const t = feltTextures(anisotropy, color, repeat, feltTiles);
     const m = new MeshPhysicalMaterial({
       // (The felt's colour: its map is a speckle every felt shares.)
@@ -128,11 +129,11 @@ export function createMaterials(anisotropy: number, small = false): Materials {
       sheenRoughness: 0.8,
       sheenColor: new Color(sheen),
     });
-    return withWorldMottle(m, mottle, 1400, mottleStrength, warmth);
+    return withFarGold(withWorldMottle(m, mottle, 1400, mottleStrength, warmth), gold);
   };
   // Felt textures tile in uv space: the ground, river and road uvs are in mm / FELT_TILE; the hem strips span 0..1.
-  const felt = feltMaterial("#477834", 1, "#8fbf6a", 0.18, 0.55);
-  const meadowFelt = feltMaterial("#54883d", 1, "#a0cc76", 0.08);
+  const felt = feltMaterial("#477834", 1, "#8fbf6a", 0.18, 0.55, 1);
+  const meadowFelt = feltMaterial("#54883d", 1, "#a0cc76", 0.08, 0, 1);
   const hemFelt = feltMaterial("#2f5223", 24, "#6f9a55", 0.05);
   const riverFelt = feltMaterial("#2a63a0", 1, "#86b4e8", 0.08);
   const roadFelt = feltMaterial("#8d8a82", 1, "#e8e4da", 0.05);
@@ -142,14 +143,14 @@ export function createMaterials(anisotropy: number, small = false): Materials {
   // Building blocks are bare, unvarnished beech: matte, and a cheap shader for the hundreds on screen.
   const blockWood = new MeshStandardMaterial({ map: beech.map, roughnessMap: beech.roughnessMap, bumpMap: beech.bumpMap, bumpScale: 0.5, roughness: 0.92 });
   // Opaque sage paint: the grain catches light in relief, while the bare sides show its colour.
-  const blockTop = stained(new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.6, bumpMap: beech.bumpMap, bumpScale: 0.35 }), beech.map, { plain: small });
+  const blockTop = withFarGold(stained(new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.6, bumpMap: beech.bumpMap, bumpScale: 0.35 }), beech.map, { plain: small }), 0.75);
 
   const held = withRim(woodMaterial(beech, 0.6));
 
   // (The land's own finish, so they match it, and share the shaders its blocks wear far out: see `setFar`.)
   const scenery: SceneryMaterials = {
     wood: new MeshStandardMaterial({ map: beech.map, roughness: 0.9 }),
-    top: stained(new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.65 }), beech.map, { plain: small }),
+    top: withFarGold(stained(new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.65 }), beech.map, { plain: small }), 0.75),
     crown: new MeshStandardMaterial({ roughness: 0.45 }),
   };
 

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { dateText } from "../game/calendar";
 import { EXPLAINER_TITLES, type ExplainerId } from "./explainer-keys";
 import { GOALS, type Goal, type GoalProgress } from "../game/goals";
@@ -19,8 +20,10 @@ const THEMES: readonly [StickerTheme, string][] = [
 export interface StickersShown {
   earned: readonly string[];
   unseen: readonly string[];
-  /** The core goals done: the tab shows (before, a sticker earned is only a dot on the chip). */
+  /** The core goals done, or the Dinosaur museum: the tab shows (before, a sticker earned is only a dot on the chip). */
   open: boolean;
+  /** Coins a month the Dinosaur museum pays for each (0 or none: it isn't finished). */
+  pays?: number;
 }
 
 /** A sticker's ticket line: how to earn it (a hidden one not yet earned: its hint). */
@@ -509,7 +512,7 @@ export class GoalsPanel {
 
   /** The stickers earned and seen, and whether the tab shows yet (cheap when unchanged: called with every goals check). */
   setStickers(shown: StickersShown): void {
-    const key = `${shown.open}|${shown.earned.join(",")}|${shown.unseen.join(",")}`;
+    const key = `${shown.open}|${shown.pays ?? 0}|${shown.earned.join(",")}|${shown.unseen.join(",")}`;
     if (key === this.stickersKey) return;
     this.stickersKey = key;
     this.stickers = shown;
@@ -550,7 +553,9 @@ export class GoalsPanel {
     const ticket = picked
       ? `<p class="sticker-ticket"><b>${escapeHtml(picked.hidden && !earned.has(picked.id) ? "???" : picked.title)}</b> ${escapeHtml(stickerTicket(picked, earned.has(picked.id)))}</p>`
       : `<p class="sticker-ticket hint">Tap a sticker to see how to earn it.</p>`;
-    this.stickersPane.innerHTML = `<p class="stickers-count">🌟 ${earned.size} / ${STICKERS.length} stickers</p>${ticket}${groups.join("")}`;
+    const each = this.stickers.pays ?? 0;
+    const pays = each > 0 ? `<p class="sticker-ticket hint museum-pays">${tr("🦕 Your museum pays {each} coins a month for each: {total} a month now.", { each, total: each * earned.size })}</p>` : "";
+    this.stickersPane.innerHTML = `<p class="stickers-count">🌟 ${earned.size} / ${STICKERS.length} stickers</p>${pays + ticket}${groups.join("")}`;
   }
 
   /** The journal changed: the badge, and the list if it's showing. */

@@ -13,6 +13,8 @@ import {
   PLOT_COLS,
   PLOT_ROWS,
   reachable,
+  farPlot,
+  farTowns,
   shoreDistance,
   SITE_TOWN_SPACING,
   siteRoomIn,
@@ -78,10 +80,10 @@ const SECOND_SITE = 0.4;
 export const EXTRA_TOWN_CHANCE = { coast: 1, river: 0.6, inland: 0.3 } as const;
 
 /** A ruin's role, by name, for cards and the land card. */
-export const SITE_NAMES: Record<SiteRole, Msg> = { farm: msg("farm"), quarry: msg("quarry"), mine: msg("mine"), harbour: msg("harbour") };
+export const SITE_NAMES: Record<SiteRole, Msg> = { farm: msg("farm"), quarry: msg("quarry"), mine: msg("mine"), harbour: msg("harbour"), cocoagrove: msg("cocoa orchard") };
 
 /** Each as its ruin is called. */
-export const OLD_SITES: Record<SiteRole, Msg> = { farm: msg("Old farm"), quarry: msg("Old quarry"), mine: msg("Old mine"), harbour: msg("Old harbour") };
+export const OLD_SITES: Record<SiteRole, Msg> = { farm: msg("Old farm"), quarry: msg("Old quarry"), mine: msg("Old mine"), harbour: msg("Old harbour"), cocoagrove: msg("Old cocoa orchard") };
 
 /** What clearing a ruin costs (Game mode): a few coins. */
 export const CLEAR_PRICE = 10;
@@ -556,7 +558,12 @@ export function addPlotExtras(land: Landscape, px: number, pz: number, sites = t
   // A town first, near the water (a harbour town by the sea), if the plot gets one and its site still fits beside it:
   // else the town tries its next best spot, and then gives way to the site (every plot has a site).
   let first: MapSite | null = null;
-  if (random() < chance) {
+  // (The far shore: its own number of towns, whether or not an old industry fits beside one.)
+  if (farPlot(land.coast ?? null, px, pz)) {
+    for (let n = farTowns(land.coast!, px, pz); n > 0; n--) if (addTown(0)) land.towns[land.towns.length - 1].far = true;
+    // (The plot with no town has the old cocoa orchard: what makes it worth buying.)
+    if (farTowns(land.coast!, px, pz) === 0) first = firstSite(land, region, ["cocoagrove"], random, plot, { exhaustive: true }, out) ?? firstSite(land, region, ["cocoagrove"], random, plot, { exhaustive: "every" }, out);
+  } else if (random() < chance) {
     for (let skip = 0; skip < TOWN_TRIES && !first; skip++) {
       const keep = snapshotRegion(land);
       if (!addTown(skip)) break;
@@ -638,6 +645,7 @@ const RESOURCE: Record<SiteRole, { what: Msg; icon: string }> = {
   quarry: { what: msg("Hillside"), icon: "⛰️" },
   mine: { what: msg("Hillside"), icon: "⛰️" },
   harbour: { what: msg("Water"), icon: "🌊" },
+  cocoagrove: { what: msg("Warm ground"), icon: "🫘" },
 };
 
 /** The blueprint that opens a kind of site (its industry's), by name: "Farming", "Quarries". */
@@ -764,12 +772,13 @@ export interface LandFact {
   why: string | null;
 }
 
-const SITE_ICONS: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓" };
+const SITE_ICONS: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓", cocoagrove: "🫘" };
 
 /** "an old farm", "2 old quarries". */
 function oldSites(role: SiteRole, n: number): string {
   if (role === "farm") return trn(n, "an old farm", "{n} old farms");
   if (role === "quarry") return trn(n, "an old quarry", "{n} old quarries");
+  if (role === "cocoagrove") return trn(n, "an old cocoa orchard", "{n} old cocoa orchards");
   return role === "mine" ? trn(n, "an old mine", "{n} old mines") : trn(n, "an old harbour", "{n} old harbours");
 }
 
@@ -786,7 +795,7 @@ export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean
   else if (land.towns.length > 0) facts.push({ icon: "🌆", text: trn(land.towns.length, "a town", "{n} towns"), why: townWhy });
   // Old sites: "an old farm", "2 old quarries".
   const sites = (land.sites ?? []).filter((s) => !s.cleared);
-  for (const role of ["farm", "quarry", "mine", "harbour"] as const) {
+  for (const role of ["farm", "quarry", "mine", "harbour", "cocoagrove"] as const) {
     const n = sites.filter((s) => s.role === role).length;
     if (n > 0) facts.push({ icon: SITE_ICONS[role], text: oldSites(role, n), why: n === 1 ? tr("Restore it for half the price of a new one") : tr("Restore them for half the price of new ones") });
   }

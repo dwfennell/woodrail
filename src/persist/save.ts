@@ -5,7 +5,7 @@ import { err, ok, type Result } from "../lib/result";
 import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, summitPlan, syncMapDepots, type World } from "../game/world";
 import type { GameMode } from "../game/modes";
 import { PropStore } from "../props/store";
-import { addTownProps, healTownSquares, reroofOldTowns } from "../props/towns";
+import { addTownProps, healTownSquares, repaintOldTowns, varyOldShops } from "../props/towns";
 import { CAR_LOOKS, Sim, trainKey } from "../sim";
 import { loadLog, saveLog } from "../economy/history";
 import type { Bag } from "../economy/goods";
@@ -16,7 +16,7 @@ import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
 import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
-import { FIRST_GRANDS, planKey } from "../game/grand";
+import { planKey } from "../game/grand";
 import { specialtyOf } from "../game/specialty";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
@@ -674,14 +674,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
     economy.placePlans.set(townId, { id, got });
   }
-  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started, so the plans after
-  // the map's first `FIRST_GRANDS` are the ones that take more goods, `big`.)
+  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started.)
   for (const [id, townId, stage, bag, prop, riders] of save.grandPlans ?? []) {
     if (!isTown(townId) || economy.grandPlans.has(planKey(id, townId))) continue;
     const got: Bag = {};
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
-    const big = economy.grandPlans.size >= FIRST_GRANDS;
-    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}), ...(big ? { big } : {}) });
+    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}) });
   }
   for (const [townId, id, from] of save.specialties ?? []) {
     const s = specialtyOf(id);
@@ -838,8 +836,10 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   healTownSquares(landscape, props);
   // Saves from before towns were built from catalogue models: their buildings get their models now.
   addTownProps(landscape, props);
-  // Saves from before roofs had colours: every roof in town was red. They get their towns' colours now.
-  reroofOldTowns(landscape, props);
+  // Saves from before each town had a palette of its own: their houses are painted in it now.
+  repaintOldTowns(landscape, props);
+  // Saves from when a town's shops were all alike: they get their kinds now.
+  varyOldShops(landscape, props);
   const world: World = { layout, sim, landscape, stations, depots, economy, props, ruins };
   // A save from before the map's sites and extra towns gains them on the land it owns, where nothing of the player's is
   // in the way (`addSitesToOldSave`). No new save version: `sites` is simply missing from such a save.

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 /**
  * The bar at the foot while a grand project's site is being placed, before it's paid for (spec
  * 2026-11-22-grand-placement.md, step 2): what it is and where, ⟳ to turn it, Cancel, and Build here with its price.
@@ -14,6 +15,7 @@ export class SiteBar {
   readonly el = document.createElement("div");
   private readonly text = document.createElement("div");
   private readonly buildBtn = document.createElement("button");
+  private readonly turnBtn: HTMLButtonElement;
 
   constructor(
     private readonly hud: HTMLElement,
@@ -25,6 +27,7 @@ export class SiteBar {
     const row = document.createElement("div");
     row.className = "site-row";
     const turn = button("chip site-turn", "⟳", actions.turn);
+    this.turnBtn = turn;
     turn.title = "Turn it";
     turn.setAttribute("aria-label", "Turn it");
     const cancel = button("chip text site-cancel", "Cancel", actions.cancel);
@@ -39,8 +42,10 @@ export class SiteBar {
   }
 
   /** Up, for project `name` (its icon) by `town`, at `coins`. */
-  show(icon: string, name: string, town: string, coins: number): void {
-    this.text.textContent = `${icon} Drag the ${name} where you'd like it by ${town}`;
+  show(icon: string, name: string, town: string, coins: number, along = false): void {
+    // (`along`: it slides along the shore, and doesn't turn.)
+    this.text.textContent = along ? tr("🌉 Slide the Bridge to the Far Shore along the shore to where you'd like it") : `${icon} Drag the ${name} where you'd like it by ${town}`;
+    this.turnBtn.hidden = along;
     this.buildBtn.textContent = `Build here · 🪙 ${coins}`;
     this.el.hidden = false;
     this.hud.classList.add("siting");

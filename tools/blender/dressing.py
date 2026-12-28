@@ -430,6 +430,74 @@ def statue(k):
     return g
 
 
+# ——— The town square (a station's front: `buildSquare` in src/render/dressing/buildings.ts) ———
+
+
+def square_stall(k):
+    """A market stall 24 wide, its counter toward +z: a trestle of crates under a striped awning (slot "awning")."""
+    g = Node()
+    for x in (-10.5, 10.5):
+        for z, h in ((-5, 21), (5, 18)):
+            g.add(k.cyl(k.wood, 0.7, h, x, 0, z, 0.7, 8))
+    g.add(k.box(k.wood, 22, 1.4, 8, 0.4, 0, 6.4, 1.5))
+    g.add(k.box(k.paint(CREAM), 21, 5.6, 0.8, 0.2, 0, 0.8, 5))
+    for i, c in enumerate(("#c8442f", "#e6b52c", "#4f9a48")):
+        x = -6.8 + i * 6.8
+        g.add(k.box(k.paint("#c99a5b"), 5.8, 1.8, 5.8, 0.3, x, 7.8, 1.6))
+        for dx, dz in ((-1.4, -1.2), (1.4, -1.0), (0, 1.4)):
+            g.add(k.ball(k.paint(c), 1.4, x + dx, 9.0, 1.6 + dz))
+    for i in range(6):
+        stripe = k.box(k.paint(slot("awning") if i % 2 == 0 else CREAM), 4.2, 1.0, 13.6, 0.2, -10.5 + i * 4.2, 0, 0)
+        pivot = Node()
+        pivot.add(stripe)
+        pivot.position.set(0, 19.4, 0.2)
+        pivot.rotation.x = 0.28
+        g.add(pivot)
+    return g
+
+
+def square_tree(k):
+    """A round tree in a ring seat, 24 across."""
+    g = Node()
+    g.add(k.lathe(k.wood, [(8.4, 0), (11.6, 0), (11.6, 5.0), (12.2, 5.4), (12.2, 6.4), (7.6, 6.4), (7.6, 5.4), (8.4, 5.0), (8.4, 0)], 0, 0, 0, 20))
+    g.add(k.cyl(k.paint("#6d4a2f"), 7.8, 4.2, 0, 0, 0, 7.8, 16))
+    g.add(k.cyl(k.wood, 1.8, 18, 0, 4, 0, 1.4, 10))
+    g.add(k.ball(k.paint("#4b9a3f"), 11.5, 0, 29, 0))
+    return g
+
+
+def square_pump(k):
+    """A village's pump: a turned post with a brass spout toward +z over a stone trough, and its handle."""
+    green = k.paint(IRON)
+    stone = k.paint(STONE)
+    g = Node()
+    g.add(k.lathe(stone, [(0.0, 0), (11, 0), (11, 1.6), (0.0, 1.6)], 0, 0, 0, 24))
+    g.add(k.lathe(green, [(0.0, 1.6), (3.4, 1.6), (3.4, 3), (2.4, 4), (2.2, 17), (3.2, 18), (3.0, 20), (0.9, 23), (0.0, 23)], 0, 0, -3.5, 16))
+    g.add(k.ball(k.paint(GOLD), 1.2, 0, 23.6, -3.5))
+    g.add(k.box(k.paint(GOLD), 1.6, 1.6, 6, 0.6, 0, 13, 0.4))
+    arm = k.box(green, 9, 1.1, 1.1, 0.4, 4.6, 0, 0)
+    pivot = Node()
+    pivot.add(arm)
+    pivot.position.set(1.6, 18.2, -3.5)
+    pivot.rotation.z = -0.5
+    g.add(pivot)
+    g.add(k.box(stone, 11, 5, 6.4, 0.8, 0, 1.6, 4.4))
+    g.add(k.box(k.paint("#7cc0e0"), 9, 0.5, 4.4, 0.1, 0, 6.3, 4.4))
+    return g
+
+
+def square_column(k):
+    """A city's column: a turned pillar on three steps, a gold ball on top."""
+    stone = k.paint(STONE)
+    g = Node()
+    for i, w in enumerate((22, 17.5, 13)):
+        g.add(k.box(stone, w, 2, w, 0.5, 0, i * 2, 0))
+    g.add(k.box(k.paint("#bdb6a8"), 9, 7, 9, 0.6, 0, 6, 0))
+    g.add(k.lathe(stone, [(0.0, 13), (4.2, 13), (4.2, 14), (3.2, 15.5), (2.6, 46), (3.8, 48), (4.4, 48.6), (4.4, 50), (0.0, 50)], 0, 0, 0, 20))
+    g.add(k.ball(k.paint(GOLD), 3.6, 0, 52.8, 0))
+    return g
+
+
 # ——— Industries (Game mode's depots) ———
 #
 # Authored in the depot's own frame, as src/render/depot-view.ts lays a depot out: the origin is the depot track
@@ -1620,6 +1688,10 @@ PARTS = [
     ("busstop", bus_stop),
     ("fountain", fountain),
     ("statue", statue),
+    ("square-stall", square_stall),
+    ("square-tree", square_tree),
+    ("square-pump", square_pump),
+    ("square-column", square_column),
     ("industry-workshop", industry_workshop),
     ("industry-sawmill-shed", industry_sawmill_shed),
     ("industry-saw-blade", industry_saw_blade),
@@ -1665,6 +1737,7 @@ LEAN = {
     "door", "flower-box", "chimney-top",
     "bench", "busstop", "conductor", "fountain", "lamp", "peg-doll", "peg-doll-hat",
     "phone", "planter", "porter", "postbox", "station-bench", "station-clock", "statue", "traveller",
+    "square-column", "square-pump", "square-stall", "square-tree",
 }
 
 # Industries both modes show (the map's own forest yards and sawmills): in dressing.glb with the rest.
