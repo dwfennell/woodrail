@@ -494,7 +494,7 @@ export function trayTabs(mode: GameMode): TrayTab[] {
 
 /**
  * Shelves of catalogue models as tray groups, named from the catalogue (loads the files they're in).
- * (Its names aren't marked by `msg` yet: they're said in English.)
+ * (Its names are listed for translation in src/catalogue/model-names.ts.)
  */
 export async function propGroups(shelves: readonly PropShelf[]): Promise<TrayGroup[]> {
   const names = new Map<string, string>();
