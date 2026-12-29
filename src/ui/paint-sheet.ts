@@ -130,7 +130,7 @@ export class PaintSheet {
     swatch("", tr("As it came"), "#2d6b3f", "#c8442f", current === "" ? "✓" : tr("Free||costs nothing"), current === "" ? "have" : "paint");
     for (const l of LIVERIES) {
       const s = paintState(p, l, current);
-      const note = s === "have" ? "✓" : s === "locked" ? `🔒 ${townLevel(l.level).name}` : `${l.price} 🪙`;
+      const note = s === "have" ? "✓" : s === "locked" ? `🔒 ${say(townLevel(l.level).name)}` : `${l.price} 🪙`;
       swatch(l.id, say(l.label), l.body, l.trim, note, s, l.stripe);
     }
     const go = document.createElement("button");

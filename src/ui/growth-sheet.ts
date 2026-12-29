@@ -1,3 +1,4 @@
+import { tr, trn } from "../i18n";
 import type { CardView } from "../game/rewards";
 
 /** What the growth sheet shows: the first offer waiting (its town, its cards as they read now), and how many more wait. */
@@ -24,7 +25,7 @@ const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function sheetTitle(offers: readonly { from: string }[], k = 0): string {
   const from = offers[k].from;
   const again = offers.slice(0, k).some((o) => o.from === from);
-  return `${from} grew${again ? " again" : ""}! Pick one`;
+  return again ? tr("{town} grew again! Pick one", { town: from }) : tr("{town} grew! Pick one", { town: from });
 }
 
 /** The sheet's inside: its title, a close button, and the cards (one button each, at least 44 px: a large tap). */
@@ -35,8 +36,8 @@ export function growthSheetHtml(v: GrowthSheetView): string {
         `<button type="button" class="gs-card gs-${c.kind}${c.ok ? "" : " held"}" data-card="${i}"${c.ok ? "" : ` aria-disabled="true"`}><span class="gs-icon" aria-hidden="true">${c.icon}</span><span class="gs-amount">${esc(c.amount)}</span><span class="gs-line">${esc(c.ok ? c.line : (c.why ?? c.line))}</span></button>`,
     )
     .join("");
-  const more = v.more > 0 ? `<p class="gs-more">${v.more === 1 ? "1 more reward waiting" : `${v.more} more rewards waiting`}</p>` : "";
-  return `<div class="gs-head"><h2>${esc(v.title)}</h2><button type="button" class="close" data-close="1" title="Close: it keeps till later" aria-label="Close">✕</button></div><div class="gs-cards">${cards}</div>${more}`;
+  const more = v.more > 0 ? `<p class="gs-more">${esc(trn(v.more, "{n} more reward waiting", "{n} more rewards waiting"))}</p>` : "";
+  return `<div class="gs-head"><h2>${esc(v.title)}</h2><button type="button" class="close" data-close="1" title="${esc(tr("Close: it keeps till later"))}" aria-label="${esc(tr("Close"))}">✕</button></div><div class="gs-cards">${cards}</div>${more}`;
 }
 
 /**
@@ -96,7 +97,7 @@ export class GrowthSheet {
     this.badgeShown = shown;
     this.badge.hidden = shown === 0;
     this.badge.innerHTML = `<span aria-hidden="true">🎁</span>${shown > 1 ? `<span class="rb-count">${shown}</span>` : ""}`;
-    const words = shown === 1 ? "A reward is waiting: pick one" : `${shown} rewards are waiting: pick one`;
+    const words = trn(shown, "A reward is waiting: pick one", "{n} rewards are waiting: pick one");
     this.badge.title = words;
     this.badge.setAttribute("aria-label", words);
   }

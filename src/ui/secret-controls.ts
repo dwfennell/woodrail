@@ -12,7 +12,7 @@ import { kindsOf } from "../economy/goods";
 import { advanceWonder, nextStage, orderFilled, payOrder, refreshOrder, ridersSince, stagesDone, startStage, SUMMIT_FARE, TREATS_BONUS, TREATS_FARE, wonderAt, wonderOfTap, wonderOpen, type Wonder } from "../game/wonders";
 import { MONTH_S } from "../game/calendar";
 import { WonderCard, type WonderCardView } from "./wonder-card";
-import { num } from "../i18n";
+import { type Msg, num, say, tr } from "../i18n";
 
 /** What the secrets need from the game around them (main.ts). */
 export interface SecretsContext {
@@ -81,40 +81,40 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
   function wonderView(s: SecretSite | null, w: Wonder, id = s?.id ?? -1): WonderCardView {
     const o = wonderOpen(w, ctx.progress().bestLevel, ctx.progress().learned);
     if (!s) {
-      const stages = w.stages.map((st) => ({ name: st.name, state: "later" as const, goods: goodsLine(st.goods, st.riders, null, 0) }));
-      const note = o.open ? "Open! Its peak is on land for sale: add that land, then lay track up to its halt." : "Opens when all of these are done. Its peak is on land for sale.";
-      return { id, icon: w.icon, title: `The ${w.name}`, blurb: w.blurb, state: o.open ? "open" : "closed", needs: o.needs, stages, start: null, note };
+      const stages = w.stages.map((st) => ({ name: say(st.name), state: "later" as const, goods: goodsLine(st.goods, st.riders, null, 0) }));
+      const note = o.open ? tr("Open! Its peak is on land for sale: add that land, then lay track up to its halt.") : tr("Opens when all of these are done. Its peak is on land for sale.");
+      return { id, icon: w.icon, title: say(w.title), blurb: say(w.blurb), state: o.open ? "open" : "closed", needs: o.needs, stages, start: null, note };
     }
     const done = stagesDone(s);
     const state = !o.open && !s.found ? "closed" : !s.found ? "open" : done >= w.stages.length ? "done" : "building";
     const stages = w.stages.map((st, i) => ({
-      name: st.name,
+      name: say(st.name),
       state: (i < done ? "done" : i === done && s.under ? "now" : "later") as "done" | "now" | "later",
       goods: i < done ? "✓" : goodsLine(st.goods, st.riders, i === done && s.under ? (s.got ?? {}) : null, ridersSince(s)),
     }));
     const next = nextStage(s);
     const coins = ctx.progress().coins;
-    const start = state === "building" && next ? { name: next.name, coins: next.coins, why: coins < next.coins ? `🪙 ${num(next.coins - coins)} short` : "" } : null;
+    const start = state === "building" && next ? { name: say(next.name), coins: next.coins, why: coins < next.coins ? tr("🪙 {coins} short", { coins: num(next.coins - coins) }) : "" } : null;
     const note =
-      state === "closed" ? "Opens when all of these are done."
-      : state === "open" ? "Open! Lay track up to its halt on the peak: ramps, the rack or a tunnel."
-      : state === "done" ? `Built! ${num(s.trips ?? 0)} tourist trips here, 🪙 ${num(Math.round(s.fares ?? 0))} in fares. ${orderLine(s)}`
+      state === "closed" ? tr("Opens when all of these are done.")
+      : state === "open" ? tr("Open! Lay track up to its halt on the peak: ramps, the rack or a tunnel.")
+      : state === "done" ? `${tr("Built! {trips} tourist trips here, 🪙 {coins} in fares.", { trips: num(s.trips ?? 0), coins: num(Math.round(s.fares ?? 0)) })} ${orderLine(s)}`
       : s.under
         ? (w.stages[done].riders
-            ? "Put the halt on a line from a town (tap it while making the line): riders count as they get off. Bring its goods there by train."
-            : "Bring its goods to the halt by train: put the halt on a line (tap it while making the line) with the goods' place.")
-      : `Next: ${next?.name}. Start it when you're ready.`;
-    return { id: s.id, icon: w.icon, title: `The ${w.name}`, blurb: w.blurb, state, needs: o.needs, stages, start, note };
+            ? tr("Put the halt on a line from a town (tap it while making the line): riders count as they get off. Bring its goods there by train.")
+            : tr("Bring its goods to the halt by train: put the halt on a line (tap it while making the line) with the goods' place."))
+      : tr("Next: {stage}. Start it when you're ready.", { stage: next ? say(next.name) : "" });
+    return { id: s.id, icon: w.icon, title: say(w.title), blurb: say(w.blurb), state, needs: o.needs, stages, start, note };
   }
 
   /** A built wonder's month's order, in a line: what it wants, how many in, what filling it gives. */
   function orderLine(s: SecretSite): string {
     const o = s.order;
-    if (!o) return `Tourists pay ${SUMMIT_FARE}× the fare.`;
+    if (!o) return tr("Tourists pay {times}× the fare.", { times: SUMMIT_FARE });
     const icon = GOODS_ICON[o.kind as keyof typeof GOODS_ICON] ?? "";
     return orderFilled(s)
-      ? `This month's ${icon} are in: tourists pay ${TREATS_FARE}× the fare till the month's end.`
-      : `The hotel wants ${icon} ${o.got}/${o.want} this month: bring them by train for 🪙 ${TREATS_BONUS} and ${TREATS_FARE}× fares (${SUMMIT_FARE}× till then).`;
+      ? tr("This month's {goods} are in: tourists pay {times}× the fare till the month's end.", { goods: icon, times: TREATS_FARE })
+      : tr("The hotel wants {goods} {got}/{want} this month: bring them by train for 🪙 {coins} and {times}× fares ({now}× till then).", { goods: icon, got: o.got, want: o.want, coins: TREATS_BONUS, times: TREATS_FARE, now: SUMMIT_FARE });
   }
 
   function viewOf(s: SecretSite): SecretCardView {
@@ -125,7 +125,7 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
     const next = nextTier(all);
     const year = dateOf(game.simSeconds).year;
     const towns = Object.entries(s.from ?? {})
-      .map(([id, trips]) => ({ name: game.landscape.towns.find((t) => t.id === Number(id))?.name ?? "A town", trips }))
+      .map(([id, trips]) => ({ name: game.landscape.towns.find((t) => t.id === Number(id))?.name ?? tr("A town"), trips }))
       .sort((a, b) => b.trips - a.trips);
     return {
       id: s.id,
@@ -134,11 +134,11 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
       trips: s.trips ?? 0,
       thisYear: s.year && s.year[0] === year ? s.year[1] : 0,
       fares: s.fares ?? 0,
-      tier: reached > 0 ? EXPLORING[reached - 1].title : "",
+      tier: reached > 0 ? say(EXPLORING[reached - 1].title as Msg) : "",
       all,
-      next: next === null ? null : { at: next, name: EXPLORING[TOURIST_TIERS.indexOf(next as (typeof TOURIST_TIERS)[number])].title },
+      next: next === null ? null : { at: next, name: say(EXPLORING[TOURIST_TIERS.indexOf(next as (typeof TOURIST_TIERS)[number])].title as Msg) },
       towns,
-      note: s.kind === "stones" && game.midsummer ? "🔥 Midsummer: garlands on the stones, a bonfire lit" : "",
+      note: s.kind === "stones" && game.midsummer ? tr("🔥 Midsummer: garlands on the stones, a bonfire lit") : "",
     };
   }
 
@@ -200,14 +200,14 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
         if (refreshOrder(w, Math.floor(game.simSeconds / MONTH_S))) game.economy.acceptsChanged();
         const bonus = payOrder(w);
         if (bonus > 0) {
-          hud.toast(`${wonder.icon} The ${wonder.name}'s treats are in: 🪙 ${bonus}, and tourists pay ${TREATS_FARE}× the fare this month`, true, 5200, () => open(w.id));
+          hud.toast(`${wonder.icon} ${tr("The {wonder}'s treats are in: 🪙 {coins}, and tourists pay {times}× the fare this month", { wonder: say(wonder.name), coins: bonus, times: TREATS_FARE })}`, true, 5200, () => open(w.id));
           ctx.treatsPaid(w, bonus);
         }
         const stage = advanceWonder(w);
         if (stage >= 0) {
           const last = stage === wonder.stages.length - 1;
           game.syncSecrets();
-          hud.toast(last ? `${wonder.icon} ${wonder.day}` : `${wonder.icon} ${wonder.stages[stage].name} built! The ${wonder.name}'s next stage can start.`, true, 5200, () => open(w.id));
+          hud.toast(`${wonder.icon} ${last ? say(wonder.day) : tr("{stage} built! The {wonder}'s next stage can start.", { stage: say(wonder.stages[stage].name), wonder: say(wonder.name) })}`, true, 5200, () => open(w.id));
           ctx.wonderChanged(w, { stage, last });
         }
       }

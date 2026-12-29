@@ -376,7 +376,7 @@ export class PropHand {
     if (m.overTray && m.site) {
       // A grand project's site is its city's, not the toy box's: back where it stood.
       g.propsChanged(-1);
-      this.host.hud.toast(GRAND_STAYS);
+      this.host.hud.toast(say(GRAND_STAYS));
       this.host.onRefused();
       this.host.onSiteMoved();
       return;

@@ -1,3 +1,4 @@
+import { msg, say, tr } from "../i18n";
 import { FEAT_BUILDING, FEAT_NONE, FEAT_STATION, SURF_GRASS, SURF_ROAD, SURF_TOWN, type Building, type Landscape, type Town } from "../landscape";
 import { MAX_REACH } from "./town-growth";
 import type { LandBlock } from "../landscape/edit";
@@ -243,7 +244,7 @@ export function moveBuilding(land: Landscape, id: number, lot: TownLot): () => v
 }
 
 /** Said when an undo or redo of a town move is refused: the town has built on (or moved) its squares since. */
-export const TOWN_MOVED_ON = "The town has built there since: it can't be put back";
+export const TOWN_MOVED_ON = msg("The town has built there since: it can't be put back");
 
 /**
  * Guards a town move's undo step (a house's, or a street's): its squares as the move left them, and as they were
@@ -261,7 +262,7 @@ export function townMoveGuard(land: Landscape, cells: readonly number[]): { done
     done: () => {
       after = now();
     },
-    refuse: (way) => (now() !== (way === "undo" ? after : before) ? TOWN_MOVED_ON : null),
+    refuse: (way) => (now() !== (way === "undo" ? after : before) ? say(TOWN_MOVED_ON) : null),
   };
 }
 
@@ -269,28 +270,28 @@ export function townMoveGuard(land: Landscape, cells: readonly number[]): { done
 export function townMoveMessage(reason: TownMoveBlock): string {
   switch (reason) {
     case "landmark":
-      return "The town's landmarks stay where they are";
+      return tr("The town's landmarks stay where they are");
     case "other-town":
-      return "A house stays in its own town";
+      return tr("A house stays in its own town");
     case "size":
-      return "Houses swap places only with ones their size";
+      return tr("Houses swap places only with ones their size");
     case "station":
-      return "That's the station";
+      return tr("That's the station");
     case "no-street":
-      return "A house needs a street beside it";
+      return tr("A house needs a street beside it");
     case "end-on":
-      return "The street must run along its long side";
+      return tr("The street must run along its long side");
     case "track":
-      return "There's track in the way";
+      return tr("There's track in the way");
     case "prop":
-      return "Something's standing there";
+      return tr("Something's standing there");
     case "uneven":
-      return "The ground isn't level there";
+      return tr("The ground isn't level there");
     case "station-way":
-      return "That's the way into the station";
+      return tr("That's the way into the station");
     case "taken":
-      return "Something's already there";
+      return tr("Something's already there");
     default:
-      return "A house goes on one of its town's lots";
+      return tr("A house goes on one of its town's lots");
   }
 }

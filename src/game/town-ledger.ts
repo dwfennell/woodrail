@@ -1,5 +1,6 @@
 import { lineLabel } from "./line-name";
-import { CARGO, GOODS_ICON, RECIPES, type CargoKind, type DepotRole, type DepotState } from "../economy";
+import { type Msg, mid, say, tr } from "../i18n";
+import { CARGO, GOODS_ICON, goodsName, RECIPES, type CargoKind, type DepotRole, type DepotState } from "../economy";
 import { wagonTag } from "../economy/wagons";
 import { kindsOf } from "../economy/goods";
 import { MARKET_BONUS, schoolGrade, townLandmarks } from "./landmarks";
@@ -32,9 +33,9 @@ export interface LedgerGood {
 
 export interface TownLedger {
   name: string;
-  /** Its level now ("Town") and the next ("City"). */
+  /** Its level now as shown ("Town"), and the next, in English: the card says it (`say`) or picks its sentence by it. */
   level: string;
-  next: string;
+  next: Msg;
   /** Goods in toward the next level, of how many. */
   have: number;
   need: number;
@@ -120,14 +121,13 @@ const FULL_TECH: readonly (readonly [CargoKind, string])[] = [["post", POST_TECH
  * and at half price: 🥛 milk"). (The Post row says what the town posts and its vans, not what it buys.)
  */
 export function buysText(learned: ReadonlySet<string>, market = false): string | null {
-  const named = (k: CargoKind) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
+  const named = (k: CargoKind) => `${GOODS_ICON[k]} ${mid(goodsName(k))}`;
   // (A Market city pays full price for food too: `payFor`.)
   const pays = (k: CargoKind) => FULL_PAY.has(k) || (market && FOODS.has(k));
   const full = [...FULL_TECH, ...FOOD_TECH].filter(([k, tech]) => pays(k) && learned.has(tech)).map(([k]) => named(k));
   const foods = FOOD_TECH.filter(([k, tech]) => STAPLES.has(k) && !pays(k) && learned.has(tech)).map(([k]) => named(k));
-  if (full.length === 0) return foods.length === 0 ? null : `Also buys, at half price: ${listed(foods)}`;
-  const always = `Always buys ${listed(full)}, at full pay`;
-  return foods.length === 0 ? always : `${always}; and at half price: ${listed(foods)}`;
+  if (full.length === 0) return foods.length === 0 ? null : tr("Also buys, at half price: {goods}", { goods: listed(foods) });
+  return foods.length === 0 ? tr("Always buys {goods}, at full pay", { goods: listed(full) }) : tr("Always buys {goods}, at full pay; and at half price: {foods}", { goods: listed(full), foods: listed(foods) });
 }
 /** Goods boats land at a harbour, by the blueprint that brings them (a Port city asks for fish: game/specialty.ts). */
 const LANDED: Partial<Record<CargoKind, string>> = { fish: "fishing" };
@@ -135,19 +135,26 @@ const makerOf = (kind: CargoKind): Exclude<DepotRole, "town"> | undefined => (LA
 /** The blueprint to learn first for a good: its maker's, or what brings it to a harbour. */
 const makerTechOf = (kind: CargoKind, maker: string): string | undefined => LANDED[kind] ?? ruleOf(`piece:depot-${maker}` as ThingId)?.tech;
 
+/** A blueprint's name. */
+const techName = (id: string): string => {
+  const t = techOf(id);
+  return t ? say(t.label as Msg) : id;
+};
+
 /**
- * How to get a good nothing on the map makes: build the industry that makes it, or first learn the blueprint for one
- * (at a school).
+ * A good nothing on the map makes, and how to get it: build the industry that makes it, or first learn the blueprint
+ * for one (at a school).
  */
 function howToGet(kind: CargoKind, learned: ReadonlySet<string>, harbour: boolean): string {
+  const goods = `${GOODS_ICON[kind]} ${mid(goodsName(kind))}`;
   const maker = makerOf(kind);
   // (A good boats land, with a harbour already up: only its blueprint is missing.)
-  if (LANDED[kind] && harbour) return `boats land it at your harbour once you learn ${techOf(LANDED[kind]!)?.label} at a school`;
-  if (!maker) return "nothing makes it yet";
-  const name = DEPOT_NAMES[maker].toLowerCase();
+  if (LANDED[kind] && harbour) return tr("Needs {goods}: boats land it at your harbour once you learn {research} at a school", { goods, research: techName(LANDED[kind]!) });
+  if (!maker) return tr("Needs {goods}: nothing makes it yet", { goods });
+  const name = mid(say(DEPOT_NAMES[maker]));
   const tech = makerTechOf(kind, maker);
-  if (tech && !learned.has(tech)) return `there's no ${name} yet. Learn ${techOf(tech)?.label ?? tech} at a school`;
-  return `there's no ${name} yet. Build one from the tray`;
+  if (tech && !learned.has(tech)) return tr("Needs {goods}: there's no {maker} yet. Learn {research} at a school", { goods, maker: name, research: techName(tech) });
+  return tr("Needs {goods}: there's no {maker} yet. Build one from the tray", { goods, maker: name });
 }
 
 /** The town ledger for the town of depot `d` (its station or a halt). */
@@ -155,27 +162,27 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
   const town = world.landscape.towns.find((t) => t.id === d.townId);
   if (!town) return null;
   const status = statusOf(world, town.id);
-  const goods = kindsOf(status.wants).map((kind) => ({ kind, icon: GOODS_ICON[kind], label: CARGO[kind].label, wagon: wagonTag(kind), have: status.got[kind] ?? 0, need: status.wants[kind]! }));
+  const goods = kindsOf(status.wants).map((kind) => ({ kind, icon: GOODS_ICON[kind], label: goodsName(kind), wagon: wagonTag(kind), have: status.got[kind] ?? 0, need: status.wants[kind]! }));
   const have = goods.reduce((t, g) => t + g.have, 0);
   const need = goods.reduce((t, g) => t + g.need, 0);
   // What's holding it back, plainly: a good it still needs that nothing on the map makes yet.
   const depots = world.economy.allDepots();
   const landed = (k: CargoKind) => !!LANDED[k] && ctx.learned.has(LANDED[k]!) && depots.some((x) => x.role === "harbour");
   const missing = goods.find((g) => g.have < g.need && !landed(g.kind) && !depots.some((x) => RECIPES[x.role].gives.includes(g.kind) && x.role !== "warehouse" && x.role !== "harbour"));
-  const holding = missing ? `Needs ${missing.icon} ${missing.label.toLowerCase()}: ${howToGet(missing.kind, ctx.learned, depots.some((x) => x.role === "harbour"))}` : null;
+  const holding = missing ? howToGet(missing.kind, ctx.learned, depots.some((x) => x.role === "harbour")) : null;
   const maker = missing ? makerOf(missing.kind) : undefined;
   const makerTech = missing && maker ? makerTechOf(missing.kind, maker) : undefined;
   const unlearned = makerTech && !ctx.learned.has(makerTech) ? makerTech : null;
   const missingParts: TownLedger["missing"] =
     missing && maker
-      ? { kind: missing.kind, label: missing.label, icon: missing.icon, maker: `piece:depot-${maker}`, makerName: DEPOT_NAMES[maker], tech: unlearned, techName: unlearned ? (techOf(unlearned)?.label ?? unlearned) : null }
+      ? { kind: missing.kind, label: missing.label, icon: missing.icon, maker: `piece:depot-${maker}`, makerName: say(DEPOT_NAMES[maker]), tech: unlearned, techName: unlearned ? techName(unlearned) : null }
       : null;
   const s = depots.find((x) => x.role === "school" && x.townId === town.id);
   let school: TownLedger["school"] = null;
   if (s) {
     const grade = schoolGrade(world, s, ctx.learned);
     // (Named as its own card is titled; a college says so in its note.)
-    const note = [grade.college ? "a college: learns 2× as fast" : "", grade.wing ? "library wing" : ""].filter(Boolean).join(" · ") || "a schoolhouse";
+    const note = [grade.college ? tr("a college: learns 2× as fast") : "", grade.wing ? tr("library wing") : ""].filter(Boolean).join(" · ") || tr("a schoolhouse");
     school = { depotId: s.id, name: placeName(world, s.id), note };
   }
   const calls = (lineStops: readonly { depotId: number }[]) => lineStops.some((st) => world.economy.depot(st.depotId)?.role === "town" && world.economy.depot(st.depotId)?.townId === town.id);
@@ -185,7 +192,7 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
   return {
     name: town.name,
     // (A city's specialty beside its level: "City ★ 🥖".)
-    level: status.specialty ? `${status.name} ${specialtyOf(status.specialty)!.icon}` : status.name,
+    level: status.specialty ? `${say(status.name)} ${specialtyOf(status.specialty)!.icon}` : say(status.name),
     next: townLevel(status.level + 1).name,
     have,
     need,
@@ -217,8 +224,8 @@ function stationTo(world: World, townId: number): string {
 export function roadLine(world: World, townId: number): string | null {
   const names = (townLinks(world.landscape).get(townId) ?? []).map((id) => world.landscape.towns.find((t) => t.id === id)?.name ?? "").filter(Boolean);
   if (names.length === 0) return null;
-  const shown = names.length <= 3 ? names : [...names.slice(0, 2), `${names.length - 2} more`];
-  return `Joined by road to ${listed(shown)}`;
+  const shown = names.length <= 3 ? names : [...names.slice(0, 2), tr("{n} more||towns, at the end of a list", { n: names.length - 2 })];
+  return tr("Joined by road to {towns}", { towns: listed(shown) });
 }
 
 /** Mix `v` into hash `h`. */

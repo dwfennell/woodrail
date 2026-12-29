@@ -28,10 +28,10 @@ export class SiteBar {
     row.className = "site-row";
     const turn = button("chip site-turn", "⟳", actions.turn);
     this.turnBtn = turn;
-    turn.title = "Turn it";
-    turn.setAttribute("aria-label", "Turn it");
-    const cancel = button("chip text site-cancel", "Cancel", actions.cancel);
-    this.buildBtn = button("chip primary site-build", "Build here", actions.build);
+    turn.title = tr("Turn it");
+    turn.setAttribute("aria-label", tr("Turn it"));
+    const cancel = button("chip text site-cancel", tr("Cancel"), actions.cancel);
+    this.buildBtn = button("chip primary site-build", tr("Build here"), actions.build);
     row.append(turn, cancel, this.buildBtn);
     this.el.append(this.text, row);
     hud.append(this.el);
@@ -44,9 +44,9 @@ export class SiteBar {
   /** Up, for project `name` (its icon) by `town`, at `coins`. */
   show(icon: string, name: string, town: string, coins: number, along = false): void {
     // (`along`: it slides along the shore, and doesn't turn.)
-    this.text.textContent = along ? tr("🌉 Slide the Bridge to the Far Shore along the shore to where you'd like it") : `${icon} Drag the ${name} where you'd like it by ${town}`;
+    this.text.textContent = along ? tr("🌉 Slide the Bridge to the Far Shore along the shore to where you'd like it") : `${icon} ${tr("Drag the {project} where you'd like it by {town}", { project: name, town })}`;
     this.turnBtn.hidden = along;
-    this.buildBtn.textContent = `Build here · 🪙 ${coins}`;
+    this.buildBtn.textContent = tr("Build here · 🪙 {coins}", { coins });
     this.el.hidden = false;
     this.hud.classList.add("siting");
   }

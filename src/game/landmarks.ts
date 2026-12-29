@@ -1,3 +1,4 @@
+import { type Msg, msg, tr } from "../i18n";
 import { anyCity, UNIVERSITY_STUDY } from "./specialty";
 import { statusOf } from "./town-life";
 import type { DepotState } from "../economy/economy";
@@ -12,11 +13,11 @@ import type { World } from "./world";
  */
 export interface Landmark {
   readonly id: string;
-  readonly name: string;
+  readonly name: Msg;
   /** Goes up when a town grows to this level (1 = village, 2 = town, 3 = city). */
   readonly level: number;
   /** What it does, for the town's card and the toast. */
-  readonly blurb: string;
+  readonly blurb: Msg;
   /**
    * Its catalogue model on a 2×2 lot, a two-square lot, and a one-square lot (the first that's in the catalogue and
    * fits: see `fitsLot`). One with `four` models takes a 2×2 lot where there's room. One that comes with a blueprint
@@ -30,17 +31,17 @@ export interface Landmark {
 export const LANDMARKS: readonly Landmark[] = [
   {
     id: "market",
-    name: "Market",
+    name: msg("Market"),
     level: 2,
-    blurb: "Pays half again for everything delivered to this town.",
+    blurb: msg("Pays half again for everything delivered to this town."),
     models: { four: ["bldg-market-hall"], two: ["bldg-market-hall", "bldg-post-office"], one: ["bldg-corner-shop"] },
   },
   // City ★★'s free gift (spec 2026-11-04-civic-leisure §4): bunting strung over a street, in flags of every colour.
   {
     id: "bunting",
-    name: "Bunting",
+    name: msg("Bunting"),
     level: 5,
-    blurb: "Flags over its streets, for the biggest towns of all.",
+    blurb: msg("Flags over its streets, for the biggest towns of all."),
     // (A one-square lot is too short for the bunting's string: a flagpole there.)
     models: { two: ["scene-bunting"], one: ["scene-flagpole"] },
   },
@@ -125,19 +126,19 @@ export function schoolTakesFor(world: World, d: DepotState, learned: ReadonlySet
 }
 
 /**
- * What to do for a school of `need`'s level, in words for a locked card: "learn College", "grow Larkfield into a city",
- * "place a school by a town". The school nearest it (its town the biggest) is named.
+ * What to do for a school of `need`'s level, in words for a locked card: tr("learn College"), "grow Larkfield into a city",
+ * tr("place a school by a town"). The school nearest it (its town the biggest) is named.
  */
 export function schoolHowTo(world: World, learned: ReadonlySet<string>, need: SchoolLevel): string {
   const tech = need === "college" ? "college" : "university";
   const schools = placedSchools(world);
-  if (need === "university" && !learned.has("college")) return "learn College, then University";
-  if (!learned.has(tech)) return need === "college" ? "learn College" : "learn University";
-  if (schools.length === 0) return "place a school by a town";
+  if (need === "university" && !learned.has("college")) return tr("learn College, then University");
+  if (!learned.has(tech)) return need === "college" ? tr("learn College") : tr("learn University");
+  if (schools.length === 0) return tr("place a school by a town");
   const best = [...schools].sort((a, b) => schoolTownLevel(world, b) - schoolTownLevel(world, a))[0];
   const town = world.landscape.towns.find((t) => t.id === best.townId)?.name;
-  if (!town) return "place a school by a town";
-  return `grow ${town} into a city`;
+  if (!town) return tr("place a school by a town");
+  return tr("grow {town} into a city", { town });
 }
 
 /** How fast research is studied: the fastest of your schools (a college 2, a schoolhouse 1), half as fast again with a University city (game/specialty.ts). */
