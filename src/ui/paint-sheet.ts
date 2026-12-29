@@ -108,7 +108,9 @@ export class PaintSheet {
       const bands = stripe ? stripeColours(stripe) : [];
       const w = bands.length > 1 ? 4 : 3;
       const top = 50 - (bands.length * w) / 2;
+      // not shown: a gradient
       const stripes = bands.map((c, i) => `linear-gradient(to bottom, transparent ${top + i * w}%, ${c} ${top + i * w}% ${top + (i + 1) * w}%, transparent ${top + (i + 1) * w}%)`);
+      // not shown: a gradient
       dot.style.background = [...stripes, `linear-gradient(135deg, ${body} 0 62%, ${trim} 62% 100%)`].join(", ");
       const l = document.createElement("span");
       l.textContent = label;
@@ -169,6 +171,7 @@ export class PaintSheet {
     row.className = "paint-own-row";
     const look = document.createElement("i");
     look.className = "paint-own-look";
+    // not shown: a gradient
     look.style.background = `linear-gradient(135deg, ${o.body} 0 62%, ${o.trim} 62% 100%)`;
     row.append(look);
     for (const part of ["body", "trim"] as const) {

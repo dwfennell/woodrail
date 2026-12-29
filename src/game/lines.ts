@@ -246,6 +246,7 @@ export function recolourLine(economy: Economy, id: number, colour: string): void
   if (!line || !to) return;
   const from = LINE_COLOURS.find((c) => c.colour === line.colour);
   // (Its own colour's name, numbered or not: it takes the new colour's, one no other line has.)
+  // not shown: a line's name as it's kept, in English
   if (from && (line.name === `${from.name} line` || new RegExp(`^${from.name} line \\d+$`).test(line.name))) {
     line.name = "";
     line.name = freeName(economy, to.name);

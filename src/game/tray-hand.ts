@@ -14,7 +14,7 @@ import type { PropHand } from "./prop-hand";
 import type { RoadDrag, RoadHand } from "./road-hand";
 import type { SignalHand } from "./signal-hand";
 import type { TrainHand } from "./train-hand";
-import { tr } from "../i18n";
+import { say, tr } from "../i18n";
 
 export interface TrayHost {
   readonly game: Game;
@@ -303,7 +303,7 @@ export class TrayHand {
     this.host.onArmed(item);
     if (!this.roadHinted) {
       this.roadHinted = true;
-      this.host.hud.toast("Click the map to lay it · tap it in the tray again to stop", false, 3200);
+      this.host.hud.toast(tr("Click the map to lay it · tap it in the tray again to stop"), false, 3200);
     }
   }
 
@@ -349,7 +349,7 @@ export class TrayHand {
     if (swapAt === -1 || !old) return;
     this.arm(old);
     this.previewNextAt(swapAt);
-    this.host.hud.toast(`${item.label} doesn't fit there`, false, 2600);
+    this.host.hud.toast(tr("{thing} doesn't fit there", { thing: say(item.label) }), false, 2600);
   }
 
   /**
@@ -553,7 +553,7 @@ export class TrayHand {
     // (Up a good while, the first time: QA missed it at three seconds.)
     if (!this.carryHinted) {
       this.carryHinted = true;
-      this.host.hud.toast("Click to place · Esc to stop", false, 7000);
+      this.host.hud.toast(tr("Click to place · Esc to stop"), false, 7000);
     }
   }
 

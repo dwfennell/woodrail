@@ -11,6 +11,7 @@ import { SHADOW_PROXY_LAYER } from "./dressing/blocks";
 import { PLATFORM_Y, pegLook, stationPoint, waitingSpots, type PegLook } from "./dressing/buildings";
 import type { Materials } from "./materials";
 import { smoothstepClamped } from "../lib/ease";
+import { tr } from "../i18n";
 
 /**
  * The stations' little touches, drawn apart from the batched scenery because they move:
@@ -592,13 +593,13 @@ export function paintBoard(canvas: HTMLCanvasElement, rows: readonly BoardRow[])
   ctx.font = "800 40px Nunito, system-ui, sans-serif";
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  ctx.fillText("Trains due", BOARD_W / 2, 46, BOARD_W - 40);
+  ctx.fillText(tr("Trains due"), BOARD_W / 2, 46, BOARD_W - 40);
   ctx.textAlign = "left";
   ctx.font = "800 38px Nunito, system-ui, sans-serif";
   if (rows.length === 0) {
     ctx.fillStyle = "#c9c1ad";
     ctx.textAlign = "center";
-    ctx.fillText("None just now", BOARD_W / 2, 150, BOARD_W - 40);
+    ctx.fillText(tr("None just now"), BOARD_W / 2, 150, BOARD_W - 40);
     return;
   }
   rows.forEach((r, i) => {

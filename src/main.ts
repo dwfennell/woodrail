@@ -99,7 +99,7 @@ import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { loadMuted, saveMuted } from "./ui/prefs";
-import { tr, say } from "./i18n";
+import { languageCode, mid, msg, say, tr, trn, type Msg } from "./i18n";
 import { addressFor, byMachine, currentLanguage, languageChoices, saveLanguage, startLanguage } from "./i18n/choose";
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
@@ -192,7 +192,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const id = Number(idText);
     if (kind === "boat") return game.economy.boats.has(id) ? { log: game.economy.history.boats.get(id), name: game.economy.boats.get(id)!.name } : null;
     const found = game.sim.findCar(id);
-    return found ? { log: game.economy.history.trains.get(trainKey(found.train)), name: game.sim.nameOf(id) || "This train" } : null;
+    return found ? { log: game.economy.history.trains.get(trainKey(found.train)), name: game.sim.nameOf(id) || tr("This train") } : null;
   };
   const historySheet = lazy(async () => new (await import("./ui/history-sheet")).HistorySheet({
     keyOf: (subject) => {
@@ -205,7 +205,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const s = historyLogOf(subject)!;
       const names = routeStops(game.world);
       const nameOf = (id: number) => names.find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id);
-      const what = subject.startsWith("boat:") ? "the docks it called at lately, newest first. Tap one to see it." : "the stops it called at lately, newest first. Tap one to see it.";
+      const what = subject.startsWith("boat:") ? tr("the docks it called at lately, newest first. Tap one to see it.") : tr("the stops it called at lately, newest first. Tap one to see it.");
       return { name: s.name, what, view: historyView(s.log, game.simSeconds, nameOf) };
     },
     frame: (depotId) => chainCtl.showPlace(depotId),
@@ -246,7 +246,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       if (!liftTipShown && ids.some(lift)) {
         liftTipShown = true;
         markLiftTipSeen();
-        hud.toast(LIFT_TIP, false, 4000);
+        hud.toast(say(LIFT_TIP), false, 4000);
       }
     };
     // An edit, undo or redo refused: it would take up or move a train lift that's carrying a train or has one on it.
@@ -263,7 +263,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     ed.refusePiece = (p) => (townOnTrack(game.landscape, p.type, p.flipped, p.pose, p.y) ? say(TOWN_MOVED_ON) : null);
     // An undo or redo refused: it would take up or move track a train is on (and derail it).
     ed.onTrainOn = () => {
-      hud.toast(TRAIN_ON_TRACK);
+      hud.toast(say(TRAIN_ON_TRACK));
       audio.refuse();
     };
     ed.onLandChange = (slots) => {
@@ -373,7 +373,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         let n = 0;
         // (The ids, a copy: a train re-railed is put back under a new id, at the end of the trains.)
         for (const id of game.sim.trainIds()) if (game.sim.getTrain(id)?.derailed && game.rerail(id) !== -1) n++;
-        hud.toast(n ? `Re-railed ${n} train${n > 1 ? "s" : ""}` : "Nothing to re-rail");
+        hud.toast(n ? trn(n, "Re-railed {n} train", "Re-railed {n} trains") : tr("Nothing to re-rail"));
         scheduleSave();
       },
       togglePause: () => {
@@ -409,7 +409,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         // Sandbox's Industries tab: the industries' models (Game mode's set) come in the first time it opens.
         if (id !== "industries" || mode !== "sandbox") return;
         ensureGameModels();
-        chainCtl.chainTip("chains-tab", "Industries make goods, some from other goods. Pick one up: gold rings show where its goods come from, green rings where they go");
+        chainCtl.chainTip("chains-tab", tr("Industries make goods, some from other goods. Pick one up: gold rings show where its goods come from, green rings where they go"));
       },
       turnCar: () => interaction.turnSelectedCar(),
       swapEnds: () => engineCard.swapEnds(),
@@ -436,7 +436,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       selectJoined: () => interaction.selectJoined(),
       doneSelecting: () => interaction.doneSelecting(),
       newLayout: () =>
-        askNewMap(mode, "This map is put away for a new one.", (c, seed) => {
+        askNewMap(mode, tr("This map is put away for a new one."), (c, seed) => {
           saveLastBuilt(mode, null);
           setWorld(createWorld(seed, false, true, mode === "game", c));
           scheduleSave();
@@ -468,8 +468,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       copyMapCode: () => {
         const code = mapCode(mapSettingsOf(game.landscape));
         void navigator.clipboard.writeText(code).then(
-          () => hud.toast(`Copied the map seed ${code}: type it into a new game's seed to play this map`),
-          () => hud.toast(`The map seed is ${code}`),
+          () => hud.toast(tr("Copied the map seed {code}: type it into a new game's seed to play this map", { code })),
+          () => hud.toast(tr("The map seed is {code}", { code })),
         );
       },
       home: () => backToRailway(),
@@ -690,14 +690,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   /** The land card's line under the rest: what to tap, or why not (null: its own hint). */
   let landNote: string | null = null;
-  const ADD_LAND_TEXT = "Tap a plot marked + to see what's on it.";
+  const ADD_LAND_TEXT = msg("Tap a plot marked + to see what's on it.");
 
   /** The Add land card as things stand: the plot chosen, its price and the coins (src/ui/land-card.ts). */
   function landView(): LandView {
     const game_ = mode === "game";
     const view: LandView = { job: "add", coins: game_ ? progress.coins : null, note: landNote, plot: null, price: game_ ? landPrice(game.landscape, chosen) : null, square: null, steps: [] };
     if (chosen) view.plot = landFacts(landForSale(game.landscape, chosen.px, chosen.pz));
-    else view.note ??= ADD_LAND_TEXT;
+    else view.note ??= say(ADD_LAND_TEXT);
     return view;
   }
   /** Show the Add land card afresh (a new note, or null for its own hint). */
@@ -760,7 +760,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (!forSale.some((q) => q.px === p.px && q.pz === p.pz)) {
       chosen = null;
       game.landscapeView.showForSale(forSale);
-      addLandCard(game.landscape.grid.hasPlot(p.px, p.pz) ? "That's your land already. Tap a plot marked +." : "Only plots beside your land can be added.");
+      addLandCard(game.landscape.grid.hasPlot(p.px, p.pz) ? tr("That's your land already. Tap a plot marked +.") : tr("Only plots beside your land can be added."));
       game.invalidate();
       return true;
     }
@@ -811,7 +811,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const price = landPrice(game.landscape, chosen);
     if (mode === "game") {
       if (progress.coins < price) {
-        hud.toast(`That land costs ${price} coins: you have ${progress.coins}. Towns pay for deliveries`, false, 3600);
+        hud.toast(tr("That land costs {price} coins: you have {coins}. Towns pay for deliveries", { price, coins: progress.coins }), false, 3600);
         return;
       }
       progress.coins -= price;
@@ -822,8 +822,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const names = bought.towns.map((id) => game.landscape.towns[id].name);
     if (names.length > 0) {
       const stations = bought.towns.map((id) => game.landscape.towns[id].station);
-      milestone({ kind: "milestone", text: `Welcome to ${names.join(" and ")}!`, place: placeOf(stations) });
-    } else hud.toast("New land added");
+      milestone({ kind: "milestone", text: tr("Welcome to {places}!", { places: names.reduce((list, last) => tr("{list} and {last}", { list, last })) }), place: placeOf(stations) });
+    } else hud.toast(tr("New land added"));
     audio.news("land");
     chosen = null;
     game.landscapeView.showForSale(plotsForSale(game.landscape));
@@ -870,7 +870,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (!announce || fresh.length === 0) return;
     const station = (id: number) => game.landscape.towns.find((t) => t.id === id)?.station;
     const ends = fresh[0].map(station).filter((p) => !!p);
-    milestone({ kind: "milestone", text: fresh.map(([a, b]) => `${name(a)} ↔ ${name(b)}`).join(", ") + " connected!", place: ends.length > 0 ? placeOf(ends) : undefined });
+    milestone({ kind: "milestone", text: tr("{towns} connected!", { towns: fresh.map(([a, b]) => `${name(a)} ↔ ${name(b)}`).join(", ") }), place: ends.length > 0 ? placeOf(ends) : undefined });
     audio.news("goal");
     // After the first connection, point at the next thing to try (once, and only if there's no timber train yet). Game
     // mode's goals do this there.
@@ -879,7 +879,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       window.setTimeout(() => {
         let hasTimber = false;
         for (const t of game.sim.trains()) if (t.cars.some((c) => c.kind === "timber")) hasTimber = true;
-        if (!hasTimber) hud.toast("Try a flatbed train: forest logs → sawmill → planks for the towns", false, 6000);
+        if (!hasTimber) hud.toast(tr("Try a flatbed train: forest logs → sawmill → planks for the towns"), false, 6000);
       }, 3500);
     }
     game.flourishes.add(game.landscapeView.flash(fresh.flat()));
@@ -911,7 +911,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const paid = settleDigging(progress, squaresDugUnder(game.world));
       if (paid > 0) {
         hud.setCoins(progress.coins);
-        hud.toast(`Dug under the town: ${paid}🪙`, false, 2200);
+        hud.toast(tr("Dug under the town: {cost}🪙", { cost: paid }), false, 2200);
       }
     }
     showChange();
@@ -1028,6 +1028,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   });
   setCrashDrawing(() => ({ pixelRatio: game.renderer.getPixelRatio(), quality: `${game.quality.tier}${game.quality.leanest ? "-leanest" : game.quality.lean ? "-lean" : ""}` }));
   game.onContextLost = () => {
+    // not shown: for the crash report
     crashes?.report("context-lost", { message: "WebGL context lost" });
     noteContextLost(game.quality.lean);
     save();
@@ -1079,7 +1080,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       continueCloud: cloud ? (offer) => titleCtl.continueCloud(offer) : undefined,
       games: () => openGames(),
     },
-    { thumbnails, cloudNote: cloud && cloudWhere.mayForget ? "Been here before? On iPhone and iPad, itch.io forgets your railway when you leave: load it again with your code." : undefined },
+    { thumbnails, cloudNote: cloud && cloudWhere.mayForget ? tr("Been here before? On iPhone and iPad, itch.io forgets your railway when you leave: load it again with your code.") : undefined },
   );
   /** The title's cards as storage has them now (Continue for a mode with a save, Your games while there's a game). */
   function showTitleCards(): void {
@@ -1282,7 +1283,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     vanShare: (d) => deliveryVans.share(d),
     // A place's last goods are in (or a treat bought): it stands in the town now (game/places.ts).
     placeBuilt: (town, place, at) => townCards.placeUp(town, place, at),
-    placeStuck: (town, place) => hud.toast(`${place.name}: no room in ${town.name} yet. It goes up as soon as there is.`, false, 4200),
+    placeStuck: (town, place) => hud.toast(tr("{place}: no room in {town} yet. It goes up as soon as there is.", { place: say(place.name as Msg), town: town.name }), false, 4200),
     // A city's grand project had goods: a stage may be done (src/game/grand.ts).
     grandGoods: () => grand.advance(),
     received: (town, kind, n, before) => {
@@ -1293,7 +1294,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // The game's very first goods: the first loads of each pay double, said once (game/rewards.ts).
       const loads = firstLoadsNews(deliveredAll(game) - n, town.name);
       if (loads) note({ kind: "milestone", text: loads, place: { x: town.station.x, z: town.station.z } }, 3600);
-      if (firstFlour && progress.firstFlour) note({ kind: "milestone", text: `First flour! ${town.name} pays a ${FIRST_FLOUR_BONUS}🪙 bonus`, place: { x: town.station.x, z: town.station.z } }, 3600);
+      if (firstFlour && progress.firstFlour) note({ kind: "milestone", text: tr("First flour! {town} pays a {coins}🪙 bonus", { town: town.name, coins: FIRST_FLOUR_BONUS }), place: { x: town.station.x, z: town.station.z } }, 3600);
       // The first milk, bread or fruit any town has had (the dairy chain, the orchard): a milestone, once a game.
       let total = 0;
       for (const bag of game.economy.deliveredGoods.values()) total += bag[kind] ?? 0;
@@ -1313,20 +1314,20 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // Folded into the growth's own line, after it: one new landmark with what it does, several by name.
       const raised = [...progress.landmarks].filter((id) => !before.has(id)).flatMap((id) => landmarkOf(id) ?? []);
       const landmarks =
-        raised.length === 1 ? `New ${raised[0].name.toLowerCase()}: ${raised[0].blurb}` : raised.length > 1 ? `New ${raised.map((m) => m.name.toLowerCase()).join(", ")}` : "";
+        raised.length === 1 ? tr("New {landmark}: {what}", { landmark: mid(say(raised[0].name as Msg)), what: say(raised[0].blurb as Msg) }) : raised.length > 1 ? tr("New {landmarks}", { landmarks: raised.map((m) => mid(say(m.name as Msg))).join(", ") }) : "";
       // Its school grows with it: a college (twice as fast), a library wing (tier-3 research).
       const school = placedSchools(game.world).find((d) => d.townId === town.id);
       const grade = school && schoolGrade(game.world, school, progress.learned);
-      const schoolNews = !grade ? "" : grade.wing && status.level === 3 ? "Its school has a library wing: advanced research opens" : grade.college && status.level === 2 ? "Its school is now a college: research 2× as fast" : "";
-      const level = aOrAn(status.name.toLowerCase());
+      const schoolNews = !grade ? "" : grade.wing && status.level === 3 ? tr("Its school has a library wing: advanced research opens") : grade.college && status.level === 2 ? tr("Its school is now a college: research 2× as fast") : "";
+      const level = languageCode() === "en" ? aOrAn(status.name.toLowerCase()) : mid(say(status.name as Msg));
       // The first village, town and city each bring a present; a town that grows offers three cards to pick one from
       // (planks, coins, a crate, a wagon, a research boost, rare cargo: never a blueprint).
       progress.reached(town.id, status.level);
       const gift = firstTimeGift(progress, status.level);
       if (gift.length > 0) hud.refreshTrayBadges();
       const offer = offerOnGrowth(progress, game.world, town.name, status.level, Math.random);
-      const extras = [landmarks, schoolNews, gift.length > 0 ? `Present: ${describeThings(gift)}` : "", offer ? "Pick a reward" : ""].filter(Boolean);
-      const grew = built.length > 0 ? `${town.name} grew into ${level}!` : `${town.name} is now ${level}, but has no room to build`;
+      const extras = [landmarks, schoolNews, gift.length > 0 ? tr("Present: {things}", { things: describeThings(gift) }) : "", offer ? tr("Pick a reward") : ""].filter(Boolean);
+      const grew = built.length > 0 ? tr("{town} grew into {level}!", { town: town.name, level }) : tr("{town} is now {level}, but has no room to build", { town: town.name, level });
       const where = built.length > 0 ? placeOf(built) : here;
       if (extras.length > 0) {
         // A first, a present or a landmark: a moment. A one-line toast; the News entry has the rest, and the goal it
@@ -1334,7 +1335,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const entry = note({ kind: "milestone", text: `${grew} ${extras.join(" · ")}`, place: where }, 5200, true);
         growth = entry ? { entry, at: game.simSeconds, wallAt: performance.now() } : null;
         // ("Larkfield is a town! Pick a reward": a tap on it opens the sheet.)
-        if (entry) hud.toast(`${built.length > 0 ? `${town.name} is ${level}!` : grew}${offer ? " Pick a reward" : ""}`, true, 3200, offer ? () => openRewards() : undefined);
+        if (entry) hud.toast(`${built.length > 0 ? tr("{town} is {level}!", { town: town.name, level }) : grew}${offer ? ` ${tr("Pick a reward")}` : ""}`, true, 3200, offer ? () => openRewards() : undefined);
         checkGoals(true);
         growth = entry ? { entry, at: game.simSeconds, wallAt: performance.now() } : null;
       } else {
@@ -1387,11 +1388,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // Said only as the last goal is ticked (after its own toast: the toasts queue), not on a load of a finished game.
       if (announce && ticked) {
         const n = stickers.count;
-        const text = n > 0 ? `🌟 Stickers! You've earned ${n} already. Tap to see them` : "🌟 Stickers! Collect them as you play. Tap to see them";
-        if (note({ kind: "milestone", text: n > 0 ? `Stickers open: you've earned ${n}` : "Stickers open" }, 5200, true)) hud.toast(text, true, 5200, () => goalsPanel.openStickers());
+        const text = n > 0 ? tr("🌟 Stickers! You've earned {n} already. Tap to see them", { n }) : tr("🌟 Stickers! Collect them as you play. Tap to see them");
+        if (note({ kind: "milestone", text: n > 0 ? tr("Stickers open: you've earned {n}", { n }) : tr("Stickers open") }, 5200, true)) hud.toast(text, true, 5200, () => goalsPanel.openStickers());
       }
     } else if (loud) {
-      for (const s of fresh) if (note({ kind: "milestone", text: `🌟 Sticker: ${s.title}` }, 3600, true)) hud.toast(`🌟 Sticker: ${s.title}!`, true, 3600, () => goalsPanel.openStickers(s.id));
+      for (const s of fresh) if (note({ kind: "milestone", text: tr("🌟 Sticker: {title}", { title: say(s.title as Msg) }) }, 3600, true)) hud.toast(tr("🌟 Sticker: {title}!", { title: say(s.title as Msg) }), true, 3600, () => goalsPanel.openStickers(s.id));
     }
     showStickers();
   }
@@ -1460,7 +1461,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function setDispatcherOn(on: boolean): void {
     game.economy.chooseDispatcher(on);
     hud.setDispatcher(on);
-    hud.toast(on ? tr("Train dispatcher on: it steps in when a train gets stuck") : "Train dispatcher off", false, 3000);
+    hud.toast(on ? tr("Train dispatcher on: it steps in when a train gets stuck") : tr("Train dispatcher off"), false, 3000);
     scheduleSave();
   }
 
@@ -1620,10 +1621,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       if (done && w) {
         const at = frameToWorld(frameOf(site.piece), 0, 0);
         if (done.last) {
-          note({ kind: "milestone", text: `${w.icon} ${w.day}`, place: at }, 6000, true);
+          note({ kind: "milestone", text: `${w.icon} ${say(w.day as Msg)}`, place: at }, 6000, true);
           // Its day: the scene, once (game/wonder-day.ts); played before (an old save's), just the camera there.
           if (!wonderDay.play(site)) flyTo(at);
-        } else note({ kind: "milestone", text: `${w.icon} The ${w.name}: ${w.stages[done.stage].name.replace(/^The /, "the ")} built`, place: at }, 4200);
+        } else note({ kind: "milestone", text: `${w.icon} ${tr("The {wonder}: {stage} built", { wonder: say(w.name as Msg), stage: say(w.stages[done.stage].name as Msg).replace(/^The /, "the ") })}`, place: at }, 4200);
         audio.news("goal");
         checkGoals(true);
       }
@@ -1770,14 +1771,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     );
     for (const e of events) {
       const t = town(e.town);
-      const name = t?.name ?? "The town";
+      const name = t?.name ?? tr("The town");
       if (e.kind === "opened") {
-        note({ kind: "milestone", text: `The circus is in ${name}! Riders to ${name} pay ${CIRCUS_FARE}× for 3 months`, place: t ? { x: t.centre.x, z: t.centre.z } : undefined }, 4200, true);
-        hud.toast(`✨ The circus is in ${name}! Riders there pay ${CIRCUS_FARE}×`, true, 3600);
+        note({ kind: "milestone", text: tr("The circus is in {town}! Riders to {town} pay {times}× for 3 months", { town: name, times: CIRCUS_FARE }), place: t ? { x: t.centre.x, z: t.centre.z } : undefined }, 4200, true);
+        hud.toast(tr("✨ The circus is in {town}! Riders there pay {times}×", { town: name, times: CIRCUS_FARE }), true, 3600);
       } else {
         const level = Math.max(1, statusOf(game.world, e.town).level);
         const offer = offerOnGrowth(progress, game.world, name, level, Math.random);
-        hud.toast(`The circus leaves ${name}.${offer ? ` ${name} thanks you: pick a reward` : ""}`, true, 3600, offer ? () => openRewards() : undefined);
+        hud.toast(offer ? tr("The circus leaves {town}. {town} thanks you: pick a reward", { town: name }) : tr("The circus leaves {town}.", { town: name }), true, 3600, offer ? () => openRewards() : undefined);
         if (offer) refreshBoard();
       }
       audio.news("goal");
@@ -1890,7 +1891,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function lazyFailed(e: unknown): void {
     console.error("Woodrail: couldn't fetch part of the game", e);
     crashes?.report("rejection", e);
-    hud.toast("Couldn't fetch that part of the game. Tap here to reload.", false, 6000, () => location.reload());
+    hud.toast(tr("Couldn't fetch that part of the game. Tap here to reload."), false, 6000, () => location.reload());
   }
   // The track carver's code too (pieces show as stand-ins without it), from now on, and if it failed while loading.
   onCarverFailed(lazyFailed);
@@ -2120,8 +2121,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // (A Game save that won't load is never saved over: start-up parks one, so this is only a save that came since.)
       if (saved && !saved.ok && next === "game") {
         lockSaves("game");
-        hud.toast("That game couldn't be opened by this version of the game. It's kept as it was, and this map won't be saved over it.", false, 10000);
-      } else if (saved && !saved.ok && saved.error === OLDER_SAVE) hud.toast("That map was saved by an older version of the game (it's kept aside): here's a fresh one", false, 6000);
+        hud.toast(tr("That game couldn't be opened by this version of the game. It's kept as it was, and this map won't be saved over it."), false, 10000);
+      } else if (saved && !saved.ok && saved.error === OLDER_SAVE) hud.toast(tr("That map was saved by an older version of the game (it's kept aside): here's a fresh one"), false, 6000);
       // (Before its map: put up under the mode being left, a Game railway's cranes became Sandbox's endless depots, and
       // Game mode's coins paid for a Sandbox map's metro.)
       mode = next;
@@ -2163,7 +2164,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     if (bootState.olderSave) {
       bootState.olderSave = false;
-      hud.toast("Your last map was saved by an older version of the game (it's kept aside): here's a fresh one", false, 6000);
+      hud.toast(tr("Your last map was saved by an older version of the game (it's kept aside): here's a fresh one"), false, 6000);
     }
     titleCtl.leaveOpening();
     // The first frames after the map appears (or changes) are slow while it settles: not a reason to draw coarser.
@@ -2412,6 +2413,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (dt > 0) fps += (1 / dt - fps) * 0.05;
     if (!hud.perf.hidden) {
       const info = game.renderer.info.render;
+      // not shown: the performance readout, for us
       hud.perf.textContent = `${fps.toFixed(0)} fps · sim ${game.simMs.toFixed(2)} ms · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris · ${game.layout.pieceCount} pieces · ${qualityFor(game.quality.tier).tier}`;
     }
   };

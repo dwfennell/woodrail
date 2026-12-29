@@ -369,6 +369,7 @@ export class LineSheet {
       more.setAttribute("aria-expanded", String(m.menu));
       head.append(more);
     }
+    // not shown: classes
     head.append(this.button(tr("Done"), "primary route-plan on ls-done", tr("Done with this line"), () => this.h.done()));
     return head;
   }

@@ -21,6 +21,7 @@ import {
 } from "../track";
 import { checkSupport, plinthLevels, RISER_REACH } from "../landscape";
 import { trackBlock, type TrackRules } from "./track-rules";
+import { msg, type Msg } from "../i18n";
 
 /** A piece to put down: where, how high, which way round. */
 export interface DigPiece {
@@ -34,24 +35,24 @@ export interface DigPiece {
 export type DigRefusal = "curve" | "points" | "lines" | "short" | "angle" | "centre" | "pier" | "signal" | "ground" | "hillside" | "edge" | "busy";
 
 /** Said when a train stands on the straights an underpass would take up (the caller knows the trains, not the plan). */
-export const DIG_TRAIN = "A train's on the track under the bridge: move it first";
+export const DIG_TRAIN = msg("A train's on the track under the bridge: move it first");
 
 /** Said of a drawn line on the ground meeting a bridge one level up where no underpass fits under it. */
-export const UNDER_BRIDGE = "Too low under the bridge: draw straight under its middle and an underpass goes in";
+export const UNDER_BRIDGE = msg("Too low under the bridge: draw straight under its middle and an underpass goes in");
 
-export const DIG_MESSAGES: Record<DigRefusal, string> = {
-  curve: "An underpass needs straight track under the bridge: this is a curve",
-  points: "Points can't go in an underpass: put the bridge over plain straight track",
-  lines: "Only one line can go under a bridge one level up",
-  short: "Not enough straight track here for an underpass: it needs two long straights' worth",
-  angle: "Cross the line more squarely for an underpass to fit under",
-  centre: "Put the bridge over the middle of the underpass",
-  pier: "The bridge's end would stand in the underpass: cross the line nearer the bridge's middle",
-  signal: "A signal is on the track under the bridge: move it off before an underpass can go in",
-  ground: "An underpass needs flat open ground under the bridge",
-  hillside: "The hill's in the way: an underpass can't dig into a hillside. Put the bridge over the hilltop, or clear of the hill",
-  edge: "Off the hill's edge the track beside the underpass would be left in the air: put the bridge further onto the hill",
-  busy: "Something's in the way of an underpass under this bridge",
+export const DIG_MESSAGES: Record<DigRefusal, Msg> = {
+  curve: msg("An underpass needs straight track under the bridge: this is a curve"),
+  points: msg("Points can't go in an underpass: put the bridge over plain straight track"),
+  lines: msg("Only one line can go under a bridge one level up"),
+  short: msg("Not enough straight track here for an underpass: it needs two long straights' worth"),
+  angle: msg("Cross the line more squarely for an underpass to fit under"),
+  centre: msg("Put the bridge over the middle of the underpass"),
+  pier: msg("The bridge's end would stand in the underpass: cross the line nearer the bridge's middle"),
+  signal: msg("A signal is on the track under the bridge: move it off before an underpass can go in"),
+  ground: msg("An underpass needs flat open ground under the bridge"),
+  hillside: msg("The hill's in the way: an underpass can't dig into a hillside. Put the bridge over the hilltop, or clear of the hill"),
+  edge: msg("Off the hill's edge the track beside the underpass would be left in the air: put the bridge further onto the hill"),
+  busy: msg("Something's in the way of an underpass under this bridge"),
 };
 
 /**

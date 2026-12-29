@@ -48,7 +48,7 @@ import type { CargoKind, StoreMode } from "../economy";
 import { nextCoarse, nextFine, twistHeading } from "./headings";
 import { leverSlackOnPress, slackTapThrows } from "./touch-pick";
 import { LIFT_NAME, liftHeldMessage } from "./lift-notice";
-import { say } from "../i18n";
+import { say, tr } from "../i18n";
 import {
   angleDelta,
   coalesced,
@@ -840,7 +840,7 @@ export class Interaction {
       this.hud.hideCards();
       if (!this.drawHinted) {
         this.drawHinted = true;
-        this.hud.toast("Draw from a track end · two fingers to pan", false, 3600);
+        this.hud.toast(tr("Draw from a track end · two fingers to pan"), false, 3600);
       }
     } else if (this.mode.kind === "draw-track") this.cancel();
     this.onDrawing?.(on);
@@ -868,7 +868,7 @@ export class Interaction {
       this.hud.hideCards();
       if (!this.eraseHinted) {
         this.eraseHinted = true;
-        this.hud.toast("Tap or sweep over things to clear them · two fingers to pan", false, 3600);
+        this.hud.toast(tr("Tap or sweep over things to clear them · two fingers to pan"), false, 3600);
       }
     } else if (this.mode.kind === "erase") this.cancel();
     this.onErasing?.(on);
@@ -1304,7 +1304,7 @@ export class Interaction {
     // Track with a train on it stays put: lifted, it would derail the train (a turntable carrying an engine, say).
     const lifts = m.press.kind === "piece" ? (this.picking ? (this.picked.has(m.press.pieceId) ? this.groupHand.pickedWithRisers() : []) : [m.press.pieceId]) : m.press.kind === "depot" ? [this.placeRules.movableIndustry(m.press.depotId)] : [];
     if (lifts.some((id) => id !== -1 && this.game.sim.pieceOccupied(id))) {
-      this.hud.toast(TRAIN_ON_TRACK);
+      this.hud.toast(say(TRAIN_ON_TRACK));
       return idle();
     }
     // (A train lift going to its other end, empty: picked up, it would leave its ride mid-way.)
@@ -1705,7 +1705,7 @@ export class Interaction {
     if (!pickHaltTown(this.game.world, pieceId, townId)) return;
     const name = this.game.economy.depotAtPiece(pieceId)?.name ?? "";
     const town = this.game.landscape.towns.find((t) => t.id === townId)?.name ?? "";
-    this.hud.toast(`${name} is a stop of ${town} now`, false, 3000);
+    this.hud.toast(tr("{station} is a stop of {town} now", { station: name, town }), false, 3000);
     this.onHaltRenamed?.(pieceId);
     this.changed();
     if (this.selectedPiece === pieceId) this.selectPiece(pieceId);
@@ -1721,7 +1721,7 @@ export class Interaction {
     if (this.dragHinted || this.drawing) return;
     this.dragHinted = true;
     markHintSeen("drag-selected");
-    this.hud.toast("Drag to move · drag elsewhere to look", false, 3600);
+    this.hud.toast(tr("Drag to move · drag elsewhere to look"), false, 3600);
   }
 
   clearSelection(): void {
@@ -2215,7 +2215,7 @@ export class Interaction {
    */
   private trainOn(ids: readonly number[]): boolean {
     if (!ids.some((id) => this.game.sim.pieceOccupied(id))) return false;
-    this.hud.toast(TRAIN_ON_TRACK);
+    this.hud.toast(say(TRAIN_ON_TRACK));
     this.onRefused?.();
     return true;
   }
@@ -2498,20 +2498,20 @@ export class Interaction {
     else if (pd?.drawbridge) {
       // A lift bridge goes up for a while and comes down by itself; not with a train on it or coming in.
       if (g.paused) {
-        this.hud.toast("The lift bridge works while the game's running");
+        this.hud.toast(tr("The lift bridge works while the game's running"));
         return;
       }
       if (!g.sim.toggleSwitch(pieceId)) {
-        this.hud.toast(g.sim.bridgeRaised(pieceId) ? "The lift bridge is up: it comes down by itself" : "The lift bridge stays down while a train is on it or coming");
+        this.hud.toast(g.sim.bridgeRaised(pieceId) ? tr("The lift bridge is up: it comes down by itself") : tr("The lift bridge stays down while a train is on it or coming"));
         return;
       }
-      this.hud.toast("Up goes the lift bridge, for a boat");
+      this.hud.toast(tr("Up goes the lift bridge, for a boat"));
     } else if (pd?.isSwitch && !pd.gated) {
       // Points: the router's gate. They never move under a train (it would split): they wait till it's off them. Set
       // for a routed train, they stay set for it (it keeps its route), and go the tapped way once it has passed.
       const r = g.economy.router.lever(pieceId, corner);
       if ("refused" in r) {
-        this.hud.toast("These points move once the train is off them");
+        this.hud.toast(tr("These points move once the train is off them"));
         return;
       }
       if ("deferred" in r) {
@@ -2524,28 +2524,28 @@ export class Interaction {
       // A turntable's deck turns a train standing still wholly on it, not one partly on it or moving.
       const refused = g.sim.deckRefusal(pieceId);
       const kit = kitOf(g.layout.getPiece(pieceId)!.type);
-      const name = `The ${kit?.name ?? "deck"}`;
+      const machine = kit ? say(kit.name) : tr("deck||of a turntable");
       const lift = !!kit?.track.lift;
       // (Paused, the train wouldn't go round with the deck; a lift doesn't go at all till the game runs.)
       if (!refused && g.paused && kit && (lift || g.sim.deckCarries(pieceId))) {
-        this.hud.toast(lift ? `${name} works while the game's running` : `${name} turns a train while the game's running`);
+        this.hud.toast(lift ? tr("The {machine} works while the game's running", { machine }) : tr("The {machine} turns a train while the game's running", { machine }));
         return;
       }
       if (refused || !(deckTo >= 0 ? g.sim.turnDeckTo(pieceId, deckTo) : g.sim.toggleSwitch(pieceId))) {
         this.hud.toast(
           lift
             ? refused === "turning"
-              ? `${name} is still moving`
+              ? tr("The {machine} is still moving", { machine })
               : refused === "moving"
-                ? `${name} goes once the train has stopped`
+                ? tr("The {machine} goes once the train has stopped", { machine })
                 : refused === "approaching"
-                  ? `${name} waits for the train coming in`
-                  : `${name} won't go with a train partly on it`
+                  ? tr("The {machine} waits for the train coming in", { machine })
+                  : tr("The {machine} won't go with a train partly on it", { machine })
             : refused === "turning"
-              ? `${name} is still turning`
+              ? tr("The {machine} is still turning", { machine })
               : refused === "moving"
-                ? `${name} turns a train once it has stopped`
-                : `${name} won't turn with a train partly on it`,
+                ? tr("The {machine} turns a train once it has stopped", { machine })
+                : tr("The {machine} won't turn with a train partly on it", { machine }),
         );
         return;
       }

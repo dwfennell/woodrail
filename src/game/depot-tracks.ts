@@ -1,4 +1,4 @@
-import { startSmall, tr } from "../i18n";
+import { say, startSmall, tr } from "../i18n";
 import type { Bag } from "../economy/goods";
 import type { DepotRole, DepotState } from "../economy";
 import { DOUBLE_TRACK_SPACING, findOverlap, transformPose, type Ignore, type PieceTypeId, type Pose } from "../track";
@@ -89,7 +89,7 @@ export function planTracks(w: Pick<World, "layout" | "sim" | "economy">, depot: 
   const ignore = new Set<number>();
   // What's in the way of a piece: another piece by its name ("a switch"), else the drop rule's words.
   const why = (p: NewPiece, no: string) => {
-    const hit = no === BLOCK_MESSAGES.piece ? findOverlap(layout, p.type, p.flipped, p.pose, p.y, ignore) : -1;
+    const hit = no === say(BLOCK_MESSAGES.piece) ? findOverlap(layout, p.type, p.flipped, p.pose, p.y, ignore) : -1;
     const what = hit === -1 ? null : layout.getPiece(hit);
     return what ? tr("{piece} is in the way", { piece: aPiece(what.type) }) : startSmall(no);
   };

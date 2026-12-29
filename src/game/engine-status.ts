@@ -131,6 +131,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     const r = RECIPES[depot.role];
     const loads = w ? w.load : r.gives.length > 0;
     const unloads = w ? w.unload : r.takes.length > 0;
+    // not shown: ids, said by `workedText`
     return { kind: "worked", depotId: depot.id, work: loads && unloads ? "Loading and unloading" : unloads ? "Unloading" : "Loading", onPoints: economy.standsOnPoints(train.id) !== null };
   }
   // (No room to turn round, another train in the way, and said stuck: the stuck card below, not "turning back".)
@@ -677,6 +678,7 @@ function workText(work: Extract<TrainState, { kind: "worked" }>["work"], place: 
       return tr("Loading at {place}", { place });
     case "Unloading":
       return tr("Unloading at {place}", { place });
+    // not shown: an id
     case "Loading and unloading":
       return tr("Loading and unloading at {place}", { place });
   }

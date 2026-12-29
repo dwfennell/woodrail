@@ -175,6 +175,7 @@ export class NamePlates {
     ctx.textBaseline = "middle";
     // As big as fits, a long name a little smaller.
     let size = 38;
+    // not shown: a font
     const font = (px: number) => `800 ${px}px Nunito, system-ui, sans-serif`;
     ctx.font = font(size);
     while (size > 16 && ctx.measureText(name).width > w - 24) ctx.font = font(--size);

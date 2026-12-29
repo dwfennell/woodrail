@@ -14,6 +14,7 @@ import {
 import { pieceHitsProp, type Footprint } from "../props/placement";
 import type { PropStore } from "../props/store";
 import { findLowCrossing, findOverlap, trenchClash, RISER_HEIGHT, type Ignore, type Layout, type PlacedPiece, type PieceTypeId, type Pose } from "../track";
+import { languageCode, say, tr } from "../i18n";
 
 /**
  * The rules every track piece is put down by, wherever it comes from (a piece in the hand, a drawn line, and later
@@ -64,7 +65,7 @@ export function trackPlacement(r: TrackRules, type: PieceTypeId, flipped: boolea
 
 /** The message for a track rule's refusal; a hill says how far up it is (`levels`, from `levelsAbove`). */
 export function trackMessage(reason: BlockReason, levels = 1): string {
-  return reason === "hill" ? hillMessage(levels) : BLOCK_MESSAGES[reason];
+  return reason === "hill" ? hillMessage(levels) : say(BLOCK_MESSAGES[reason]);
 }
 
 /**
@@ -73,8 +74,9 @@ export function trackMessage(reason: BlockReason, levels = 1): string {
  * see `hillMessage`.)
  */
 export function drawHillMessage(levels: number): string {
-  const words = ["", "one", "two", "three", "four"];
-  return `Too steep to draw: ${words[levels] ?? levels} levels up. Lay a ramp first, then draw on`;
+  // (English says a small number as a word.)
+  const words = languageCode() === "en" ? ["", "one", "two", "three", "four"][levels] : undefined;
+  return tr("Too steep to draw: {n} levels up. Lay a ramp first, then draw on", { n: words ?? levels });
 }
 
 /** The message for a drawn piece's refusal: as a held piece's (`message`), but for a hill too high for the line to climb. */

@@ -151,9 +151,9 @@ export type PlaceBlock = BlockReason | YardBlock | "in-yard" | "site" | "splice-
 export const CROSSING_DROP_REACH = 2 * STYLE_REACH;
 
 export const SPLICE_MESSAGES = {
-  "splice-fit": "Drop it onto a long straight",
-  "splice-busy": "A train is on that straight",
-  "splice-onto": "Drop it onto a straight",
+  "splice-fit": msg("Drop it onto a long straight"),
+  "splice-busy": msg("A train is on that straight"),
+  "splice-onto": msg("Drop it onto a straight"),
 } as const;
 
 export type Press =

@@ -19,7 +19,7 @@ export function moreNeeded(goods: Bag, coins: number): string {
 export function refundText(name: string, cost: Bag, coins = 0): string {
   const back = costTag(cost, coins);
   const named = name.charAt(0).toUpperCase() + name.slice(1);
-  return back ? `${named} back in the box, ${back} returned` : `${named} back in the box`;
+  return back ? tr("{thing} back in the box, {cost} returned", { thing: named, cost: back }) : tr("{thing} back in the box", { thing: named });
 }
 
 /**

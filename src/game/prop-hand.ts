@@ -121,7 +121,7 @@ export class PropHand {
     if (!s) return;
     this.selectedScenery = s;
     this.outlineScenery(s, 0, 0);
-    this.host.hud.showPieceCard(false, s.kind === "tree" ? "Tree" : s.kind === "field" ? "Field" : "Engine shed", false, false);
+    this.host.hud.showPieceCard(false, s.kind === "tree" ? tr("Tree") : s.kind === "field" ? tr("Field") : tr("Engine shed"), false, false);
   }
 
   /** Outline scenery's squares, moved by (dc, dr), in a colour (white: selected). */
@@ -436,16 +436,16 @@ export class PropHand {
     this.propOutline.show(scaleFootprint(g.propLibrary.footprint(p.asset), p.scale) ?? null, p.x, p.y, p.z, p.heading);
     // (A wind turbine says what it makes, and the power in all: Game mode's sparks.)
     const power = p.asset === WIND_TURBINE && !this.host.propsEditable() ? powerOf(g.world).refresh(g.world) : null;
-    let detail = power ? `⚡ A spark of power. ${power.made} in all, ${power.spare} spare` : "";
+    let detail = power ? tr("⚡ A spark of power. {made} in all, {spare} spare", { made: power.made, spare: power.spare }) : "";
     // (A radio mast says whose it is, and whether it has a spark to send with.)
     if (p.asset === RADIO_MAST && !this.host.propsEditable()) {
       const town = g.landscape.towns.find((t) => t.id === townOfMast(g.world, p.x, p.z));
       const on = powerOf(g.world).refresh(g.world).mastsOn.has(p.id);
-      detail = !town ? "Not in a town: stand it nearer one" : on ? `⚡ ${town.name} hears about the trains: ${RADIO_RIDERS}× the riders` : `No spark of power: ${town.name} doesn't hear it`;
+      detail = !town ? tr("Not in a town: stand it nearer one") : on ? tr("⚡ {town} hears about the trains: {times}× the riders", { town: town.name, times: RADIO_RIDERS }) : tr("No spark of power: {town} doesn't hear it", { town: town.name });
     }
     // (A lighthouse says which harbour's boats it brings twice as often, or that it's near none.)
     if (p.asset === LIGHTHOUSE_ASSET && !this.host.propsEditable()) detail = lighthouseWords(g.world, p.x, p.z, (id) => placeName(g.world, id));
-    this.host.hud.showPieceCard(false, g.propLibrary.model(drawnKey(p.asset, p.variant, p.storeys))?.name ?? "Model", false, true, false, detail);
+    this.host.hud.showPieceCard(false, g.propLibrary.model(drawnKey(p.asset, p.variant, p.storeys))?.name ?? tr("Model"), false, true, false, detail);
     if (LEVER_PROPS.has(p.asset)) this.showLevers(id);
     this.host.hintDrag();
   }
@@ -464,10 +464,10 @@ export class PropHand {
     const counts = { points: 0, signal: 0 };
     const items = levers.map((l) => {
       const n = ++counts[l.kind];
-      const by = l.wired ? " (by wire)" : "";
+      const way = l.kind === "points" ? pointsWay(g.layout, l.pieceId, l.corner) : g.sim.signalHeld(l.pieceId, l.road) ? tr("held at red") : tr("free||a signal, not held at red");
       return l.kind === "points"
-        ? { label: `Points ${n}${by}: ${pointsWay(g.layout, l.pieceId, l.corner)}`, title: "Throw these points" }
-        : { label: `Signal ${n}${by}: ${g.sim.signalHeld(l.pieceId, l.road) ? "held at red" : "free"}`, title: "Hold this signal at red, or let it go" };
+        ? { label: l.wired ? tr("Points {n} (by wire): {way}", { n, way }) : tr("Points {n}: {way}", { n, way }), title: tr("Throw these points") }
+        : { label: l.wired ? tr("Signal {n} (by wire): {way}", { n, way }) : tr("Signal {n}: {way}", { n, way }), title: tr("Hold this signal at red, or let it go") };
     });
     this.host.hud.showLevers(items, (i) => {
       const l = levers[i];

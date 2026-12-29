@@ -11,6 +11,7 @@ import { eraseRefusal, sweepLooks, type EraseRefusal } from "./erase";
 import type { Game } from "./game";
 import { coalesced, ERASE_LOOKS, ERASE_STAY_MARKS, ERASE_STEP_PX, type Mode, type Press } from "./interaction-types";
 import type { RoadHand } from "./road-hand";
+import { say, tr } from "../i18n";
 
 export type EraseMode = Extract<Mode, { kind: "erase" }>;
 
@@ -62,7 +63,7 @@ export class EraseHand {
       m.pieces.delete(id);
       rolledOnto = true;
     }
-    if (rolledOnto && !m.told.has("train")) m.told.set("train", TRAIN_ON_TRACK);
+    if (rolledOnto && !m.told.has("train")) m.told.set("train", say(TRAIN_ON_TRACK));
     if (rolledOnto || m.pieces.size + m.props.size + m.stays.size !== before) this.show(m);
   }
 
@@ -90,9 +91,9 @@ export class EraseHand {
     if (!hit || hit.kind === "road") {
       const i = hit?.kind === "road" ? hit.cell : this.host.squareAt(x, y);
       if (i === -1 || m.stays.has(i)) return;
-      if (hit && this.host.roads.townStreet(i)) note("road", "The town's streets stay");
-      else if (hit) note("road", "Roads stay: tap one with Clear off to take it up");
-      else if (sceneryAt(g.landscape, i)?.kind === "tree") note("tree", "Trees stay: the Land tab moves them");
+      if (hit && this.host.roads.townStreet(i)) note("road", tr("The town's streets stay"));
+      else if (hit) note("road", tr("Roads stay: tap one with Clear off to take it up"));
+      else if (sceneryAt(g.landscape, i)?.kind === "tree") note("tree", tr("Trees stay: the Land tab moves them"));
       else return;
       m.stays.add(i);
       return;
@@ -101,16 +102,16 @@ export class EraseHand {
       const id = hit.pieceId;
       if (m.pieces.has(id)) return;
       const fixed = this.host.fixedLabel(id);
-      if (fixed) note("station", `${fixed} stays`);
-      else if (g.sim.pieceOccupied(id)) note("train", TRAIN_ON_TRACK);
+      if (fixed) note("station", tr("{place} stays", { place: fixed }));
+      else if (g.sim.pieceOccupied(id)) note("train", say(TRAIN_ON_TRACK));
       else m.pieces.add(id);
     } else if (hit.kind === "prop") {
       if (m.props.has(hit.propId)) return;
-      if (this.host.townHouse(hit.propId)) note("house", "The town's houses stay");
-      else if (this.host.grandSite(hit.propId)) note("house", "Grand projects stay");
+      if (this.host.townHouse(hit.propId)) note("house", tr("The town's houses stay"));
+      else if (this.host.grandSite(hit.propId)) note("house", tr("Grand projects stay"));
       else m.props.add(hit.propId);
-    } else if (hit.kind === "depot") note("station", "Stations and depots stay");
-    else if (hit.kind === "car") note("train", "Trains stay: take one off from its card");
+    } else if (hit.kind === "depot") note("station", tr("Stations and depots stay"));
+    else if (hit.kind === "car") note("train", tr("Trains stay: take one off from its card"));
   }
 
   /**
@@ -194,7 +195,7 @@ export class EraseHand {
     this.show(null);
     // (Track a train rolled onto while the sweep was on its way stays too, and is said with the rest.)
     const free = [...m.pieces].filter((id) => g.layout.getPiece(id) && !g.sim.pieceOccupied(id));
-    if (free.length < [...m.pieces].filter((id) => g.layout.getPiece(id)).length && !m.told.has("train")) m.told.set("train", TRAIN_ON_TRACK);
+    if (free.length < [...m.pieces].filter((id) => g.layout.getPiece(id)).length && !m.told.has("train")) m.told.set("train", say(TRAIN_ON_TRACK));
     const why = eraseRefusal(m.told);
     if (why) this.host.hud.toast(why);
     const ids = this.keepCarryingStands(this.host.withRisers(free)).filter((id) => !this.host.liftHeld(id));

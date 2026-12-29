@@ -15,6 +15,7 @@ import {
   type Pose,
 } from "../track";
 import { trackPlacement, type TrackRules } from "./track-rules";
+import { msg, say, tr, type Msg } from "../i18n";
 
 /** A piece to put down for a tunnel. */
 export interface TunnelPiece {
@@ -27,16 +28,16 @@ export interface TunnelPiece {
 /** Why a straight line from here can't be bored under the hill ahead. */
 export type TunnelRefusal = "none" | "square" | "felt" | "low" | "long" | "edge" | "near" | "far" | "busy";
 
-export const TUNNEL_MESSAGES: Record<TunnelRefusal, string> = {
-  none: "No hill ahead to tunnel under",
-  square: "Meet the hill's side square for a tunnel",
-  felt: "A tunnel starts from the felt, up to a hill's side",
-  low: "The hill dips to the felt on the way through: tunnel under one hill at a time",
-  long: "Too long for a tunnel: the far side is more than 20 squares away",
-  edge: "The hill runs to the edge of the map",
-  near: "Too near the hill for a tunnel mouth: start a square further back",
-  far: "No room past the hill for the tunnel to come up",
-  busy: "Something's in the way of the tunnel",
+export const TUNNEL_MESSAGES: Record<TunnelRefusal, Msg> = {
+  none: msg("No hill ahead to tunnel under"),
+  square: msg("Meet the hill's side square for a tunnel"),
+  felt: msg("A tunnel starts from the felt, up to a hill's side"),
+  low: msg("The hill dips to the felt on the way through: tunnel under one hill at a time"),
+  long: msg("Too long for a tunnel: the far side is more than 20 squares away"),
+  edge: msg("The hill runs to the edge of the map"),
+  near: msg("Too near the hill for a tunnel mouth: start a square further back"),
+  far: msg("No room past the hill for the tunnel to come up"),
+  busy: msg("Something's in the way of the tunnel"),
 };
 
 /**
@@ -46,7 +47,7 @@ export const TUNNEL_MESSAGES: Record<TunnelRefusal, string> = {
  */
 export function outOfRampsText(out: string, why: TunnelRefusal | "mouths" | null): string {
   if (!why) return out;
-  return why === "mouths" ? `${out}, and short tunnel mouths (make two at the workshop to go under)` : `${out}. ${TUNNEL_MESSAGES[why]}`;
+  return why === "mouths" ? tr("{out}, and short tunnel mouths (make two at the workshop to go under)", { out }) : `${out}. ${say(TUNNEL_MESSAGES[why])}`;
 }
 
 /** The longest tunnel under a hill (mm): 20 squares. */

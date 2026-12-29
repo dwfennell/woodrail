@@ -24,6 +24,7 @@ import { CATALOGUE } from "./assets";
 import { Kit } from "./kit";
 import type { Asset, Category } from "./types";
 
+// not shown: our own model viewer, not the game
 const CATEGORIES: Category[] = ["Trains", "Wagons", "Track", "Stations & buildings", "Mechanisms", "Bridges & tunnels", "Vehicles", "People & animals", "Scenery", "Town & road"];
 const THUMB = 256;
 
@@ -227,6 +228,7 @@ function renderGrid(): void {
     if (a.inGame) {
       const badge = document.createElement("span");
       badge.className = "badge";
+      // not shown: our own viewer
       badge.textContent = "in game";
       meta.append(badge);
     }
@@ -267,6 +269,7 @@ function open(i: number): void {
   current = (i + shown.length) % shown.length;
   const asset = shown[current];
   $("detail").hidden = false;
+  // not shown: our own viewer
   $("d-cat").textContent = asset.category + (asset.inGame ? " · in game" : "");
   $("d-name").textContent = asset.name;
   $("d-notes").textContent = asset.notes;
@@ -292,6 +295,7 @@ function open(i: number): void {
   controls.target.copy(centre);
   controls.update();
   const size = box.getSize(new Vector3());
+  // not shown: our own viewer
   $("d-size").textContent = `About ${Math.round(size.x)} × ${Math.round(size.z)} mm, ${Math.round(size.y)} mm tall`;
   wake(400);
 }

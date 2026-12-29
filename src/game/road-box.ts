@@ -1,5 +1,6 @@
 import { SURF_LANE, SURF_RIVER, SURF_ROAD, type LandscapeGrid } from "../landscape";
 import type { RoadPieceId } from "../roads";
+import { tr } from "../i18n";
 
 /**
  * Game mode's roads (spec 2026-10-31-roads.md, D1): road squares are bought with coins, as track pieces are made from
@@ -67,4 +68,4 @@ export const roadsSpare = (owned: number, onMap: number): number => Math.max(0, 
 export const roadsPrice = (owned: number, onMap: number, added: number): number => Math.max(0, added - roadsSpare(owned, onMap)) * ROAD_COINS;
 
 /** Said when a road square can't be bought: "Road: needs 2🪙 more". */
-export const roadShortText = (price: number, coins: number): string => `Road: needs ${price - coins}🪙 more`;
+export const roadShortText = (price: number, coins: number): string => tr("Road: needs {n}🪙 more", { n: price - coins });
