@@ -61,7 +61,7 @@
     },
     "bundle.langJsKB": {
       "kind": "size",
-      "max": 270
+      "max": 310
     },
     "bundle.entryJsKB": {
       "kind": "size",
@@ -69,7 +69,7 @@
     },
     "bundle.firstJsKB": {
       "kind": "size",
-      "max": 3020
+      "max": 3100
     },
     "fresh.idle.framesDrawn": {
       "kind": "frames",

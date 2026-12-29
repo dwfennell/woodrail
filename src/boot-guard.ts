@@ -7,8 +7,11 @@
 // element's error doesn't bubble), reloads the page a few times with a growing wait, and after that says so on the
 // loading screen with a button to reload.
 //
-// It must stand alone (no imports): it's compiled on its own into an inline script. The game clears the count of
+// It must stand alone (no imports but early.ts, a few sentences and which language to say them in, which imports
+// nothing): it's compiled on its own into an inline script. The game clears the count of
 // tries once its entry runs (`bootStarted`, main.ts).
+
+import { earlyWords } from "./i18n/early";
 
 /** sessionStorage: how many times in a row the page was reloaded because the game's scripts couldn't be fetched. */
 export const BOOT_TRIES_KEY = "woodrail.bootTries";
@@ -64,13 +67,15 @@ function ask(win: Window, reload: () => void): void {
   const show = (): void => {
     const box = doc.querySelector("#loading > div");
     if (!box || box.querySelector(".boot-failed")) return;
+    const { code, words } = earlyWords(win);
     const note = doc.createElement("p");
     note.className = "boot-failed";
-    note.textContent = "Couldn't fetch the game. Check the connection, then try again.";
+    note.textContent = words.noGame;
     const button = doc.createElement("button");
     button.type = "button";
     button.className = "load-retry";
-    button.textContent = "Tap to reload";
+    button.textContent = words.tapToReload;
+    note.lang = button.lang = code;
     button.addEventListener("click", reload);
     box.append(note, button);
   };

@@ -8,6 +8,8 @@
  * touched only when a step is done or the input kind changes.
  */
 
+import { msg, type Msg, say, tr } from "../i18n";
+
 export type CameraStep = "move" | "zoom" | "turn" | "tilt";
 
 /**
@@ -81,11 +83,11 @@ export class CameraSteps {
 export type InputKind = "mouse" | "touch";
 
 /** What each step says, for a mouse and keys or for fingers (the game's real bindings: see Interaction, TouchCamera, Game's PAN_KEYS). */
-export const STEP_TEXT: Record<CameraStep, { title: string; mouse: string; touch: string }> = {
-  move: { title: "Move around", mouse: "Drag the map, or use W A S D or the arrow keys", touch: "Drag the map with one finger" },
-  zoom: { title: "Zoom", mouse: "Scroll the mouse wheel, or pinch the trackpad", touch: "Pinch with two fingers" },
-  turn: { title: "Turn", mouse: "Drag with the right mouse button, or press Q or E", touch: "Twist two fingers round each other" },
-  tilt: { title: "Tilt", mouse: "Right-drag up or down, or press R or F", touch: "Drag two fingers up or down together" },
+export const STEP_TEXT: Record<CameraStep, { title: Msg; mouse: Msg; touch: Msg }> = {
+  move: { title: msg("Move around"), mouse: msg("Drag the map, or use W A S D or the arrow keys"), touch: msg("Drag the map with one finger") },
+  zoom: { title: msg("Zoom"), mouse: msg("Scroll the mouse wheel, or pinch the trackpad"), touch: msg("Pinch with two fingers") },
+  turn: { title: msg("Turn"), mouse: msg("Drag with the right mouse button, or press Q or E"), touch: msg("Twist two fingers round each other") },
+  tilt: { title: msg("Tilt"), mouse: msg("Right-drag up or down, or press R or F"), touch: msg("Drag two fingers up or down together") },
 };
 
 /** The moving picture for a step (CSS-animated: nothing runs in script). */
@@ -143,7 +145,7 @@ export class ControlsTutorial {
     this.root.className = "coach";
     this.root.hidden = true;
     this.root.setAttribute("role", "dialog");
-    this.root.setAttribute("aria-label", "Camera controls");
+    this.root.setAttribute("aria-label", tr("Camera controls"));
     this.root.tabIndex = -1;
     this.input = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "touch" : "mouse";
     // (The wheel from the start, ahead of Interaction's wheel zoom, which stops the event for anything after it. It only
@@ -287,12 +289,12 @@ export class ControlsTutorial {
 
   private render(): void {
     const step = this.steps.next();
-    const dots = CAMERA_STEPS.map((s) => `<i class="dot${this.steps.done.has(s) ? " done" : ""}${s === step ? " now" : ""}" title="${STEP_TEXT[s].title}"></i>`).join("");
+    const dots = CAMERA_STEPS.map((s) => `<i class="dot${this.steps.done.has(s) ? " done" : ""}${s === step ? " now" : ""}" title="${say(STEP_TEXT[s].title)}"></i>`).join("");
     if (this.finished || step === null) {
       this.root.innerHTML = `
         <div class="coach-row"><span class="coach-art done" aria-hidden="true">✓</span>
-          <div class="coach-text"><b>That's the camera!</b><span>${this.ending(this.input === "touch")}</span></div></div>
-        <div class="coach-foot"><span class="coach-dots">${dots}</span><button class="chip text coach-more">More help</button><button class="chip text primary coach-go">Let's play</button></div>`;
+          <div class="coach-text"><b>${tr("That's the camera!")}</b><span>${this.ending(this.input === "touch")}</span></div></div>
+        <div class="coach-foot"><span class="coach-dots">${dots}</span><button class="chip text coach-more">${tr("More help")}</button><button class="chip text primary coach-go">${tr("Let's play")}</button></div>`;
       this.root.querySelector(".coach-go")!.addEventListener("click", () => this.close(false));
       this.root.querySelector(".coach-more")!.addEventListener("click", () => {
         this.close(false);
@@ -304,8 +306,8 @@ export class ControlsTutorial {
     const n = CAMERA_STEPS.indexOf(step) + 1;
     this.root.innerHTML = `
       <div class="coach-row">${hintArt(step, this.input)}
-        <div class="coach-text"><b>${t.title} <small>${n} of ${CAMERA_STEPS.length}</small></b><span>${this.input === "touch" ? t.touch : t.mouse}</span></div></div>
-      <div class="coach-foot"><span class="coach-dots">${dots}</span><button class="chip text coach-skip">Skip tutorial</button></div>`;
+        <div class="coach-text"><b>${say(t.title)} <small>${tr("{n} of {total}", { n, total: CAMERA_STEPS.length })}</small></b><span>${say(this.input === "touch" ? t.touch : t.mouse)}</span></div></div>
+      <div class="coach-foot"><span class="coach-dots">${dots}</span><button class="chip text coach-skip">${tr("Skip tutorial")}</button></div>`;
     this.root.querySelector(".coach-skip")!.addEventListener("click", () => this.close(true));
   }
 }

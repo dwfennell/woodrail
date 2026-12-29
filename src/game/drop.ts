@@ -1,4 +1,5 @@
 import type { PieceDef } from "../track/pieces";
+import { msg, say } from "../i18n";
 
 /** What happens to a dragged piece when it's let go. */
 export type DropOutcome = "place" | "return" | "to-tray" | "delete";
@@ -15,11 +16,11 @@ export function dropOutcome(d: { blocked: boolean; overTray: boolean; isNew: boo
 }
 
 /** Said for a refusal with no reason of its own to give: a piece is never refused in silence. */
-export const REFUSED_FALLBACK = "It can't go there";
+export const REFUSED_FALLBACK = msg("It can't go there");
 
 /** What to say for a refused drop: its own reason, or `REFUSED_FALLBACK` if it has none (blank). */
 export function refusalText(why: string | null | undefined): string {
-  return why && why.trim() ? why : REFUSED_FALLBACK;
+  return why && why.trim() ? why : say(REFUSED_FALLBACK);
 }
 
 /**

@@ -1,3 +1,4 @@
+import { msg, type Msg } from "../i18n";
 /**
  * Road pieces: what can stand on a road square, as data. A piece fills one 72 mm square and is described by its
  * ports (where roads leave the square, on its edges) and the links between them (which ways traffic can go), so
@@ -32,7 +33,7 @@ export interface RoadPieceDef {
   /** Stored in the low five bits of a square's road byte (never 0: that's no road; under 32). Never renumber. */
   readonly code: number;
   readonly id: RoadPieceId;
-  readonly name: string;
+  readonly name: Msg;
   /** Ports before turning. */
   readonly ports: readonly Port[];
   /** Pairs of port indices traffic can go between (both ways unless the ports say otherwise). */
@@ -48,24 +49,24 @@ export interface RoadPieceDef {
 const two = (edge: Edge): Port => ({ edge, slot: "mid", flow: "both" });
 
 export const ROAD_PIECES: readonly RoadPieceDef[] = [
-  { code: 1, id: "straight", name: "Road", ports: [two(EDGE_W), two(EDGE_E)], links: [[0, 1]], trackMayCross: true },
-  { code: 2, id: "curve", name: "Road bend", ports: [two(EDGE_W), two(EDGE_S)], links: [[0, 1]], trackMayCross: true },
-  { code: 3, id: "tee", name: "T-junction", ports: [two(EDGE_W), two(EDGE_E), two(EDGE_S)], links: [[0, 1], [0, 2], [1, 2]], trackMayCross: false },
+  { code: 1, id: "straight", name: msg("Road"), ports: [two(EDGE_W), two(EDGE_E)], links: [[0, 1]], trackMayCross: true },
+  { code: 2, id: "curve", name: msg("Road bend"), ports: [two(EDGE_W), two(EDGE_S)], links: [[0, 1]], trackMayCross: true },
+  { code: 3, id: "tee", name: msg("T-junction"), ports: [two(EDGE_W), two(EDGE_E), two(EDGE_S)], links: [[0, 1], [0, 2], [1, 2]], trackMayCross: false },
   {
     code: 4,
     id: "cross",
-    name: "Crossroads",
+    name: msg("Crossroads"),
     ports: [two(EDGE_E), two(EDGE_S), two(EDGE_W), two(EDGE_N)],
     links: [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]],
     trackMayCross: false,
   },
-  { code: 5, id: "end", name: "Dead end", ports: [two(EDGE_W)], links: [], trackMayCross: true },
-  { code: 6, id: "zebra", name: "Zebra crossing", ports: [two(EDGE_W), two(EDGE_E)], links: [[0, 1]], trackMayCross: false },
-  { code: 7, id: "bridge", name: "Road bridge", ports: [two(EDGE_W), two(EDGE_E)], links: [[0, 1]], trackMayCross: false, overRiver: true },
+  { code: 5, id: "end", name: msg("Dead end"), ports: [two(EDGE_W)], links: [], trackMayCross: true },
+  { code: 6, id: "zebra", name: msg("Zebra crossing"), ports: [two(EDGE_W), two(EDGE_E)], links: [[0, 1]], trackMayCross: false },
+  { code: 7, id: "bridge", name: msg("Road bridge"), ports: [two(EDGE_W), two(EDGE_E)], links: [[0, 1]], trackMayCross: false, overRiver: true },
   // A ramp up a block, over two squares at the lower ground: the bottom half climbs to half a block, the top half on
   // to a full block, meeting the road on the square beyond.
-  { code: 8, id: "ramp-low", name: "Ramp", ports: [two(EDGE_W), { ...two(EDGE_E), rise: 1 }], links: [[0, 1]], trackMayCross: false, ramp: true },
-  { code: 9, id: "ramp-high", name: "Ramp", ports: [{ ...two(EDGE_W), rise: 1 }, { ...two(EDGE_E), rise: 2 }], links: [[0, 1]], trackMayCross: false, ramp: true },
+  { code: 8, id: "ramp-low", name: msg("Ramp"), ports: [two(EDGE_W), { ...two(EDGE_E), rise: 1 }], links: [[0, 1]], trackMayCross: false, ramp: true },
+  { code: 9, id: "ramp-high", name: msg("Ramp"), ports: [{ ...two(EDGE_W), rise: 1 }, { ...two(EDGE_E), rise: 2 }], links: [[0, 1]], trackMayCross: false, ramp: true },
 ];
 
 const byCode: (RoadPieceDef | undefined)[] = [];

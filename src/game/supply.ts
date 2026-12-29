@@ -1,6 +1,7 @@
+import { tr } from "../i18n";
 import type { PieceTypeId } from "../track";
 import type { Progress } from "./progress";
-import { isFree, ruleOf, thingsFor } from "./things";
+import { isFree, thingName, thingsFor } from "./things";
 import type { World } from "./world";
 
 /**
@@ -20,6 +21,6 @@ export function pieceStock(progress: Progress, world: World, type: PieceTypeId):
 
 /** A track piece not learned yet, as the tray says it ("Three-way: not learned yet"), or null. */
 export function pieceUnlearned(progress: Progress, type: PieceTypeId): string | null {
-  for (const id of thingsFor({ kind: "piece", type }).keys()) if (!progress.knows(id)) return `${ruleOf(id)!.label}: not learned yet`;
+  for (const id of thingsFor({ kind: "piece", type }).keys()) if (!progress.knows(id)) return tr("{thing}: not learned yet", { thing: thingName(id) });
   return null;
 }

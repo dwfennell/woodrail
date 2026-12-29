@@ -115,6 +115,7 @@ export function goalLabels(
       if (off) return;
       const x = ((v.x + 1) / 2) * width;
       const y = ((1 - v.y) / 2) * height;
+      // not shown: a CSS transform
       els[i].style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
       els[i].style.opacity = String(Math.min(1, (life - t) / 0.8));
     });

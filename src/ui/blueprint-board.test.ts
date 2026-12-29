@@ -163,8 +163,8 @@ describe("tooltips and the full cost (#11)", () => {
   });
 
   it("the ticket heads its pictures Unlocks: and shows the full cost (main passes both)", () => {
-    expect(boardSrc).toContain(`<b class="bp-makes-head">Unlocks:</b>`);
-    expect(boardSrc).toContain(`<div class="bp-full-cost"><b>Costs:</b>`);
+    expect(boardSrc).toContain('<b class="bp-makes-head">${tr("Unlocks:")}</b>');
+    expect(boardSrc).toContain('<div class="bp-full-cost"><b>${tr("Costs:")}</b>');
     expect(researchSrc).toContain("cost: costWords(progress, t.id), unlocks: unlocksWords(t.id)");
   });
 });

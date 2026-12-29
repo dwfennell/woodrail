@@ -652,7 +652,7 @@ const RESOURCE: Record<SiteRole, { what: Msg; icon: string }> = {
 export function siteBlueprint(role: SiteRole): { id: string; label: string } | null {
   const id = THING_RULES[`piece:depot-${role}`]?.tech;
   const t = id ? techOf(id) : undefined;
-  return id && t ? { id, label: t.label } : null;
+  return id && t ? { id, label: say(t.label) } : null;
 }
 
 /** A ruin's card (tap a ruin): its name, what's around it, and what opens it. Short: a phone's card, read by a child. */

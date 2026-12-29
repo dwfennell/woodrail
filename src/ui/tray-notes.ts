@@ -1,10 +1,10 @@
-import { EXPLAINER_TITLES, explainerIdFor, type ExplainerId } from "./explainer-keys";
+import { explainerIdFor, learnMoreAbout, type ExplainerId } from "./explainer-keys";
 import type { GameMode } from "../game/modes";
 import type { HudHandlers } from "./hud";
 import { button, el } from "./hud-dom";
 import { placeCardInfo } from "./piece-info";
 import type { TrayItem } from "./tray-catalogue";
-import { say } from "../i18n";
+import { say, tr } from "../i18n";
 
 /** What the tray's notes reach in the HUD (made once by Hud). */
 export interface TrayNotesHost {
@@ -63,7 +63,7 @@ export class TrayNotes {
     note.append(title, how);
     if (lock.jump && this.h.showResearch) {
       const id = lock.jump;
-      const go = button(`<span aria-hidden="true">📘</span> Show in Research`, "Open Research on what unlocks it", () => {
+      const go = button(`<span aria-hidden="true">📘</span> ${tr("Show in Research")}`, tr("Open Research on what unlocks it"), () => {
         this.hideLockNote();
         this.h.showResearch!(id);
       }, "chip text primary lock-note-go");
@@ -170,10 +170,10 @@ export class TrayNotes {
     if (more || canFlip) {
       const actions = el("div", "pc-actions");
       if (more) {
-        const b = el("button", "learn-more pc-learn", "Learn more");
+        const b = el("button", "learn-more pc-learn", tr("Learn more"));
         b.type = "button";
         b.dataset.explainer = more;
-        b.setAttribute("aria-label", `Learn more about ${EXPLAINER_TITLES[more].toLowerCase()}`);
+        b.setAttribute("aria-label", learnMoreAbout(more));
         b.addEventListener("pointerdown", (e) => e.stopPropagation());
         b.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -193,9 +193,9 @@ export class TrayNotes {
         actions.append(b);
       }
       if (canFlip) {
-        const flip = el("button", "chip text pc-flip", "⇄ Flip direction");
+        const flip = el("button", "chip text pc-flip", `⇄ ${tr("Flip direction")}`);
         flip.type = "button";
-        flip.title = "Flip which way the next one-way signal faces (R)";
+        flip.title = tr("Flip which way the next one-way signal faces (R)");
         flip.setAttribute("aria-pressed", "false");
         flip.addEventListener("pointerdown", (e) => e.stopPropagation());
         flip.addEventListener("click", (e) => {

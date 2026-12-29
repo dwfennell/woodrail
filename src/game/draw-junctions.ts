@@ -1,4 +1,5 @@
 import { createSample, findBranch, findCrossing, findCurveSwap, findMerge, findOverlap, findSlip, findThreeWay, getPieceDef, isPlainStraight, MERGE_REACH, straightLength, normalizeAngle, type SwapMiss, pathLength, samplePath, transformPose, type DrawEnd, type DrawLine, type DrawnPiece, type Layout, type PieceSwap, type PieceTypeId, type Pose, type SwapPiece } from "../track";
+import { msg, say, tr } from "../i18n";
 
 /**
  * Junctions in a drawn line (Draw N2 phase 2, docs/superpowers/specs/2026-10-17-draw-junctions-ramps-bridges-design.md
@@ -22,20 +23,20 @@ export const BRANCH_MOVE = 30;
 export const BRANCH_WAY = 50;
 
 /** What it says when a train is on the straight a switch would go in place of. */
-export const BUSY_MESSAGE = "A train is on that straight";
+export const BUSY_MESSAGE = msg("A train is on that straight");
 /** What it says when a train is on the piece a junction would go in place of (a straight, a curve, a switch). */
 export function busyOn(type: PieceTypeId): string {
-  if (/^straight-\d+$/.test(type)) return BUSY_MESSAGE;
-  if (type.startsWith("curve")) return "A train is on that curve";
-  if (type.startsWith("switch")) return "A train is on that switch";
-  return "A train is on that piece";
+  if (/^straight-\d+$/.test(type)) return say(BUSY_MESSAGE);
+  if (type.startsWith("curve")) return tr("A train is on that curve");
+  if (type.startsWith("switch")) return tr("A train is on that switch");
+  return tr("A train is on that piece");
 }
 /** What it says when a stroke off a switch leaves it on its branch's side (or back), where no three-way leg goes. */
-export const THREE_WAY_SIDE = "For a three-way, draw off the switch's other side";
+export const THREE_WAY_SIDE = msg("For a three-way, draw off the switch's other side");
 /** The switch a branch goes through faces the way the finger set off: its first this far (mm) from the press. */
 export const BRANCH_FACING = 40;
 /** What it says when no switch fits there. */
-export const NO_ROOM_MESSAGE = "No room for a switch there";
+export const NO_ROOM_MESSAGE = msg("No room for a switch there");
 /** Can a drag that starts on this piece draw a branch off it (with a switch, Y or three-way swapped in)? */
 export const branchesOff = (type: PieceTypeId): boolean => /^straight-\d+$/.test(type) || type === "curve-large" || type === "switch" || makesSlip(type);
 /** A 45° crossing (or a single slip): a stroke along a turn from one of its lines onto the other makes it a slip. */
@@ -43,7 +44,7 @@ export const makesSlip = (type: PieceTypeId): boolean => type === "crossing-45" 
 /** How far (mm) the finger goes from the press on a 45° crossing before the turn it runs along is decided. */
 export const SLIP_WAY = 70;
 /** What it says when a stroke on a 45° crossing doesn't run along a turn from one line to the other. */
-export const SLIP_ALONG = "For a slip, draw along the turn from one line to the other";
+export const SLIP_ALONG = msg("For a slip, draw along the turn from one line to the other");
 
 /**
  * A branch's start: wait, refused (and why), a branch (a switch swapped in, the line going on from its branch end), or
@@ -62,7 +63,7 @@ export type BranchStart =
  */
 export function branchFrom(r: JunctionRules, onto: number, press: { x: number; z: number }, finger: { x: number; z: number }, facing?: number): BranchStart {
   const p = r.layout.getPiece(onto);
-  if (!p) return { kind: "refused", message: NO_ROOM_MESSAGE };
+  if (!p) return { kind: "refused", message: say(NO_ROOM_MESSAGE) };
   if (makesSlip(p.type)) return slipFrom(r, onto, press, finger);
   const off = offTrack(p.type, p.flipped, p.pose, finger);
   // (And its way is taken over its first 50 mm: which way the switch faces is the leg nearer that way.)
@@ -75,7 +76,7 @@ export function branchFrom(r: JunctionRules, onto: number, press: { x: number; z
   const w =
     p.type === "curve-large" ? findCurveSwap(r.layout, onto, press.x, press.z, way, canTake) : p.type === "switch" ? findThreeWay(r.layout, onto, way, canTake) : findBranch(r.layout, onto, press.x, press.z, way, canTake);
   if (w.kind === "busy") return { kind: "refused", message: busyOn(p.type) };
-  if (w.kind === "none") return { kind: "refused", message: p.type === "switch" ? THREE_WAY_SIDE : NO_ROOM_MESSAGE };
+  if (w.kind === "none") return { kind: "refused", message: say(p.type === "switch" ? THREE_WAY_SIDE : NO_ROOM_MESSAGE) };
   const short = r.may(w.pieces[0].type, 0);
   if (short) return { kind: "refused", message: short };
   const why = swapBlocked(r, w);
@@ -89,8 +90,8 @@ export function branchFrom(r: JunctionRules, onto: number, press: { x: number; z
 function slipFrom(r: JunctionRules, onto: number, press: { x: number; z: number }, finger: { x: number; z: number }): BranchStart {
   if (Math.hypot(finger.x - press.x, finger.z - press.z) < SLIP_WAY) return { kind: "wait" };
   const w = findSlip(r.layout, onto, press, finger, (id) => !r.occupied(id));
-  if (w.kind === "busy") return { kind: "refused", message: "A train is on that crossing" };
-  if (w.kind === "none") return { kind: "refused", message: SLIP_ALONG };
+  if (w.kind === "busy") return { kind: "refused", message: tr("A train is on that crossing") };
+  if (w.kind === "none") return { kind: "refused", message: say(SLIP_ALONG) };
   const short = r.may(w.pieces[0].type, 0);
   if (short) return { kind: "refused", message: short };
   const why = swapBlocked(r, w);
@@ -316,13 +317,13 @@ function ranInto(layout: Layout, p: DrawnPiece, taken: ReadonlySet<number>): num
 }
 
 /** Why a junction couldn't be made where a drawn line ran into a line (see `junctionWhy`). */
-export const JUNCTION_STRAIGHT = "A junction can only go into a straight piece";
-export const JUNCTION_ANGLE = "Meet the line at 45° to join it, or square on to cross it";
-export const JUNCTION_END = "Too near the end of that line for a junction";
-export const JUNCTION_GAP = "Can't line up a junction just there: try a little further along";
-export const JUNCTION_JOINT = "Too near a joint or the line's end for a junction: try a little further along";
-export const NO_ROOM_CROSSING = "No room for a crossing there";
-export const GO_ACROSS = "Go on across the line to cross it";
+export const JUNCTION_STRAIGHT = msg("A junction can only go into a straight piece");
+export const JUNCTION_ANGLE = msg("Meet the line at 45° to join it, or square on to cross it");
+export const JUNCTION_END = msg("Too near the end of that line for a junction");
+export const JUNCTION_GAP = msg("Can't line up a junction just there: try a little further along");
+export const JUNCTION_JOINT = msg("Too near a joint or the line's end for a junction: try a little further along");
+export const NO_ROOM_CROSSING = msg("No room for a crossing there");
+export const GO_ACROSS = msg("Go on across the line to cross it");
 
 /** Track a drawn line could have met to make a junction (a merge or crossing goes into a plain straight of it). */
 const TRACK = /^(straight|curve|s-curve|switch|crossing|bridge|ramp|double)/;
@@ -356,9 +357,9 @@ export function junctionWhy(
   if (a > Math.PI / 2) a = Math.PI - a;
   const square = Math.abs(a - Math.PI / 2) <= SHAPE_SLACK;
   const slant = Math.abs(a - Math.PI / 4) <= SHAPE_SLACK;
-  if (!isPlainStraight(q.type)) return square || slant ? JUNCTION_STRAIGHT : null;
-  if (!square && !slant) return JUNCTION_ANGLE;
-  if (r.occupied(hit)) return BUSY_MESSAGE;
+  if (!isPlainStraight(q.type)) return square || slant ? say(JUNCTION_STRAIGHT) : null;
+  if (!square && !slant) return say(JUNCTION_ANGLE);
+  if (r.occupied(hit)) return say(BUSY_MESSAGE);
   // A crossing if it was let go past the line (or met it square: a merge comes in at 45°), else a merge.
   const nx = -Math.sin(q.pose.heading);
   const nz = Math.cos(q.pose.heading);
@@ -378,9 +379,9 @@ export function junctionWhy(
     const from = keep > 0 ? placeable[keep - 1].end : start;
     const m = across ? findCrossing(r.layout, from, canTake, miss) : findMerge(r.layout, from, meet.x, meet.z, canTake, miss);
     if (!m) continue;
-    if (swapBlocked(r, m.swap, taken) ?? linksBlocked(r, m.links, new Set([...taken, ...m.swap.covers]))) return across ? NO_ROOM_CROSSING : NO_ROOM_MESSAGE;
+    if (swapBlocked(r, m.swap, taken) ?? linksBlocked(r, m.links, new Set([...taken, ...m.swap.covers]))) return say(across ? NO_ROOM_CROSSING : NO_ROOM_MESSAGE);
     // It would have gone in: a crossing, had the finger gone on across; a merge, had it been let go on the line.
-    return across ? GO_ACROSS : null;
+    return across ? say(GO_ACROSS) : null;
   }
-  return [JUNCTION_ANGLE, JUNCTION_END, JUNCTION_GAP, JUNCTION_JOINT, JUNCTION_JOINT, BUSY_MESSAGE][miss.stage];
+  return say([JUNCTION_ANGLE, JUNCTION_END, JUNCTION_GAP, JUNCTION_JOINT, JUNCTION_JOINT, BUSY_MESSAGE][miss.stage]);
 }

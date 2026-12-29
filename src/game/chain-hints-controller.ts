@@ -9,6 +9,7 @@ import { chainOf, chainRows, partnersOf, stateWords, type PlaceOf } from "./chai
 import { plantedCells, siteWhy } from "./industries";
 import { placeName } from "./route-stops";
 import { INDUSTRY_ROLE } from "./world";
+import { tr } from "../i18n";
 
 /**
  * Sandbox's chain hints, pulled out of `main.ts`: what an industry makes and from what, where its goods come from and
@@ -94,7 +95,7 @@ export class ChainHintsController {
         // Put down: once, the first time one is placed, say what to do next.
         const before = this.heldIndustry.depots;
         window.setTimeout(() => {
-          if (game.economy.allDepots().length > before) this.chainTip("chains-placed", "Tap it to see what it needs and where that comes from. Join them by track, then run a train with the right wagons");
+          if (game.economy.allDepots().length > before) this.chainTip("chains-placed", tr("Tap it to see what it needs and where that comes from. Join them by track, then run a train with the right wagons"));
         }, 300);
       }
       this.heldIndustry = null;
@@ -142,6 +143,6 @@ export class ChainHintsController {
       this.hide();
     }
     interaction.redrawDepotCard();
-    hud.toast(on ? "Chain hints on: cards and the map show where goods come from and go" : "Chain hints off");
+    hud.toast(on ? tr("Chain hints on: cards and the map show where goods come from and go") : tr("Chain hints off"));
   }
 }

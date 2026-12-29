@@ -12,6 +12,10 @@
 //   cards-…   the cards (an engine's, a wagon's, a signal's, land, a warehouse's, the workshop's, a boat's, …) in each
 //             language and the pseudo-language (xx): the same checks.
 //   lines-…   lines and routes: the line sheet, the Lines list, an engine's route, History: the same.
+//   title-…   the title, a new game's sheet, the camera tutorial, a first goal, and ☰'s sheets (help, credits, your
+//             games, Cloud save, stats, a "Learn more"): the same.
+//   late-…    a late game's screens (the prepared `late` map): the Research picker, the Journal's tabs, a town's card and
+//             its tabs, a wonder's and a secret's cards, the growth sheet, the map view: the same.
 //
 // Harness shortcuts (named, none of them what's tested): a new Sandbox by its map's link, the cards opened by the game's
 // own calls (a tap on the map is other suites'), and the train put down by the sim.
@@ -52,9 +56,24 @@ const read = (p, root, later = "") =>
       const why = t.right > r.right + 1 || t.left < r.left - 1 ? "out of its box" : (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(e) ? "off the screen" : e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" ? "cut off" : "";
       if (why) tight.push(`${why}: ${own}`);
     }
+    // (A word broken in two with no hyphen: a box too narrow for it.)
+    for (const e of box.querySelectorAll("*")) {
+      if (e.getBoundingClientRect().width === 0 || (later && e.closest(later))) continue;
+      for (const n of e.childNodes) {
+        if (n.nodeType !== 3) continue;
+        for (const m of n.data.matchAll(/[\p{L}\p{M}]{4,}/gu)) {
+          const w = document.createRange();
+          // (After a soft hyphen, from its second letter: the hyphen's own box, a line up, counts with the first.)
+          w.setStart(n, m.index + (n.data[m.index - 1] === "\u00ad" ? 1 : 0));
+          w.setEnd(n, m.index + m[0].length);
+          if (new Set([...w.getClientRects()].map((r) => Math.round(r.top))).size > 1) tight.push(`broken: ${m[0]}`);
+        }
+      }
+    }
     // (Figures side by side: a word wider than its own column runs into the next.)
     for (const e of box.querySelectorAll(".ls-tile")) if (e.scrollWidth > e.clientWidth + 1) tight.push(`into the next: ${e.textContent}`);
-    if (box.scrollWidth > box.clientWidth + 1) tight.push(`wider than its card: ${box.scrollWidth} in ${box.clientWidth}`);
+    // (A town's card: its panes reach past its padding by design, in English too.)
+    if (box.scrollWidth > box.clientWidth + 1 && !box.matches(".town-card")) tight.push(`wider than its card: ${box.scrollWidth} in ${box.clientWidth}`);
     return { said, words, tight };
   }, { root, later });
 
@@ -295,6 +314,165 @@ async function lines(p, tag) {
   return out;
 }
 
+/** Read and picture a screen, once it's still: into `out`, as `<lang>-<group>-<name>.jpg`. */
+const taker = (p, tag, group, out) => async (name, root, later) => {
+  await e2e.frames(p);
+  await e2e.sleep(300);
+  await e2e.settle(p, 3, 6000);
+  await e2e.calm(p);
+  if (!(await p.evaluate((root) => !!document.querySelector(root), root))) return void (out[name] = { said: [], words: [], tight: [`not there: ${root}`] });
+  out[name] = await read(p, root, later);
+  await e2e.shot(p, `${tag}-${group}-${name.replaceAll(" ", "-")}`);
+};
+/** Towns', trains', secrets' own names. */
+const learnNames = async (p) => {
+  for (const n of await p.evaluate(() => [...window.woodrail.landscape.towns.map((x) => x.name), ...[...window.woodrail.sim.trains()].map((x) => window.woodrail.sim.nameOf(x.cars[0].id))])) if (n) PROPER.add(n);
+};
+
+/**
+ * The title, a new game and its first minutes, and ☰'s sheets. The camera tutorial and the sheets are opened by the
+ * game's own calls (Cloud save's and the stats' cards made here, on a made-up cloud: this page has no Worker; a harness
+ * shortcut).
+ */
+async function title(p, tag) {
+  const out = {};
+  const take = taker(p, tag, "title", out);
+  await e2e.titleShown(p);
+  await take("title", ".title-screen");
+  await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click());
+  await e2e.until(p, () => document.querySelector(".new-game-sheet:not([hidden]) .new-game-start"));
+  await take("new game", ".new-game-sheet");
+  await p.evaluate(() => (document.querySelector('.new-game-sheet [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet .new-game-start").click()));
+  await e2e.inPlay(p, "game", 240000);
+  await e2e.settle(p);
+  await learnNames(p);
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
+  await take("hud", ".topbar");
+  await take("first goal", ".goals");
+  await p.evaluate(() => window.woodrail.hud.showHelp());
+  await take("help", ".help");
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => window.woodrail.hud.coach.start(false));
+  for (let step = 1; step <= 5; step++) {
+    await take(`tutorial ${step}`, ".coach");
+    // (Each step ticked by hand: the drags themselves are e2e:tutorial's.)
+    await p.evaluate(() => {
+      const c = window.woodrail.hud.coach;
+      if (c.steps.next()) c.steps.done.add(c.steps.next());
+      if (!c.steps.next()) c.finished = true;
+      c.render();
+    });
+  }
+  await p.evaluate(() => window.woodrail.hud.coach.close(true));
+  for (const id of ["signals", "routes", "loops"]) {
+    await p.evaluate((id) => window.woodrail.hud.showExplainer(id), id);
+    await e2e.until(p, () => document.querySelector(".explainer-sheet:not([hidden]) .explainer-text"));
+    await take(`more on ${id}`, ".explainer-sheet");
+    await p.evaluate(() => document.querySelector(".explainer-sheet .explainer-x").click());
+  }
+  const item = (words) => p.evaluate(async (words) => {
+    const { tr } = await import("/src/i18n/index.ts");
+    const want = tr(words);
+    window.woodrail.hud.closeMenu();
+    [...document.querySelectorAll(".menu .menu-item")].find((b) => b.textContent.includes(want)).click();
+  }, words);
+  await item("Credits");
+  await e2e.until(p, () => document.querySelector(".credits-sheet:not([hidden])"));
+  // (The names of what the game is made with, and their licences.)
+  await take("credits", ".credits-sheet", ".credits-by, .credits-link, .credits-licence");
+  await p.evaluate(() => document.querySelector(".credits-sheet .credits-close").click());
+  await item("Your games");
+  await e2e.until(p, () => document.querySelector(".games-sheet:not([hidden]) .games-row"), null, 60000);
+  // (A game's own name, cut short with "…" if it must be.)
+  await take("your games", ".games-sheet", ".games-name");
+  await p.keyboard.press("Escape");
+  await p.evaluate(async () => {
+    const [{ CloudCard }, { StatsCard }] = await Promise.all([import("/src/ui/cloud-card.ts"), import("/src/ui/stats-card.ts")]);
+    const at = window.woodrail.hud.root;
+    const cloud = { code: null, onStatus: () => {}, status: { kind: "off" }, earlier: () => Promise.resolve({ savedAt: Date.now() - 7200000 }), backupOf: () => null };
+    window.__cloud = cloud;
+    window.__cards = [new CloudCard(at, cloud, { mode: () => "game", reload() {}, toast() {}, elsewhere: () => false, where: { itch: true, mayForget: true } }), new StatsCard(at, { consent: "yes", shareMaps: true, asksAboutMaps: false }, () => {})];
+    window.__cards[0].show();
+  });
+  await take("cloud off", ".cloud-card:not(.stats-card)");
+  await p.evaluate(() => window.__cards[0].showEntry(() => {}));
+  await take("cloud code", ".cloud-card:not(.stats-card)");
+  await p.evaluate(() => (Object.assign(window.__cloud, { code: "oak-pine-elm-1234" }), window.__cards[0].hide(), window.__cards[0].show()));
+  await take("cloud on", ".cloud-card:not(.stats-card)", ".cloud-code");
+  await p.evaluate(() => (window.__cards[0].hide(), window.__cards[1].ask()));
+  await take("stats asked", ".stats-card");
+  await p.evaluate(() => window.__cards[1].show());
+  await take("stats", ".stats-card");
+  await p.evaluate(() => window.__cards.forEach((c) => c.root.remove()));
+  return out;
+}
+
+/** A late game: every research learned but two, every town a City ★ (the prepared `late` map: set-up, not what's tested). */
+async function late(p, tag) {
+  const out = {};
+  const take = taker(p, tag, "late", out);
+  await learnNames(p);
+  await p.evaluate(() => { const g = window.woodrail.progress(); for (const id of ["routes", "warehouses", "cranes1"]) g.learned.delete(id); });
+  await e2e.pass(p, { n: 2 });
+  await take("hud", ".topbar");
+  await p.evaluate(() => document.querySelector(".research-pill").click());
+  await e2e.until(p, () => document.querySelector(".board-body .bp-node"));
+  await take("research", ".board-panel");
+  for (const [i, k] of [[0, "learned"], [1, "to learn"]]) {
+    await p.evaluate((i) => [...document.querySelectorAll(".board-body .bp-node")].filter((n) => !n.classList.contains("learned") === !!i)[0].click(), i);
+    await take(`research ${k}`, ".board-sheet");
+  }
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => document.querySelector(".goals-head")?.click());
+  for (let i = 0; i < 4; i++) {
+    if (!(await p.evaluate((i) => { const t = [...document.querySelectorAll(".goals-tab")].filter((x) => !x.hidden)[i]; t?.click(); return !!t; }, i))) break;
+    // (The news in a prepared map is as its save has it, in English.)
+    await take(`journal ${i + 1}`, ".goals", ".news-pane");
+  }
+  await p.evaluate(() => document.querySelector(".ach-row:not(.wonder-row)")?.click());
+  await take("achievement", ".goals", ".news-pane");
+  await p.evaluate(() => document.querySelector(".goals-close")?.click());
+  await p.evaluate(() => {
+    const w = window.woodrail;
+    const t = w.world.landscape.towns[0];
+    w.interaction.openDepotCard(w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id);
+  });
+  await e2e.until(p, () => document.querySelector(".town-card .town-tab"));
+  const tabs = await p.evaluate(() => document.querySelectorAll(".town-card .town-tab").length);
+  for (let i = 0; i < tabs; i++) {
+    await p.evaluate((i) => document.querySelectorAll(".town-card .town-tab")[i].click(), i);
+    await take(`town ${i + 1}`, ".town-card");
+  }
+  await p.evaluate(() => window.woodrail.hud.hideCards());
+  // Secrets: one in the mist, one found, and the wonder.
+  const secrets = await p.evaluate(() => (window.woodrail.landscape.secrets ?? []).map((s) => ({ id: s.id, summit: s.kind === "summit" })));
+  for (const s of secrets.slice(0, 1).concat(secrets.filter((x) => x.summit).slice(0, 1))) {
+    await p.evaluate((id) => window.woodrail.interaction.onSecretTap(id), s.id);
+    await take(s.summit ? "wonder" : "secret", s.summit ? ".wonder-card" : ".secret-card");
+    await p.evaluate(() => window.woodrail.hud.hideCards());
+  }
+  await p.evaluate(async () => {
+    const w = window.woodrail;
+    const [{ GrowthSheet }, { cardFor, cardView }, { tr }] = await Promise.all([import("/src/ui/growth-sheet.ts"), import("/src/game/rewards.ts"), import("/src/i18n/index.ts")]);
+    const at = document.createElement("div");
+    at.className = "e2e-growth";
+    document.body.append(at);
+    const s = new GrowthSheet(at, { take() {}, close() {}, reopen() {} });
+    window.__growth = (kinds) => s.show({ title: tr("{town} grew! Pick one", { town: w.landscape.towns[0].name }), more: 2, cards: kinds.map((k) => cardFor(w.progress(), w.world, k, 3, () => 0.4)).filter(Boolean).map((c) => cardView(w.progress(), w.world, c)) });
+    window.__growth(["planks", "coins", "crate"]);
+  });
+  await take("growth", ".e2e-growth .growth-sheet");
+  await p.evaluate(() => window.__growth(["wagon", "boost", "rare"]));
+  await take("growth 2", ".e2e-growth .growth-sheet");
+  await p.evaluate(() => document.querySelector(".e2e-growth").remove());
+  await p.evaluate(() => window.woodrail.hud.closeMenu());
+  await p.evaluate(() => window.woodrail.hud.mapBtn.click());
+  await e2e.until(p, () => document.querySelector(".map-view:not([hidden])"));
+  await take("map", ".map-view");
+  return out;
+}
+
 /** Towns' and trains' own names, which no language changes. */
 const PROPER = new Set();
 
@@ -350,7 +528,8 @@ suite.add("english", async () => {
 const plain = (s) => {
   if (NAMES.includes(s)) return "";
   for (const n of [...PROPER].sort((a, b) => b.length - a.length)) s = s.replaceAll(n, "");
-  let bare = s.replace("(Language)", "");
+  // (The game's name, and a month's in the pseudo-language's calendar, which is English's.)
+  let bare = s.replace("(Language)", "").replace(/^(Woodrail|[A-Z][a-z]{2} \d{4})$/, "");
   for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
   // (A sentence cut in two, over a card's title and the line under it: each half has one of its brackets.)
   return bare.replace(/^[^⟦⟧]*⟧|⟦[^⟦⟧]*$/g, "");
@@ -358,10 +537,21 @@ const plain = (s) => {
 /** The English left in a screen's words, in the pseudo-language. */
 const englishLeft = (screen) => screen.said.filter((s) => /[A-Za-z]{2}/.test(plain(s)) && !OURS.test(s));
 
-/** The cards, and lines and routes, in each language and the pseudo-language. */
-for (const [group, screensOf] of Object.entries({ cards, lines })) for (const lang of ["de", "fr", "es", "xx"])
+/** A page for each group: a Sandbox, or (the title's) none yet, or the prepared late map. */
+const pageOf = {
+  cards: (lang) => open(`?lang=${lang}`),
+  lines: (lang) => open(`?lang=${lang}`),
+  title: (lang) => e2e.page({ viewport: PHONE.viewport, touch: true, query: `?lang=${lang}` }),
+  late: async (lang) => {
+    const p = await e2e.page({ viewport: PHONE.viewport, touch: true, goto: false });
+    await e2e.openMap(p, "late", `&lang=${lang}`);
+    return p;
+  },
+};
+/** Each group in each language and the pseudo-language. */
+for (const [group, screensOf] of Object.entries({ cards, lines, title, late })) for (const lang of ["de", "fr", "es", "xx"])
   suite.add(`${group}-${lang}`, async () => {
-    const p = await open(`?lang=${lang}`);
+    const p = await pageOf[group](lang);
     for (const [name, screen] of Object.entries(await screensOf(p, lang))) {
       check(`${lang}, ${name}: nothing cut off or pushed out at 360 px`, screen.said.length > 0 && screen.tight.length === 0, screen.tight.join(" | "));
       check(`${lang}, ${name}: every {name} filled in`, !screen.said.some((x) => /[{}]/.test(x)), screen.said.filter((x) => /[{}]/.test(x)).join(" | "));

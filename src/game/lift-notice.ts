@@ -1,4 +1,4 @@
-import { msg } from "../i18n";
+import { msg, say, tr } from "../i18n";
 import { TRAIN_ON_TRACK } from "../editor/editor";
 /**
  * What the player is told about train lifts: the toast for a train too long for a lift's platform (once per train, not
@@ -9,7 +9,7 @@ import { TRAIN_ON_TRACK } from "../editor/editor";
 export const LIFT_NAME = msg("Train lift");
 
 /** What a train too long for a lift is told. */
-export const TOO_LONG_MESSAGE = "That train's too long for the train lift: an engine and two cars fit";
+export const TOO_LONG_MESSAGE = msg("That train's too long for the train lift: an engine and two cars fit");
 
 /** How long (ms) before the same train is told again that it's too long (a player may have forgotten by then). */
 export const TOO_LONG_AGAIN_MS = 5 * 60_000;
@@ -40,10 +40,10 @@ export class TooLongNotice {
  * Why a lift can't be taken up, moved or turned now (`Sim.liftFree`): a train on it (standing, or being carried), as
  * the turntable says; or it's going (empty) to its other end.
  */
-export const liftHeldMessage = (trainOnIt: boolean): string => (trainOnIt ? TRAIN_ON_TRACK : "The train lift is still moving");
+export const liftHeldMessage = (trainOnIt: boolean): string => (trainOnIt ? say(TRAIN_ON_TRACK) : tr("The train lift is still moving"));
 
 /** The first-time tip when a train lift is put down. */
-export const LIFT_TIP = "Tap the train lift to send it";
+export const LIFT_TIP = msg("Tap the train lift to send it");
 const LIFT_TIP_KEY = "woodrail.liftTip";
 
 /** Has this device been shown the lift tip (as "woodrail.loopTip")? Storage unavailable: not yet. */

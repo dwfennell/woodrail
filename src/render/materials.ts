@@ -224,6 +224,7 @@ function withRim(m: MeshPhysicalMaterial): MeshPhysicalMaterial {
       .replace("#include <common>", "#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;")
       .replace(
         "#include <opaque_fragment>",
+        // not shown: a shader
         "float rimF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.2);\noutgoingLight += rimColor * rimF * rimStrength;\n#include <opaque_fragment>",
       );
   };

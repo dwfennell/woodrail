@@ -1,5 +1,6 @@
 import type { PropStore } from "../props/store";
 import { createSample, getPieceDef, leverCount, wayAt, pathLength, samplePath, type Layout } from "../track";
+import { tr } from "../i18n";
 
 /**
  * Lineside furniture that does something by nearness (see docs/superpowers/specs/2026-10-17-track-props-design.md,
@@ -242,10 +243,10 @@ export function pointsWay(layout: Layout, pieceId: number, corner = 0): string {
   if (!p) return "";
   const def = getPieceDef(p.type, p.flipped);
   // (A wye's branch corner: back to its trunk, or across to the other branch.)
-  if (corner > 0 && def.cornerLevers) return wayAt(def, layout.switchState(pieceId), corner, 2) === 0 ? "to the trunk" : "across";
+  if (corner > 0 && def.cornerLevers) return wayAt(def, layout.switchState(pieceId), corner, 2) === 0 ? tr("to the trunk||the way points are set") : tr("across||the way points are set");
   const routes = def.paths.filter((r) => r.from === 0);
   const route = routes[wayAt(def, layout.switchState(pieceId), 0, Math.max(1, routes.length))];
   if (!route) return "";
-  if (route.geom.kind !== "arc") return "straight";
-  return route.geom.sweep > 0 ? "left" : "right";
+  if (route.geom.kind !== "arc") return tr("straight||the way points are set");
+  return route.geom.sweep > 0 ? tr("left||the way points are set") : tr("right||the way points are set");
 }

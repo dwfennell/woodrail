@@ -6,38 +6,39 @@ import { cutsHills, hillsOf, tunnelsOn } from "./hill-shape";
 import { plinthLevels } from "./support";
 import { inSecretFootprint } from "./secrets";
 import { pieceOf, turnOf } from "../roads/pieces";
+import { msg, tr, type Msg } from "../i18n";
 
 /** Why a piece can't go somewhere. "piece" comes from track overlap (see `findOverlap`); the rest from the landscape. */
 export type BlockReason = "building" | "station" | "town" | "river" | "road" | "hill" | "field" | "shed" | "depot" | "ruin" | "secret" | "off-mat" | "piece" | "unsupported" | "undercut" | "prop" | "headroom" | "trench" | "dip" | "dip-hill" | "dip-road" | "shallow" | "portal" | "mouth" | "daylight" | "metro";
 export type Clearance = { readonly kind: "clear" } | { readonly kind: "blocked"; readonly reason: BlockReason };
 
-export const BLOCK_MESSAGES: Record<BlockReason, string> = {
-  building: "That's a house — go around it",
-  station: "The station is in the way",
-  town: "Keep the track out of town",
-  river: "Needs a bridge over the river",
-  road: "Track can't run along a road, or cross a junction",
-  hill: "Too low — the hill is in the way",
-  undercut: "That would dig away the ground under other track",
-  field: "That's a farm field — go around it",
-  shed: "The engine shed is in the way",
-  depot: "The depot is in the way",
-  ruin: "An old yard is in the way: tap it to clear it",
-  secret: "Something's hidden there: lay the track up beside it to find it",
-  "off-mat": "That's past the edge of the map",
-  piece: "Another piece is in the way",
-  unsupported: "Needs something under that end",
-  prop: "Something's in the way — move it first",
-  headroom: "Trains won't fit under — go two levels up",
-  dip: "An underpass needs level ground under it, or a whole level down off a hill's edge",
-  "dip-hill": "An underpass can't dig into a hillside: lay it on the hilltop, or clear of the hill",
-  "dip-road": "An underpass can't cross a road: cars would drive into its trench. Dig it clear of the road",
-  shallow: "Not deep enough for a tunnel: it needs two levels of ground over it. Under a hill go one level down, under the felt two",
-  portal: "Meet the hill's side square for a tunnel mouth",
-  mouth: "A tunnel mouth goes on flat felt, its low end up to a hill's side or under the felt",
-  daylight: "Only plain track goes in a tunnel: points, signals and stations need daylight",
-  metro: "A metro stop goes in a tunnel two levels under the felt",
-  trench: "A bridge can't stand in an underpass's trench: put the line under the middle of a bridge one level up",
+export const BLOCK_MESSAGES: Record<BlockReason, Msg> = {
+  building: msg("That's a house — go around it"),
+  station: msg("The station is in the way"),
+  town: msg("Keep the track out of town"),
+  river: msg("Needs a bridge over the river"),
+  road: msg("Track can't run along a road, or cross a junction"),
+  hill: msg("Too low — the hill is in the way"),
+  undercut: msg("That would dig away the ground under other track"),
+  field: msg("That's a farm field — go around it"),
+  shed: msg("The engine shed is in the way"),
+  depot: msg("The depot is in the way"),
+  ruin: msg("An old yard is in the way: tap it to clear it"),
+  secret: msg("Something's hidden there: lay the track up beside it to find it"),
+  "off-mat": msg("That's past the edge of the map"),
+  piece: msg("Another piece is in the way"),
+  unsupported: msg("Needs something under that end"),
+  prop: msg("Something's in the way — move it first"),
+  headroom: msg("Trains won't fit under — go two levels up"),
+  dip: msg("An underpass needs level ground under it, or a whole level down off a hill's edge"),
+  "dip-hill": msg("An underpass can't dig into a hillside: lay it on the hilltop, or clear of the hill"),
+  "dip-road": msg("An underpass can't cross a road: cars would drive into its trench. Dig it clear of the road"),
+  shallow: msg("Not deep enough for a tunnel: it needs two levels of ground over it. Under a hill go one level down, under the felt two"),
+  portal: msg("Meet the hill's side square for a tunnel mouth"),
+  mouth: msg("A tunnel mouth goes on flat felt, its low end up to a hill's side or under the felt"),
+  daylight: msg("Only plain track goes in a tunnel: points, signals and stations need daylight"),
+  metro: msg("A metro stop goes in a tunnel two levels under the felt"),
+  trench: msg("A bridge can't stand in an underpass's trench: put the line under the middle of a bridge one level up"),
 };
 
 const CLEAR: Clearance = { kind: "clear" };
@@ -323,8 +324,8 @@ export function levelsAbove(land: Landscape, type: PieceTypeId, flipped: boolean
 
 /** What to say when a hill is in the way: how far up it is, and how to climb it. */
 export function hillMessage(levels: number): string {
-  if (levels <= 1) return "The hill is a level up here: add a ramp before it";
-  return `The hill is ${levels} levels up here: climb with ${levels === 2 ? "two" : levels} ramps in a row`;
+  if (levels <= 1) return tr("The hill is a level up here: add a ramp before it");
+  return levels === 2 ? tr("The hill is 2 levels up here: climb with two ramps in a row") : tr("The hill is {n} levels up here: climb with {n} ramps in a row", { n: levels });
 }
 
 /** Is the ground higher than an underpass's ends (`y`) under its trench's walls across the track here (a hillside)? */

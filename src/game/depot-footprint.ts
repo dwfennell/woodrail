@@ -4,7 +4,9 @@ import { footprintCorners, footprintsOverlap, inFootprint, scaleFootprint, stand
 import type { Prop, PropStore } from "../props/store";
 import { DEPOT_LAYOUT, GANTRY_HALF } from "../render/depot-layout";
 import { createSample, findOverlap, findSplice, getPieceDef, ignores, isPlainStraight, kitOf, straightLength, normalizeAngle, pathLength, samplePath, TRAIN_CLEARANCE, type Ignore, type KitDef, type Layout, type PieceTypeId, type Pose } from "../track";
+import { capital } from "../lib/words";
 import { DEPOT_NAMES, INDUSTRY_ROLE, type World, fixedPieces } from "./world";
+import { languageCode, mid, msg, say, tr, type Msg } from "../i18n";
 
 /**
  * Room for a depot's yard: a depot piece (the workshop, sawmill, harbour and the rest) is its track plus a yard beside
@@ -248,11 +250,11 @@ export function checkYard(ctx: YardCheck, type: PieceTypeId, pose: Pose, y: numb
     const why = groundWhy(ctx.land, hills, pose.x + t * c - l * s, pose.z + t * s + l * c, y, l >= shape.wetFrom);
     if (!why) continue;
     if (shape.legs[k] === 0) {
-      if (out) out.what = groundWhat;
+      if (out) out.what = say(groundWhat);
       return `yard-${why}`;
     }
     legs = why;
-    legsWhat = groundWhat;
+    legsWhat = say(groundWhat);
   }
   const what = inYard(ctx, type, shape, pose, y, ignore, false);
   if (what) {
@@ -277,39 +279,45 @@ function inYard(ctx: YardCheck, type: PieceTypeId, shape: YardShape, pose: Pose,
   return prop ? propPhrase(prop) : piecesInYard(ctx.layout, type, shape, pose, y, ignore, crane);
 }
 
-/** What `groundWhy` last found in the way ("a house", "the river"). */
-let groundWhat = "";
-
 /** Words for what's in the way. */
 const WHAT = {
-  edge: "the edge of the map",
-  house: "a house",
-  shed: "the engine shed",
-  field: "a field",
-  station: "a station",
-  depot: "a depot",
-  ruin: "an old yard",
-  secret: "something hidden",
-  river: "the river",
-  sea: "the sea",
-  town: "the town",
-  road: "a road",
-  lane: "a lane",
-  hill: "a hill",
-  track: "the track",
+  edge: msg("the edge of the map"),
+  house: msg("a house"),
+  shed: msg("the engine shed"),
+  field: msg("a field"),
+  station: msg("a station"),
+  depot: msg("a depot"),
+  ruin: msg("an old yard"),
+  secret: msg("something hidden"),
+  river: msg("the river"),
+  sea: msg("the sea"),
+  town: msg("the town"),
+  road: msg("a road"),
+  lane: msg("a lane"),
+  hill: msg("a hill"),
+  track: msg("the track"),
 } as const;
+
+/** What `groundWhy` last found in the way ("a house", "the river"), as yet unsaid. */
+let groundWhat: Msg = WHAT.edge;
 
 /** Catalogue models that are trees, by the words in their ids. */
 const TREE = /(^|-)(tree|fir|birch|palm|willow|oak|pine)(-|$)/;
 
 /**
  * A prop as a phrase for a message: "a tree", else its model's id in words ("a red barn", "an apartment block",
- * "swans"). Only worked out once something's found in the way.
+ * "swans"); in another language the model's name as the tray says it, if it has one so named, else "something". Only worked out once
+ * something's found in the way.
  */
 export function propPhrase(prop: Pick<Prop, "asset">): string {
   const id = prop.asset;
-  if (TREE.test(id)) return "a tree";
+  if (TREE.test(id)) return tr("a tree");
   const words = id.slice(id.indexOf("-") + 1).replace(/-/g, " ");
+  if (languageCode() !== "en") {
+    const name = words[0].toUpperCase() + words.slice(1);
+    const said = say(name as Msg);
+    return said === name ? tr("something") : said;
+  }
   if (/[^s]s$/.test(words) && !/(us|terminus)$/.test(words)) return words;
   return `${/^[aeiou]/.test(words) ? "an" : "a"} ${words}`;
 }
@@ -334,7 +342,7 @@ function groundWhy(land: Landscape, hills: ReturnType<typeof hillsOf>, x: number
 }
 
 /** Notes what's in the way (`groundWhat`), and says why. */
-function found<W extends "ground" | "hill" | "water">(what: string, why: W): W {
+function found<W extends "ground" | "hill" | "water">(what: Msg, why: W): W {
   groundWhat = what;
   return why;
 }
@@ -379,7 +387,7 @@ function piecesInYard(layout: Layout, type: PieceTypeId, shape: YardShape, pose:
       if (Math.abs(other.y + pts[i + 2] - y) >= HEADROOM) continue;
       const x = other.pose.x + pts[i] * oc - pts[i + 1] * os;
       const z = other.pose.z + pts[i] * os + pts[i + 1] * oc;
-      for (const part of shape.parts) if (part.crane === crane && !part.post && !part.overhead && inFootprint(part, pose, x, z, TRACK_RADIUS + (part.trackPad ?? 0))) return WHAT.track;
+      for (const part of shape.parts) if (part.crane === crane && !part.post && !part.overhead && inFootprint(part, pose, x, z, TRACK_RADIUS + (part.trackPad ?? 0))) return say(WHAT.track);
     }
     if (!theirs) continue;
     // Their yard and mine; my track through their yard.
@@ -396,24 +404,32 @@ function piecesInYard(layout: Layout, type: PieceTypeId, shape: YardShape, pose:
   return null;
 }
 
-/** Another piece's footprint as a phrase: "the workshop's yard", "the platform". */
+/** Another piece's footprint as a phrase: "the workshop's yard", "the platform" (`yardName`). */
 function footprintPhrase(type: PieceTypeId): string {
   const role = INDUSTRY_ROLE[type];
   const kit = role ? undefined : kitOf(type);
-  return role ? yardName(role).replace(/^The /, "the ") : kit ? `the ${kit.name}` : "a depot's yard";
+  return role || kit ? yardName(role, kit).replace(/^The /, "the ") : tr("a depot's yard");
 }
 
-/** What a depot's yard is called in messages: "The workshop's yard", or just "The forest yard". */
-function yardName(role: DepotRole): string {
-  const name = role === "town" ? "station" : DEPOT_NAMES[role].toLowerCase();
-  return name.endsWith("yard") ? `The ${name}` : `The ${name}'s yard`;
+/** A depot's or a kit's name, inside a sentence: "workshop", "platform". */
+const placeWord = (role: DepotRole | undefined, kit: KitDef | undefined): string => (role ? (role === "town" ? tr("station") : mid(say(DEPOT_NAMES[role]))) : kit ? say(kit.name) : tr("track"));
+
+/**
+ * What a depot's yard is called in messages: "The workshop's yard", or just "The forest yard"; a kit by its name, "The
+ * platform". In other languages the place alone, with no article ("Werkstatt"): their sentences put it by a colon.
+ */
+function yardName(role: DepotRole | undefined, kit: KitDef | undefined): string {
+  const name = placeWord(role, kit);
+  if (languageCode() !== "en") return capital(name);
+  // not shown: but in English, whose sentences have it whole (the line above is the rest's)
+  return !role || name.endsWith("yard") ? `The ${name}` : `The ${name}'s yard`;
 }
 
 /** What a refused piece in town is told: "Keep the track out of town", or for a depot "Keep the workshop out of town". */
 export function townMessage(type: PieceTypeId): string {
   const role = INDUSTRY_ROLE[type];
-  const name = role ? (role === "town" ? "station" : DEPOT_NAMES[role].toLowerCase()) : (kitOf(type)?.name ?? "track");
-  return `Keep the ${name} out of town`;
+  const kit = role ? undefined : kitOf(type);
+  return role || kit ? tr("Keep the {thing} out of town", { thing: placeWord(role, kit) }) : tr("Keep the track out of town");
 }
 
 /**
@@ -425,12 +441,17 @@ export function yardMessage(type: PieceTypeId, why: YardBlock, what: string | nu
   const crane = why.startsWith("crane-");
   const role = INDUSTRY_ROLE[type];
   const kit = role ? undefined : kitOf(type);
-  const yard = crane ? "The crane's legs" : role ? yardName(role) : kit ? `The ${kit.name}` : "The yard";
-  const are = crane ? "are" : "is";
-  if (why === "yard-hill" || why === "crane-hill") return `${yard} ${are} on a hill`;
-  if (why === "yard-water" || why === "crane-water") return `${yard} ${are} in ${what === WHAT.river || what === WHAT.sea ? what : "the water"}`;
-  const need = `${yard} ${crane ? "need" : "needs"} open ground`;
-  return what ? `${need}: ${what} ${/^(a|an|the) /.test(what) ? "is" : "are"} in the way` : need;
+  const yard = role || kit ? yardName(role, kit) : tr("The yard");
+  if (why === "crane-hill") return tr("The crane's legs are on a hill");
+  if (why === "yard-hill") return tr("{yard} is on a hill", { yard });
+  if (why === "yard-water" || why === "crane-water") {
+    const water = what !== null && (what === say(WHAT.river) || what === say(WHAT.sea)) ? what : tr("the water");
+    return crane ? tr("The crane's legs are in {water}", { water }) : tr("{yard} is in {water}", { yard, water });
+  }
+  // (English says "is" of one thing and "are" of several: "a house is", "swans are".)
+  const one = languageCode() !== "en" || (what !== null && /^(a|an|the) /.test(what));
+  if (crane) return !what ? tr("The crane's legs need open ground") : one ? tr("The crane's legs need open ground: {what} is in the way", { what }) : tr("The crane's legs need open ground: {what} are in the way", { what });
+  return !what ? tr("{yard} needs open ground", { yard }) : one ? tr("{yard} needs open ground: {what} is in the way", { yard, what }) : tr("{yard} needs open ground: {what} are in the way", { yard, what });
 }
 
 /** A player's depot as placed, with its yard's world bounding box: for keeping other things out of its yard. */
@@ -528,7 +549,7 @@ export function footprintInYards(yards: readonly PlacedYard[], fp: Footprint, po
 export function inYardMessage(type: PieceTypeId): string {
   const role = INDUSTRY_ROLE[type];
   const kit = role ? undefined : kitOf(type);
-  return role ? `That's ${yardName(role).replace(/^The /, "the ")}` : kit ? `That's the ${kit.name}` : "That's a depot's yard";
+  return role || kit ? tr("That's {yard}", { yard: yardName(role, kit).replace(/^The /, "the ") }) : tr("That's a depot's yard");
 }
 
 /** Most of the player's straights tried for a spot a depot fits (it runs on a tap: bounded). */
@@ -587,21 +608,21 @@ export function depotSpot(w: World, type: PieceTypeId, near: readonly { x: numbe
 }
 
 /** What to say when the yard would fit on the other side of the line (the depot turned right round). */
-export const YARD_FLIP_HINT = "Flip it to put the yard on the other side";
+export const YARD_FLIP_HINT = msg("Flip it to put the yard on the other side");
 
 /** What to say when the yard fits neither side of the line. */
-export const YARD_NO_ROOM = "No room for the yard here";
+export const YARD_NO_ROOM = msg("No room for the yard here");
 
 /** The flip hint for a piece type: a depot's yard, or the kit by name ("Flip it to put the platform on the other side"). */
 export function flipHintMessage(type: PieceTypeId): string {
   const kit = INDUSTRY_ROLE[type] ? undefined : kitOf(type);
-  return kit ? `Flip it to put the ${kit.name} on the other side` : YARD_FLIP_HINT;
+  return kit ? tr("Flip it to put the {thing} on the other side", { thing: say(kit.name) }) : say(YARD_FLIP_HINT);
 }
 
 /** No room either side, for a piece type: "No room for the yard here", or for a kit "No room for the platform here". */
 export function noRoomMessage(type: PieceTypeId): string {
   const kit = INDUSTRY_ROLE[type] ? undefined : kitOf(type);
-  return kit ? `No room for the ${kit.name} here` : YARD_NO_ROOM;
+  return kit ? tr("No room for the {thing} here", { thing: say(kit.name) }) : say(YARD_NO_ROOM);
 }
 
 /**

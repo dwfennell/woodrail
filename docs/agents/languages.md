@@ -66,5 +66,21 @@ Avoid a pronoun for a good or a place ("it", "them"): its gender changes with th
 | rack | Zahnradstrecke | crémaillère | cremallera | |
 | good, goods | Gut, Güter | marchandise | mercancía | not "Waren" |
 | overhaul, in the works | Überholung | révision | puesta a punto, taller | |
+| City, City ★ / town / village / hamlet | Großstadt / Stadt / Dorf / Weiler | grande ville / ville / village / hameau | gran ciudad / ciudad / pueblo / aldea | a town's size |
+| place (of a town) | Einrichtung | lieu | lugar | on a town's card |
+| fair / funfair (a place) | Jahrmarkt / Vergnügungspark | fête foraine / parc d'attractions | feria / parque de atracciones | both can be on one card |
+| grand project, stage | Großprojekt, Stufe | grand projet, étape | gran proyecto, etapa | |
+| achievements, sticker, wonder | Erfolge, Sticker, Wunder | succès, autocollant, merveille | logros, pegatina, maravilla | |
+| school / college / university | Schule / Hochschule / Universität | école / lycée / université | escuela / instituto / universidad | |
+| queue (of researches) | Warteschlange | file | cola | |
+| dock shed | Hafenschuppen | hangar de quai | almacén del muelle | |
+| ferry slip / train ferry | Fähranleger / Eisenbahnfähre | débarcadère du bac / ferry ferroviaire | muelle del transbordador / ferri de trenes | |
+| Draw, Clear (tools) | Zeichnen, Abräumen | Dessiner, Enlever | Dibujar, Quitar | |
+| underpass, tunnel mouth | Unterführung, Tunneleinfahrt | passage inférieur, entrée de tunnel | paso inferior, boca de túnel | |
+| the felt (the map's ground) | Filz | feutre | fieltro | |
+| plot (of land for sale) | Grundstück | parcelle | parcela | |
+| lot (for a house) | Bauplatz | parcelle à bâtir | solar | |
+| Sandbox / Game | Sandkasten / Spiel | Bac à sable / Partie | Juego libre / Partida | the two modes |
+| Show me | Zeigen | Montrer | Mostrar | quoted in tips |
 | powered yard | Betrieb mit Strom | industrie alimentée | industria con electricidad | |
 | ruin | Ruine | ruine | ruina | |

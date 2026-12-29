@@ -1,5 +1,5 @@
 import { button } from "./dom";
-import { num } from "../i18n";
+import { num, tr } from "../i18n";
 
 const HTML = { html: true };
 
@@ -80,34 +80,34 @@ export class SecretCard {
     el.append(text("card-title secret-title", v.title));
     if (!v.found) {
       el.append(text("secret-hint", v.text));
-      el.append(button("close", "✕", "Close", () => this.h.close(), HTML));
+      el.append(button("close", "✕", tr("Close"), () => this.h.close(), HTML));
       return;
     }
     const chips = div("secret-chips");
-    chips.append(text("secret-chip found-chip", "🌟 Secret found"), text("secret-chip fare-chip", "🧑 Tourists ×2 fare"));
+    chips.append(text("secret-chip found-chip", tr("🌟 Secret found")), text("secret-chip fare-chip", tr("🧑 Tourists ×2 fare")));
     el.append(chips);
     const count = div("secret-count");
-    count.append(text("secret-trips", num(v.trips)), text("secret-trips-label", v.trips === 1 ? "tourist trip here" : "tourist trips here"));
+    count.append(text("secret-trips", num(v.trips)), text("secret-trips-label", v.trips === 1 ? tr("tourist trip here||under a big 1") : tr("tourist trips here||under a big number")));
     el.append(count);
-    el.append(text("secret-year", `${num(v.thisYear)} this year · 🪙 ${num(Math.round(v.fares))} in fares`));
+    el.append(text("secret-year", tr("{trips} this year · 🪙 {coins} in fares", { trips: num(v.thisYear), coins: num(Math.round(v.fares)) })));
     // The Exploring sticker, over all secrets.
     const tier = div("secret-tier");
     const head = div("secret-tier-head");
-    head.append(text("secret-tier-name", v.tier ? `🚩 ${v.tier}` : "🎫 Exploring"), text("secret-tier-count", v.next ? `all secrets: ${v.all} / ${v.next.at}` : `all secrets: ${v.all}`));
+    head.append(text("secret-tier-name", v.tier ? `🚩 ${v.tier}` : tr("🎫 Exploring")), text("secret-tier-count", v.next ? tr("all secrets: {n} / {of}", { n: v.all, of: v.next.at }) : tr("all secrets: {n}", { n: v.all })));
     tier.append(head);
     if (v.next) {
       const bar = div("secret-bar");
       const fill = div("secret-bar-fill");
       fill.style.width = `${Math.min(100, Math.round((v.all / v.next.at) * 100))}%`;
       bar.append(fill);
-      tier.append(bar, text("secret-tier-next", `${v.next.name} at ${v.next.at}`));
-    } else tier.append(text("secret-tier-next", "Every Exploring sticker earned"));
+      tier.append(bar, text("secret-tier-next", tr("{sticker} at {n}||so many trips", { sticker: v.next.name, n: v.next.at })));
+    } else tier.append(text("secret-tier-next", tr("Every Exploring sticker earned")));
     el.append(tier);
     if (v.towns.length > 0) {
       const list = div("secret-towns");
       const top = v.towns.slice(0, TOWNS_SHOWN);
       const rest = v.towns.slice(TOWNS_SHOWN).reduce((n, t) => n + t.trips, 0);
-      const rows = rest > 0 ? [...top, { name: "Other towns", trips: rest }] : top;
+      const rows = rest > 0 ? [...top, { name: tr("Other towns"), trips: rest }] : top;
       const most = Math.max(...rows.map((r) => r.trips));
       for (const r of rows) {
         const row = div("secret-town");
@@ -121,10 +121,10 @@ export class SecretCard {
       el.append(list);
     }
     const foot = div("secret-foot");
-    foot.innerHTML = `<b>No one lives here:</b> riders from every town get off for a day out, and pay twice the fare.`;
+    foot.innerHTML = tr("<b>No one lives here:</b> riders from every town get off for a day out, and pay twice the fare.");
     el.append(foot);
     if (v.note) el.append(text("secret-note", v.note));
-    el.append(button("close", "✕", "Close", () => this.h.close(), HTML));
+    el.append(button("close", "✕", tr("Close"), () => this.h.close(), HTML));
   }
 }
 

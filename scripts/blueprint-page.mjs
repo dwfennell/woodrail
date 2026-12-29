@@ -1,8 +1,11 @@
 // Make the blueprint roadmap page from the game's own catalogue, so the page and the game never disagree:
 //   npm run blueprints:page   (writes docs/blueprints.html; publish it as the roadmap page)
-// Node reads the TypeScript catalogue directly (it has no imports but types).
+// (Read through Vite, as the wiki reads the game: scripts/wiki.mjs.)
 import { readFileSync, writeFileSync } from "node:fs";
-import { BLUEPRINTS, BRANCHES, describeNeed } from "../src/game/blueprints.ts";
+import { createServer } from "vite";
+
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true, include: [] } });
+const { BLUEPRINTS, BRANCHES, describeNeed } = await vite.ssrLoadModule("/src/game/blueprints.ts").finally(() => vite.close());
 
 const here = new URL(".", import.meta.url);
 const template = readFileSync(new URL("blueprint-page.template.html", here), "utf8");

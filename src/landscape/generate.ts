@@ -233,10 +233,10 @@ function starterTurn(a: { centre: { x: number; z: number } }): { x: number; side
 }
 
 export const TOWN_NAMES = [
-  "Applebury", "Millbrook", "Oakhollow", "Pinecrest", "Thimble Cross", "Larkfield", "Brambleton", "Copperdale",
-  "Willowmere", "Fernhill", "Hazelwick", "Puddleby", "Kettle Green", "Foxley", "Tumbledown", "Ashcombe",
-  "Buttercombe", "Clatterford", "Dimbleby", "Elderwick", "Gorsemoor", "Honeystead", "Inkpen", "Juniper Hey",
-  "Marbleford", "Nettlecombe", "Otterbrook", "Quillsby", "Rookhurst", "Sorrelby", "Teasel End", "Wobbleton",
+  "Applebury", "Millbrook", "Oakhollow", "Pinecrest", "Thimble Cross", "Larkfield", "Brambleton", "Copperdale", // not shown: names, the same in every language
+  "Willowmere", "Fernhill", "Hazelwick", "Puddleby", "Kettle Green", "Foxley", "Tumbledown", "Ashcombe", // not shown: names, the same in every language
+  "Buttercombe", "Clatterford", "Dimbleby", "Elderwick", "Gorsemoor", "Honeystead", "Inkpen", "Juniper Hey", // not shown: names, the same in every language
+  "Marbleford", "Nettlecombe", "Otterbrook", "Quillsby", "Rookhurst", "Sorrelby", "Teasel End", "Wobbleton", // not shown: names, the same in every language
 ];
 export const TOWN_NAME_PREFIXES = ["Little", "Upper", "Lower", "Great", "East", "West", "North", "South", "Old", "New"];
 

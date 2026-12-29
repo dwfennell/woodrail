@@ -1,3 +1,4 @@
+import { type Msg, msg, say, tr } from "../i18n";
 import { el } from "./dom";
 
 /**
@@ -7,12 +8,12 @@ import { el } from "./dom";
  */
 
 export interface Credit {
-  /** What it is, as a player would call it. */
+  /** What it is, as a player would call it: its own name, in every language. */
   what: string;
-  /** Who made it. */
+  /** Who made it: names (`msg` where they're joined by a word). */
   by: string;
   /** What it's used for in the game. */
-  use: string;
+  use: Msg;
   licence: string;
   /** The licence's text, or the work's own page where it gives the licence. */
   link: string;
@@ -22,35 +23,49 @@ export interface Credit {
 
 export const CREDITS: readonly Credit[] = [
   {
+    // not shown: names, the same in every language
     what: "EFF Short Wordlist 1",
+    // not shown: names, the same in every language
     by: "Electronic Frontier Foundation",
-    use: "The words in your cloud save code (cut to 1024 words)",
+    use: msg("The words in your cloud save code (cut to 1024 words)"),
+    // not shown: names, the same in every language
     licence: "CC BY 3.0",
     link: "https://creativecommons.org/licenses/by/3.0/",
     home: "https://www.eff.org/dice",
   },
   {
+    // not shown: names, the same in every language
     what: "Nunito",
-    by: "Vernon Adams, Cyreal and Jacques Le Bailly",
-    use: "The lettering",
+    by: msg("Vernon Adams, Cyreal and Jacques Le Bailly"),
+    use: msg("The lettering"),
+    // not shown: names, the same in every language
     licence: "SIL Open Font License 1.1",
     link: "https://openfontlicense.org/",
     home: "https://fonts.google.com/specimen/Nunito",
   },
   {
+    // not shown: names, the same in every language
     what: "Lilita One",
+    // not shown: names, the same in every language
     by: "Juan Montoreano",
-    use: "The titles and buttons",
+    use: msg("The titles and buttons"),
+    // not shown: names, the same in every language
     licence: "SIL Open Font License 1.1",
     link: "https://openfontlicense.org/",
     home: "https://fonts.google.com/specimen/Lilita+One",
   },
-  { what: "three.js", by: "The three.js authors", use: "Drawing the 3D world", licence: "MIT", link: "https://github.com/mrdoob/three.js/blob/dev/LICENSE" },
-  { what: "three-mesh-bvh and three-bvh-csg", by: "Garrett Johnson", use: "Carving the track pieces", licence: "MIT", link: "https://github.com/gkjohnson/three-mesh-bvh/blob/master/LICENSE" },
-  { what: "polygon-clipping", by: "Mike Fogel", use: "Shaping the track pieces", licence: "MIT", link: "https://github.com/mfogel/polygon-clipping/blob/master/LICENSE" },
-  { what: "meshoptimizer", by: "Arseny Kapoulkine", use: "Simpler buildings far away", licence: "MIT", link: "https://github.com/zeux/meshoptimizer/blob/master/LICENSE.md" },
-  { what: "Zod", by: "Colin McDonnell", use: "Checking saves as they load", licence: "MIT", link: "https://github.com/colinhacks/zod/blob/main/LICENSE" },
-  { what: "Capacitor", by: "Ionic", use: "The Android and iPhone apps", licence: "MIT", link: "https://github.com/ionic-team/capacitor/blob/main/LICENSE" },
+  // not shown: names, the same in every language
+  { what: "three.js", by: msg("The three.js authors"), use: msg("Drawing the 3D world"), licence: "MIT", link: "https://github.com/mrdoob/three.js/blob/dev/LICENSE" },
+  // not shown: names, the same in every language
+  { what: msg("three-mesh-bvh and three-bvh-csg"), by: "Garrett Johnson", use: msg("Carving the track pieces"), licence: "MIT", link: "https://github.com/gkjohnson/three-mesh-bvh/blob/master/LICENSE" },
+  // not shown: names, the same in every language
+  { what: "polygon-clipping", by: "Mike Fogel", use: msg("Shaping the track pieces"), licence: "MIT", link: "https://github.com/mfogel/polygon-clipping/blob/master/LICENSE" },
+  // not shown: names, the same in every language
+  { what: "meshoptimizer", by: "Arseny Kapoulkine", use: msg("Simpler buildings far away"), licence: "MIT", link: "https://github.com/zeux/meshoptimizer/blob/master/LICENSE.md" },
+  // not shown: names, the same in every language
+  { what: "Zod", by: "Colin McDonnell", use: msg("Checking saves as they load"), licence: "MIT", link: "https://github.com/colinhacks/zod/blob/main/LICENSE" },
+  // not shown: names, the same in every language
+  { what: "Capacitor", by: "Ionic", use: msg("The Android and iPhone apps"), licence: "MIT", link: "https://github.com/ionic-team/capacitor/blob/main/LICENSE" },
 ];
 
 function link(href: string, text: string): HTMLAnchorElement {
@@ -69,7 +84,7 @@ export class CreditsSheet {
     const r = this.root;
     r.hidden = true;
     r.setAttribute("role", "dialog");
-    r.setAttribute("aria-label", "Credits");
+    r.setAttribute("aria-label", tr("Credits"));
     r.addEventListener("pointerdown", (e) => e.stopPropagation());
     r.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.hide();
@@ -83,22 +98,24 @@ export class CreditsSheet {
     for (const c of CREDITS) {
       const li = el("li", "credits-item");
       const head = el("div", "credits-what");
-      head.append(c.home ? link(c.home, c.what) : el("span", "", c.what));
-      li.append(head, el("div", "credits-by", `${c.by}. ${c.use}.`));
+      // (A name has no words to say: it comes back as it is.)
+      const what = say(c.what as Msg);
+      head.append(c.home ? link(c.home, what) : el("span", "", what));
+      li.append(head, el("div", "credits-by", `${say(c.by as Msg)}. ${say(c.use)}.`));
       const lic = el("div", "credits-licence");
       lic.append(link(c.link, c.licence));
       li.append(lic);
       list.append(li);
     }
     const row = el("div", "card-row");
-    const close = el("button", "chip text primary credits-close", "Close");
+    const close = el("button", "chip text primary credits-close", tr("Close"));
     close.type = "button";
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       this.hide();
     });
     row.append(close);
-    this.root.append(el("div", "card-title", "Credits"), el("p", "credits-intro", "Woodrail is made with these, with thanks."), list, row);
+    this.root.append(el("div", "card-title", tr("Credits")), el("p", "credits-intro", tr("Woodrail is made with these, with thanks.")), list, row);
     this.drawn = true;
   }
 

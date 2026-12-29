@@ -7,6 +7,7 @@ import { connectorRef, getPieceDef, normalizeAngle, pieceOfRef, RISER_HEIGHT, ty
 import type { Hud } from "../ui/hud";
 import type { Game } from "./game";
 import { GROUP_SNAP_ANGLE, GROUP_SNAP_REACH, type Mode, type PlaceBlock } from "./interaction-types";
+import { say } from "../i18n";
 
 export type DragGroupMode = Extract<Mode, { kind: "drag-group" }>;
 
@@ -70,7 +71,7 @@ export class GroupHand {
    */
   private pickFirst(id: number): void {
     if (id === -1) return;
-    if (this.host.game.sim.pieceOccupied(id)) this.host.hud.toast(TRAIN_ON_TRACK);
+    if (this.host.game.sim.pieceOccupied(id)) this.host.hud.toast(say(TRAIN_ON_TRACK));
     else this.picked.add(id);
   }
 
@@ -99,7 +100,7 @@ export class GroupHand {
       }
     }
     if (this.picked.has(id)) this.picked.delete(id);
-    else if (this.host.game.sim.pieceOccupied(id)) this.host.hud.toast(TRAIN_ON_TRACK);
+    else if (this.host.game.sim.pieceOccupied(id)) this.host.hud.toast(say(TRAIN_ON_TRACK));
     else if (this.pickable(id)) this.picked.add(id);
     this.showPicked();
   }

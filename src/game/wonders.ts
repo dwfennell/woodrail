@@ -3,7 +3,8 @@ import { addTo, type Bag, kindsOf } from "../economy/goods";
 import type { SecretSite } from "../landscape";
 import type { Progress } from "./progress";
 import type { World } from "./world";
-import { num } from "../i18n";
+import { type Msg, msg, num, say, tr } from "../i18n";
+import { stageInside } from "./grand";
 
 /**
  * The game's wonders (spec docs/superpowers/specs/2026-11-28-game-arc.md): three great builds on every Game map, in
@@ -25,7 +26,7 @@ export type WonderId = "summit";
 
 export interface WonderStage {
   /** What this stage builds ("The foundations"). */
-  readonly name: string;
+  readonly name: Msg;
   /** The goods it takes, brought by train to the wonder's halt. */
   readonly goods: Bag;
   /** Coins, paid as it's started. */
@@ -36,19 +37,21 @@ export interface WonderStage {
 
 export interface Wonder {
   readonly id: WonderId;
-  readonly name: string;
+  readonly name: Msg;
+  /** "The Summit Railway": its card's title. */
+  readonly title: Msg;
   readonly icon: string;
   /** The secret site kind it stands on. */
   readonly kind: SecretSite["kind"];
   /** The town level it opens at (0 a hamlet … 3 a city), somewhere on the map. */
   readonly level: number;
   /** The rows that lead to it: learned, all of them, before it opens. */
-  readonly stems: readonly { id: string; label: string }[];
+  readonly stems: readonly { id: string; label: Msg }[];
   readonly stages: readonly WonderStage[];
   /** What it is, in a line (its card, and the Journal). */
-  readonly blurb: string;
+  readonly blurb: Msg;
   /** Said when its last stage is done (its toast). */
-  readonly day: string;
+  readonly day: Msg;
 }
 
 /** A City (`TOWN_LEVELS`): the summit opens when a town grows into one. */
@@ -57,22 +60,23 @@ export const SUMMIT_LEVEL = 3;
 export const WONDERS: readonly Wonder[] = [
   {
     id: "summit",
-    name: "Summit Railway",
+    name: msg("Summit Railway"),
+    title: msg("The Summit Railway"),
     icon: "⛰️",
     kind: "summit",
     level: SUMMIT_LEVEL,
     stems: [
-      { id: "rack", label: "Mountain railway" },
-      { id: "tunnels", label: "Tunnels" },
+      { id: "rack", label: msg("Mountain railway") },
+      { id: "tunnels", label: msg("Tunnels") },
     ],
     stages: [
-      { name: "The foundations", goods: { stone: 24, planks: 20 }, coins: 500 },
-      { name: "The lodge", goods: { bricks: 16, planks: 16, iron: 8 }, coins: 1000 },
-      { name: "The glass dining room", goods: { glass: 12, furniture: 10 }, coins: 1500 },
-      { name: "Opening night", goods: { bread: 10, icecream: 8 }, coins: 0, riders: 80 },
+      { name: msg("The foundations"), goods: { stone: 24, planks: 20 }, coins: 500 },
+      { name: msg("The lodge"), goods: { bricks: 16, planks: 16, iron: 8 }, coins: 1000 },
+      { name: msg("The glass dining room"), goods: { glass: 12, furniture: 10 }, coins: 1500 },
+      { name: msg("Opening night"), goods: { bread: 10, icecream: 8 }, coins: 0, riders: 80 },
     ],
-    blurb: "A hotel on the map's peak, built in stages from goods brought up by train",
-    day: "The Summit hotel opens! Its windows light up over the valley, and tourists ride up from every town",
+    blurb: msg("A hotel on the map's peak, built in stages from goods brought up by train"),
+    day: msg("The Summit hotel opens! Its windows light up over the valley, and tourists ride up from every town"),
   },
 ];
 
@@ -96,7 +100,7 @@ export interface WonderNeed {
 
 /** A wonder's needs to open, and whether all are met: `best`, the best town level on the map; `learned`, the rows. */
 export function wonderOpen(w: Wonder, best: number, learned: ReadonlySet<string>): { open: boolean; needs: WonderNeed[] } {
-  const needs: WonderNeed[] = [{ label: "A town grown into a City", done: best >= w.level }, ...w.stems.map((s) => ({ label: `${s.label} learned`, done: learned.has(s.id) }))];
+  const needs: WonderNeed[] = [{ label: tr("A town grown into a City"), done: best >= w.level }, ...w.stems.map((s) => ({ label: tr("{research} learned", { research: say(s.label) }), done: learned.has(s.id) }))];
   return { open: needs.every((n) => n.done), needs };
 }
 
@@ -175,8 +179,8 @@ export function stageFill(site: SecretSite): number {
  */
 export function startStage(site: SecretSite, p: Pick<Progress, "coins">): string | null {
   const st = nextStage(site);
-  if (!st) return "Nothing to start";
-  if (p.coins < st.coins) return `🪙 ${num(st.coins - p.coins)} short`;
+  if (!st) return tr("Nothing to start");
+  if (p.coins < st.coins) return tr("🪙 {coins} short", { coins: num(st.coins - p.coins) });
   p.coins -= st.coins;
   site.under = true;
   site.got = {};
@@ -221,19 +225,19 @@ export function wonderRows(world: Pick<World, "landscape">, best: number, learne
     const o = wonderOpen(w, best, learned);
     const done = site ? stagesDone(site) : 0;
     const built = done >= w.stages.length;
-    const missing = o.needs.filter((n) => !n.done).map((n) => n.label.replace(/ learned$/, ""));
+    const missing = [...(best >= w.level ? [] : [tr("A town grown into a City")]), ...w.stems.filter((s) => !learned.has(s.id)).map((s) => say(s.label))];
     const line = built
-      ? `Built! ${num(site?.trips ?? 0)} tourist trips`
+      ? tr("Built! {trips} tourist trips", { trips: num(site?.trips ?? 0) })
       : !o.open
-        ? `Opens with: ${missing.join(", ")}`
+        ? tr("Opens with: {needs}", { needs: missing.join(", ") })
         : !site
-          ? "Open! Its peak is on land for sale: add that land"
+          ? tr("Open! Its peak is on land for sale: add that land")
           : !site.found
-            ? "Open! Lay track up to its halt on the peak"
+            ? tr("Open! Lay track up to its halt on the peak")
             : site.under
-              ? `Stage ${done + 1} of ${w.stages.length}: ${w.stages[done].name.replace(/^The /, "the ")}, its goods coming`
-              : `Stage ${done + 1} of ${w.stages.length}: start ${w.stages[done].name.replace(/^The /, "the ")} on its card`;
-    return { id: w.id, icon: w.icon, name: `The ${w.name}`, done, of: w.stages.length, built, line };
+              ? tr("Stage {n} of {of}: {stage}, its goods coming", { n: done + 1, of: w.stages.length, stage: stageInside(w.stages[done].name) })
+              : tr("Stage {n} of {of}: start {stage} on its card", { n: done + 1, of: w.stages.length, stage: stageInside(w.stages[done].name) });
+    return { id: w.id, icon: w.icon, name: say(w.title), done, of: w.stages.length, built, line };
   });
 }
 

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { canCarry, type CargoKind } from "../economy";
 import { CELL, farDistance, farPlots, PLOT_DEPTH, PLOT_WIDTH, SURF_SEA, type Coast, type Landscape } from "../landscape";
 import type { Pose } from "../track";
@@ -63,7 +64,7 @@ export function slipWhy(land: Landscape, pose: Pose): string | null {
     const cell = g.cellAtWorld(p.x, p.z);
     if (cell !== -1 && g.surface[cell] === SURF_SEA) sea++;
   }
-  return sea >= 2 ? null : "A ferry slip goes on the shore, its end at the open sea";
+  return sea >= 2 ? null : tr("A ferry slip goes on the shore, its end at the open sea");
 }
 
 /** Where a ferry turns to go along the strait before the far shore: this far out from its berth, on a bend this wide (mm). */

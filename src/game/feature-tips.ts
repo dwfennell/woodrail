@@ -5,6 +5,7 @@ import { TELEGRAPH_POLE } from "./lineside";
 import type { DepotRole } from "../economy/economy";
 import type { World } from "./world";
 import { shelfOf } from "../ui/tray-catalogue";
+import { msg, type Msg, say } from "../i18n";
 
 /**
  * Light onboarding for the systems that came after the core goals (tunnels, sidings, the goods chains, tank wagons, the
@@ -53,6 +54,9 @@ export interface FeatureTip {
   used(w: World, ctx: TipContext): boolean;
   guide(w: World, ctx: TipContext): TipGuide;
 }
+
+/** A tip as it's written in the table: its words said when they're read (`FEATURE_TIPS`). */
+type TipRow = Omit<FeatureTip, "title" | "text"> & { readonly title: Msg; readonly text: Msg };
 
 type Point = { x: number; z: number };
 const piecePoint = (w: World, id: number): Point => w.layout.getPiece(id)!.pose;
@@ -114,7 +118,7 @@ function guideHill(w: World): TipGuide {
 }
 
 /** A goods chain's maker: placed, the tip goes. */
-const chain = (id: string, tech: string, title: string, role: DepotRole, text: string): FeatureTip => ({
+const chain = (id: string, tech: string, title: Msg, role: DepotRole, text: Msg): TipRow => ({
   id,
   tech,
   title,
@@ -123,18 +127,18 @@ const chain = (id: string, tech: string, title: string, role: DepotRole, text: s
   guide: (w) => ({ ...guideTrains(w), tab: "industries", shelf: shelfOfRole(role) }),
 });
 
-export const SIDINGS_TIP = "Tap an industry, then Second track: the next train waits beside it";
-export const TUNNELS_TIP = "Lay a Long straight up to a hill's side, or Draw across a hill: the line goes under";
-export const LEAVE_NOW_TIP = "A train is waiting for a full load: tap its engine, then Leave now to go with what it has";
-export const SIGNALS_TIP = "Free on the Track tab (Signals): drop one halfway along a busy line so trains follow closer";
-export const KEEPS_TIP = "Tap your workshop: − and + set how many planks it keeps while it shares with towns";
-export const RING_TIP = "A ring line: Reverse, in the line's ⋯ menu, sends its trains the other way round";
+export const SIDINGS_TIP = msg("Tap an industry, then Second track: the next train waits beside it");
+export const TUNNELS_TIP = msg("Lay a Long straight up to a hill's side, or Draw across a hill: the line goes under");
+export const LEAVE_NOW_TIP = msg("A train is waiting for a full load: tap its engine, then Leave now to go with what it has");
+export const SIGNALS_TIP = msg("Free on the Track tab (Signals): drop one halfway along a busy line so trains follow closer");
+export const KEEPS_TIP = msg("Tap your workshop: − and + set how many planks it keeps while it shares with towns");
+export const RING_TIP = msg("A ring line: Reverse, in the line's ⋯ menu, sends its trains the other way round");
 
-export const FEATURE_TIPS: readonly FeatureTip[] = [
+const ROWS: readonly TipRow[] = [
   {
     id: "sidings",
     tech: TRACKS_TECH,
-    title: "Sidings",
+    title: msg("Sidings"),
     text: SIDINGS_TIP,
     useful: (w) => placed(w, [...TRACK_ROLES]).length > 0,
     used: (w) => w.economy.allDepots().some((d) => w.economy.trackCount(d.id) > 1),
@@ -144,7 +148,7 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
   {
     id: "tunnels",
     tech: "tunnels",
-    title: "Tunnels",
+    title: msg("Tunnels"),
     text: TUNNELS_TIP,
     used: (w) => hasPieceType(w, (t) => t.startsWith("tunnel-mouth")),
     guide: guideHill,
@@ -152,36 +156,36 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
   {
     id: "tankers",
     tech: "tankers",
-    title: "Tank wagons",
-    text: "Place an oil well or water pump (Industries tab), then couple tank wagons to carry it to towns",
+    title: msg("Tank wagons"),
+    text: msg("Place an oil well or water pump (Industries tab), then couple tank wagons to carry it to towns"),
     used: (w) => hasCar(w, "oiltank"),
     guide: (w) => (placed(w, ["oilwell", "waterpump"]).length > 0 ? guideTrains(w, "trains", "Wagons") : { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece("depot-oilwell") }),
   },
   {
     id: "breakdown",
     tech: "breakdown",
-    title: "Breakdown crane",
-    text: "Put the breakdown crane on your track: it drives out to a derailed train by itself",
+    title: msg("Breakdown crane"),
+    text: msg("Put the breakdown crane on your track: it drives out to a derailed train by itself"),
     used: (w) => hasCar(w, "crane"),
     guide: (w) => guideTrains(w, "trains", "Wagons"),
   },
-  chain("jam", "jam", "Jam kitchen", "jamworks", "Place a Jam kitchen (Industries tab) and bring it fruit and sugar"),
-  chain("chocolate", "chocolate", "Chocolate factory", "chocworks", "Place a Chocolate factory: boats bring cocoa to your harbours, and it needs milk too"),
-  chain("toys", "toys", "Toy workshop", "toyworks", "Place a Toy workshop (Industries tab) and bring it planks and paint"),
+  chain("jam", "jam", msg("Jam kitchen"), "jamworks", msg("Place a Jam kitchen (Industries tab) and bring it fruit and sugar")),
+  chain("chocolate", "chocolate", msg("Chocolate factory"), "chocworks", msg("Place a Chocolate factory: boats bring cocoa to your harbours, and it needs milk too")),
+  chain("toys", "toys", msg("Toy workshop"), "toyworks", msg("Place a Toy workshop (Industries tab) and bring it planks and paint")),
   {
     id: "reading-room",
     tech: "reading-room",
-    title: "Reading room",
+    title: msg("Reading room"),
     // (The blueprint's own `how`: the Learned toast says it once.)
-    text: "Queue two researches: schools collect for the second once the first one's goods are in",
+    text: msg("Queue two researches: schools collect for the second once the first one's goods are in"),
     used: (_w, ctx) => ctx.queued > 0,
     guide: () => ({ points: [], towns: [], marks: [], board: true }),
   },
   {
     id: "telegraph",
     tech: "telegraph",
-    title: "Telegraph",
-    text: "Put telegraph poles in a chain from a signal box to far points, then tap the box",
+    title: msg("Telegraph"),
+    text: msg("Put telegraph poles in a chain from a signal box to far points, then tap the box"),
     used: (w) => {
       for (const p of w.props.all()) if (p.asset === TELEGRAPH_POLE) return true;
       return false;
@@ -191,7 +195,7 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
   {
     // Signals arrive free with "Signals and routes": introduce them once the first route is running.
     id: "signals",
-    title: "Signals",
+    title: msg("Signals"),
     text: SIGNALS_TIP,
     useful: (_w, ctx) => ctx.learned.has("routes") && ctx.goalDone("give-route"),
     used: (w) => w.layout.signalCount > 0,
@@ -200,7 +204,7 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
   {
     // The workshop's keep stepper: worth saying once trains run routes past it (before, the tutorial's say is enough).
     id: "keeps",
-    title: "Workshop keeps",
+    title: msg("Workshop keeps"),
     text: KEEPS_TIP,
     useful: (w, ctx) => ctx.goalDone("give-route") && placed(w, ["workshop"]).some((d) => !d.takesAll),
     used: (w) => placed(w, ["workshop"]).some((d) => d.keeps.some((k) => k !== null)),
@@ -209,7 +213,7 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
   {
     // Leave now, on the engine card: the moment is a train standing under a crane for a full load.
     id: "leave-now",
-    title: "Leave now",
+    title: msg("Leave now"),
     text: LEAVE_NOW_TIP,
     useful: (_w, ctx) => ctx.waitingEngine !== null,
     // (Used: main marks it when Leave now is tapped.)
@@ -225,7 +229,7 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
   {
     // Reverse on a ring line turns its trains round (not just its stops).
     id: "ring-reverse",
-    title: "Ring lines",
+    title: msg("Ring lines"),
     text: RING_TIP,
     useful: (_w, ctx) => ctx.ringLine !== null,
     // (Used: main marks it when Reverse is tapped on a ring.)
@@ -233,6 +237,17 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
     guide: (_w, ctx) => ({ points: [], towns: [], marks: [], line: ctx.ringLine ?? undefined }),
   },
 ];
+
+/** The tips, their names and lines in the player's language wherever they're read. */
+export const FEATURE_TIPS: readonly FeatureTip[] = ROWS.map((row) => ({
+  ...row,
+  get title() {
+    return say(row.title);
+  },
+  get text() {
+    return say(row.text);
+  },
+}));
 
 /** The tip for a blueprint, if it has one. */
 export const tipFor = (tech: string): FeatureTip | undefined => FEATURE_TIPS.find((t) => t.tech === tech);

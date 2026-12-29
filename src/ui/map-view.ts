@@ -2,6 +2,7 @@ import type { MapMarker } from "../game/map-markers";
 import { escapeHtml } from "./dom";
 import { declutterLabels, edgeNudge, rangeNudge, type LabelBox } from "./label-declutter";
 import { COMPACT_PEGS, LABEL_PEGS, pegRow } from "../game/line-pegs";
+import { msg, say, tr } from "../i18n";
 
 /**
  * A label's line pegs (spec 2026-12-10-station-line-pegs.md): a painted peg per line calling there, after its name.
@@ -114,7 +115,7 @@ export function layoutMarkers(
 }
 
 /** What the map's bar says to do, as a rule. */
-const MAP_HINT = "Tap a place to go there";
+const MAP_HINT = msg("Tap a place to go there");
 
 /**
  * The map view's overlay: a label over each town and depot (positioned by the caller from the camera), and a way
@@ -134,7 +135,7 @@ export class MapView {
   /** What the bar says to do (planning a route, a place gone to is then tapped to add it). */
   setHint(text: string | null): void {
     const hint = this.bar.querySelector(".map-hint");
-    if (hint) hint.textContent = text ?? MAP_HINT;
+    if (hint) hint.textContent = text ?? say(MAP_HINT);
   }
 
   constructor(parent: HTMLElement, handlers: MapViewHandlers) {
@@ -143,10 +144,10 @@ export class MapView {
     this.layer.className = "map-layer";
     const bar = this.bar;
     bar.className = "map-bar";
-    bar.innerHTML = `<b>Map</b><span class="map-hint">${MAP_HINT}</span>`;
+    bar.innerHTML = `<b>${tr("Map")}</b><span class="map-hint">${say(MAP_HINT)}</span>`;
     const back = document.createElement("button");
     back.className = "chip text primary";
-    back.textContent = "Back";
+    back.textContent = tr("Back||from the map to the game");
     back.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.close();
@@ -226,7 +227,7 @@ export class MapView {
       if (m.kind === "ruin") {
         // An old industry's ruin: its icon alone in a small round badge, a lock on it while its blueprint isn't learned.
         b.classList.toggle("locked", !!m.locked);
-        b.setAttribute("aria-label", m.locked ? `${m.title}, locked` : m.title);
+        b.setAttribute("aria-label", m.locked ? tr("{place}, locked", { place: m.title }) : m.title);
         b.title = m.title;
         b.innerHTML = `<span class="map-ruin-icon">${m.icon ?? ""}</span>${m.locked ? `<span class="map-ruin-lock">🔒</span>` : ""}`;
         this.layer.appendChild(b);

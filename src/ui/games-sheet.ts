@@ -5,10 +5,10 @@
  * behind it while it's open (the game is paused or on the title).
  */
 import type { GameEntry } from "../persist/slots";
-import { NAME_MAX } from "../persist/slots";
+import { gameLabel, NAME_MAX } from "../persist/slots";
 import type { Backup } from "../persist/backups";
 import { el } from "./dom";
-import { monthShort } from "../i18n";
+import { monthShort, type Msg, msg, say, tr, trn } from "../i18n";
 
 export interface GamesHandlers {
   list(): GameEntry[];
@@ -55,15 +55,16 @@ export function playedWhen(at: number, now = Date.now()): string {
   const n = new Date(now);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(n) - day(d)) / 86_400_000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return `${d.getDate()} ${monthShort(d.getMonth())}${d.getFullYear() !== n.getFullYear() ? ` ${d.getFullYear()}` : ""}`;
+  if (days === 0) return tr("Today");
+  if (days === 1) return tr("Yesterday");
+  const date = { day: d.getDate(), month: monthShort(d.getMonth()) };
+  return d.getFullYear() !== n.getFullYear() ? tr("{day} {month} {year}||a date: 16 Nov 2025", { ...date, year: d.getFullYear() }) : tr("{day} {month}||a date: 16 Nov", date);
 }
 
 /** Time played: "under a minute", "12 min", "2 h 10 min". */
 export function playedFor(ms: number): string {
   const min = Math.floor(ms / 60_000);
-  if (min < 1) return "under a minute";
+  if (min < 1) return tr("under a minute");
   if (min < 60) return `${min} min`;
   const h = Math.floor(min / 60);
   return min % 60 === 0 ? `${h} h` : `${h} h ${min % 60} min`;
@@ -76,16 +77,16 @@ export function copyWhen(at: number, now = Date.now()): string {
 }
 
 /** Why a copy was kept, in a word or two. */
-const COPY_KIND: Record<Backup["kind"], string> = { load: "Opened", day: "Day's copy", kept: "Kept safe", replaced: "Before a restore" };
+const COPY_KIND: Record<Backup["kind"], Msg> = { load: msg("Opened||why a copy was kept: the game was opened"), day: msg("Day's copy"), kept: msg("Kept safe"), replaced: msg("Before a restore") };
 
 /** An earlier version's line: when, its trains, pieces and coins, and why it was kept. */
 export function copyFacts(b: Backup, now = Date.now()): string {
-  return `${copyWhen(b.at, now)} · ${b.trains === 1 ? "1 train" : `${b.trains} trains`} · ${b.pieces} pieces · ${b.coins} 🪙 · ${COPY_KIND[b.kind]}`;
+  return `${copyWhen(b.at, now)} · ${trn(b.trains, "{n} train", "{n} trains")} · ${trn(b.pieces, "{n} pieces||of track", "{n} pieces||of track")} · ${b.coins} 🪙 · ${say(COPY_KIND[b.kind])}`;
 }
 
 /** A game's line under its name. */
 export function gameFacts(g: GameEntry, now = Date.now()): string {
-  return `${playedWhen(g.played, now)} · ${playedFor(g.playMs)} · ${g.goals === 1 ? "1 goal" : `${g.goals} goals`} · ${g.coins} 🪙`;
+  return `${playedWhen(g.played, now)} · ${playedFor(g.playMs)} · ${trn(g.goals, "{n} goal", "{n} goals")} · ${g.coins} 🪙`;
 }
 
 export class GamesSheet {
@@ -100,7 +101,7 @@ export class GamesSheet {
     r.hidden = true;
     r.setAttribute("role", "dialog");
     r.setAttribute("aria-modal", "true");
-    r.setAttribute("aria-label", "Your games");
+    r.setAttribute("aria-label", tr("Your games"));
     r.addEventListener("pointerdown", (e) => e.stopPropagation());
     r.addEventListener("wheel", (e) => e.stopPropagation());
     r.addEventListener("keydown", (e) => {
@@ -108,8 +109,8 @@ export class GamesSheet {
       e.stopPropagation();
     });
     const head = el("div", "new-game-head games-head");
-    const back = chip("‹ Back", "new-game-back games-back", () => this.close());
-    head.append(back, el("h2", "new-game-title", "Your games"));
+    const back = chip(`‹ ${tr("Back||a button: to the screen before")}`, "new-game-back games-back", () => this.close());
+    head.append(back, el("h2", "new-game-title", tr("Your games")));
     this.noteEl.setAttribute("role", "status");
     this.noteEl.hidden = true;
     const body = el("div", "games-body");
@@ -147,18 +148,18 @@ export class GamesSheet {
 
   /** "Load a map from text", folded: one button. */
   private loadClosed(): void {
-    this.loadEl.replaceChildren(chip("Load a map from text…", "games-load-open", () => this.pasting()));
+    this.loadEl.replaceChildren(chip(tr("Load a map from text…"), "games-load-open", () => this.pasting()));
   }
 
   /** The box to paste a copied map into, with Add to Your games and Cancel. */
   private pasting(): void {
     const box = el("textarea", "games-load-text");
-    box.setAttribute("aria-label", "Map text");
-    box.placeholder = "Paste a map copied with ☰ Copy map for a bug report (woodrail-map:1:…)";
+    box.setAttribute("aria-label", tr("Map text"));
+    box.placeholder = tr("Paste a map copied with ☰ Copy map for a bug report (woodrail-map:1:…)");
     box.rows = 4;
     box.spellcheck = false;
     box.addEventListener("keydown", (e) => e.stopPropagation());
-    const add: HTMLButtonElement = chip("Add to Your games", "primary games-load-add", async () => {
+    const add: HTMLButtonElement = chip(tr("Add to Your games"), "primary games-load-add", async () => {
       add.disabled = true;
       let r: { ok: boolean; say: string };
       try {
@@ -175,8 +176,8 @@ export class GamesSheet {
       this.root.querySelector(".games-body")?.scrollTo({ top: 0 });
     });
     const buttons = el("div", "games-buttons");
-    buttons.append(add, chip("Cancel", "games-load-cancel", () => this.loadClosed()));
-    this.loadEl.replaceChildren(el("p", "games-load-help", "A game copied as text, from this device or another, is added here as a new game. Nothing is replaced."), box, buttons);
+    buttons.append(add, chip(tr("Cancel"), "games-load-cancel", () => this.loadClosed()));
+    this.loadEl.replaceChildren(el("p", "games-load-help", tr("A game copied as text, from this device or another, is added here as a new game. Nothing is replaced.")), box, buttons);
     box.focus();
   }
 
@@ -186,7 +187,7 @@ export class GamesSheet {
     const games = this.h.list();
     this.listEl.replaceChildren();
     if (games.length === 0) {
-      this.listEl.append(el("p", "games-empty", "No games yet. Start one with New game."));
+      this.listEl.append(el("p", "games-empty", tr("No games yet. Start one with New game.")));
       return;
     }
     const now = Date.now();
@@ -205,7 +206,7 @@ export class GamesSheet {
       pic.append(img);
     } else pic.classList.add("none");
     const text = el("div", "games-text");
-    const name = el("h3", "games-name", g.name);
+    const name = el("h3", "games-name", gameLabel(g.name));
     text.append(name, el("p", "games-facts", gameFacts(g, now)));
     const top = el("div", "games-top");
     top.append(pic, text);
@@ -223,18 +224,18 @@ export class GamesSheet {
       this.draw();
       this.say(said ?? "");
     };
-    if (isPlaying) buttons.append(el("span", "games-playing", "Playing now"));
+    if (isPlaying) buttons.append(el("span", "games-playing", tr("Playing now")));
     else {
-      const open = chip("Open", "primary games-open", () => void busy(open, () => this.h.open(g.id)));
+      const open = chip(tr("Open||a button: open this game"), "primary games-open", () => void busy(open, () => this.h.open(g.id)));
       buttons.append(open);
     }
-    const copy: HTMLButtonElement = chip("Copy", "games-copy", () => void busy(copy, () => this.h.copy(g.id)));
-    buttons.append(chip("Rename", "games-rename", () => this.renaming(row, g)), copy);
-    if (!isPlaying) buttons.append(chip("Delete", "games-delete", () => this.confirming(row, g)));
+    const copy: HTMLButtonElement = chip(tr("Copy"), "games-copy", () => void busy(copy, () => this.h.copy(g.id)));
+    buttons.append(chip(tr("Rename||a game"), "games-rename", () => this.renaming(row, g)), copy);
+    if (!isPlaying) buttons.append(chip(tr("Delete"), "games-delete", () => this.confirming(row, g)));
     row.append(top, buttons);
     if (this.h.earlier) {
       const shown = this.earlierOpen === g.id;
-      const toggle = chip(shown ? "Hide earlier versions" : "Restore an earlier version", "games-earlier-open", () => {
+      const toggle = chip(shown ? tr("Hide earlier versions") : tr("Restore an earlier version"), "games-earlier-open", () => {
         this.earlierOpen = shown ? null : g.id;
         this.draw();
       });
@@ -253,7 +254,7 @@ export class GamesSheet {
     const box = el("div", "games-earlier");
     const copies = this.h.earlier!(g.id);
     if (copies.length === 0) {
-      box.append(el("p", "games-earlier-none", "No earlier versions yet. One is kept each time the game opens, and one a day."));
+      box.append(el("p", "games-earlier-none", tr("No earlier versions yet. One is kept each time the game opens, and one a day.")));
       return box;
     }
     const run = async (b: HTMLButtonElement, go: () => Promise<{ ok: boolean; say: string }>) => {
@@ -274,10 +275,10 @@ export class GamesSheet {
       const item = el("div", "games-copy-item");
       item.dataset.n = String(c.n);
       const buttons = el("div", "games-buttons");
-      const add: HTMLButtonElement = chip("Add as a game", "games-copy-add", () => void run(add, () => this.h.restoreAsGame!(g.id, c.n)));
-      const replace = chip("Replace", "games-copy-replace", () => {
-        const yes: HTMLButtonElement = chip("Replace", "danger games-copy-confirm", () => void run(yes, () => this.h.restoreOver!(g.id, c.n)));
-        buttons.replaceChildren(el("p", "games-ask", `Replace “${g.name}” with this copy? What it is now is kept as an earlier version.`), yes, chip("Keep", "games-copy-keep", () => this.draw()));
+      const add: HTMLButtonElement = chip(tr("Add as a game"), "games-copy-add", () => void run(add, () => this.h.restoreAsGame!(g.id, c.n)));
+      const replace = chip(tr("Replace||a button: this game by an earlier copy"), "games-copy-replace", () => {
+        const yes: HTMLButtonElement = chip(tr("Replace||a button: this game by an earlier copy"), "danger games-copy-confirm", () => void run(yes, () => this.h.restoreOver!(g.id, c.n)));
+        buttons.replaceChildren(el("p", "games-ask", tr("Replace “{name}” with this copy? What it is now is kept as an earlier version.", { name: gameLabel(g.name) })), yes, chip(tr("Keep||a button: don't delete or replace it"), "games-copy-keep", () => this.draw()));
       });
       buttons.append(add, replace);
       item.append(el("p", "games-copy-facts", copyFacts(c, now)), buttons);
@@ -291,12 +292,14 @@ export class GamesSheet {
     const name = row.querySelector(".games-name")!;
     const buttons = row.querySelector(".games-buttons")!;
     const input = el("input", "games-name-input");
-    input.value = g.name;
+    // (A name the game gave is shown in the player's language: left as it is, it stays as saved.)
+    const was = gameLabel(g.name);
+    input.value = was;
     input.maxLength = NAME_MAX;
-    input.setAttribute("aria-label", "Name");
+    input.setAttribute("aria-label", tr("Name||a game's"));
     const save = () => {
       const v = input.value.trim();
-      if (v) this.h.rename(g.id, v);
+      if (v && v !== was) this.h.rename(g.id, v);
       this.draw();
     };
     input.addEventListener("keydown", (e) => {
@@ -308,7 +311,7 @@ export class GamesSheet {
       e.stopPropagation();
     });
     name.replaceWith(input);
-    buttons.replaceChildren(chip("Save", "primary games-save", save), chip("Cancel", "games-cancel", () => this.draw()));
+    buttons.replaceChildren(chip(tr("Save||a button: the new name"), "primary games-save", save), chip(tr("Cancel"), "games-cancel", () => this.draw()));
     input.focus();
     input.select();
   }
@@ -316,14 +319,14 @@ export class GamesSheet {
   /** Delete asks first, on the row: Delete (red) or Keep. */
   private confirming(row: HTMLElement, g: GameEntry): void {
     const buttons = row.querySelector(".games-buttons")!;
-    const ask = el("p", "games-ask", `Delete “${g.name}”? It can't be undone.`);
+    const ask = el("p", "games-ask", tr("Delete “{name}”? It can't be undone.", { name: gameLabel(g.name) }));
     buttons.replaceChildren(
       ask,
-      chip("Delete", "danger games-confirm", () => {
+      chip(tr("Delete"), "danger games-confirm", () => {
         this.h.remove(g.id);
         this.draw();
       }),
-      chip("Keep", "games-keep", () => this.draw()),
+      chip(tr("Keep||a button: don't delete or replace it"), "games-keep", () => this.draw()),
     );
   }
 }

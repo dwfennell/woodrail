@@ -1,7 +1,7 @@
 import { MODES, type GameMode } from "../game/modes";
 import { describeRailway, KnownCodes, type CurrentCode } from "./cloud-known";
 import { newCode, parseCode } from "./sync-code";
-import { timeLocale } from "../i18n";
+import { timeLocale, tr } from "../i18n";
 
 /**
  * Cloud saves: each mode's railway (its storage keys, see `modeKeys`) sent, gzipped, to the Worker in `cloud/` under
@@ -1134,16 +1134,16 @@ const metaOf = (res: Response): RemoteMeta => ({
 export function statusText(s: CloudStatus, now: number): string {
   switch (s.kind) {
     case "off":
-      return "Off";
+      return tr("Off||Cloud save");
     case "saving":
-      return "Saving online…";
+      return tr("Saving online…");
     case "offline":
-      return "Offline: saved on this device";
+      return tr("Offline: saved on this device");
     case "newer":
-      return "Saved online by a newer version of the game: update to carry on";
+      return tr("Saved online by a newer version of the game: update to carry on");
     case "synced": {
       const min = Math.floor((now - s.at) / 60_000);
-      return min < 1 ? "Saved online just now" : min < 60 ? `Saved online ${min} min ago` : `Saved online at ${new Date(s.at).toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" })}`;
+      return min < 1 ? tr("Saved online just now") : min < 60 ? tr("Saved online {n} min ago", { n: min }) : tr("Saved online at {time}", { time: new Date(s.at).toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" }) });
     }
   }
 }

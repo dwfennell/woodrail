@@ -1,6 +1,6 @@
 import { goodsName } from "../economy/cargo";
 import { listed } from "../lib/words";
-import { mid, msg, tr, trn } from "../i18n";
+import { mid, msg, say, tr, trn } from "../i18n";
 import type { ToyAudio } from "../audio/audio";
 import { CARGO, CARGO_KINDS, type CargoKind, capAt, type DepotState, GOODS_ICON, MAX_SHEDS, SHED_CAP } from "../economy";
 import { type Bag, describe as describeGoods, minus, total } from "../economy/goods";
@@ -193,7 +193,7 @@ export class DepotCardsController {
       return;
     }
     const unmet = tech.requires.filter((n) => !needMet(progress, n));
-    const text = unmet.length > 0 ? tr("Faster sawmills: {research}, after {needs}", { research: tech.label, needs: listed(unmet.map(this.host.describeNeed)) }) : tr("Faster: {research} (blueprint)", { research: tech.label });
+    const text = unmet.length > 0 ? tr("Faster sawmills: {research}, after {needs}", { research: say(tech.label), needs: listed(unmet.map(this.host.describeNeed)) }) : tr("Faster: {research} (blueprint)", { research: say(tech.label) });
     if (text === this.sawmillShown) return;
     this.sawmillShown = text;
     const box = hud.depotExtra;

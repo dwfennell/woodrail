@@ -186,7 +186,7 @@ export class EngineCardController {
     return {
       locked: (look) => {
         const tech = LOOK_TECH[look];
-        return tech && !progress.learned.has(tech) ? (techOf(tech)?.label ?? tech) : null;
+        return tech && !progress.learned.has(tech) ? say(techOf(tech)!.label) : null;
       },
       supply: (look) => {
         const world = this.host.game.world;

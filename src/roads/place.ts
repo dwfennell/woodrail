@@ -4,22 +4,23 @@ import { CELL, FEAT_NONE, FEAT_TREE, SURF_GRASS, SURF_LANE, SURF_RIVER, SURF_ROA
 import { ALONG_ROAD, crossesRoad } from "../landscape/clearance";
 import { SAND, shoreDistance } from "../landscape/coast";
 import { bestTurn, edgesOf, encodeRoad, pieceOf, roadsJoin, turnOf, type Edge, type RoadPieceId } from "./pieces";
+import { msg, type Msg } from "../i18n";
 
 /** Why a road piece can't go on a square. */
 export type RoadBlock = "off-land" | "town" | "river" | "sea" | "dry" | "slope" | "in-use" | "station-way" | "track" | "underpass" | "prop";
 
-export const ROAD_MESSAGES: Record<RoadBlock, string> = {
-  "off-land": "Roads go on your own land",
-  town: "Town streets are already laid",
-  river: "Use a road bridge over the river",
-  sea: "Roads can't go out over the sea",
-  dry: "Bridges go over the river",
-  slope: "A ramp climbs a block over two squares: lay it up to a step",
-  "in-use": "Something stands there",
-  "station-way": "On a station's way in, only a straight road across the line",
-  track: "Track can only cross a plain straight road, straight over",
-  underpass: "A road can't cross an underpass: cars would drive into its trench",
-  prop: "Move what's standing there first",
+export const ROAD_MESSAGES: Record<RoadBlock, Msg> = {
+  "off-land": msg("Roads go on your own land"),
+  town: msg("Town streets are already laid"),
+  river: msg("Use a road bridge over the river"),
+  sea: msg("Roads can't go out over the sea"),
+  dry: msg("Bridges go over the river"),
+  slope: msg("A ramp climbs a block over two squares: lay it up to a step"),
+  "in-use": msg("Something stands there"),
+  "station-way": msg("On a station's way in, only a straight road across the line"),
+  track: msg("Track can only cross a plain straight road, straight over"),
+  underpass: msg("A road can't cross an underpass: cars would drive into its trench"),
+  prop: msg("Move what's standing there first"),
 };
 
 /** Is this road a plain straight running across a line with this heading (as a station's way in takes)? */

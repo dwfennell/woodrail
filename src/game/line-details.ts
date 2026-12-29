@@ -47,6 +47,8 @@ export function lapWords(seconds: number): string {
   if (seconds < 90) return `${Math.max(1, Math.round(seconds / 5) * 5)} s`;
   const halves = Math.round(seconds / 30);
   const whole = Math.floor(halves / 2);
+  // ("min" and "s" are the same in every language we have.)
+  // not shown: no words, a unit
   return halves % 2 === 1 ? `${whole}½ min` : `${whole} min`;
 }
 

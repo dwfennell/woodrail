@@ -1,5 +1,5 @@
 import { button } from "./dom";
-import { num } from "../i18n";
+import { num, tr } from "../i18n";
 
 /**
  * A wonder's card (src/game/wonders.ts; spec docs/superpowers/specs/2026-11-28-game-arc.md §5): the Summit Railway's,
@@ -81,7 +81,7 @@ export class WonderCard {
     const head = div("grand-ticket-head");
     const pips = div("grand-pips");
     for (const s of v.stages) pips.append(Object.assign(document.createElement("i"), { className: s.state === "done" ? "done" : s.state === "now" ? "now" : "" }));
-    head.append(text("grand-icon", v.icon), text("grand-name card-title", v.title), pips, button("close", "✕", "Close", () => this.h.close()));
+    head.append(text("grand-icon", v.icon), text("grand-name card-title", v.title), pips, button("close", "✕", tr("Close"), () => this.h.close()));
     ticket.append(head, text("grand-reward", v.blurb));
     if (v.state === "closed") {
       const list = document.createElement("ul");
@@ -107,7 +107,7 @@ export class WonderCard {
     const foot = div("grand-foot");
     foot.append(text("grand-foot-note", v.note));
     if (v.start) {
-      const go = button("place-btn grand-start wonder-start", `Start · 🪙 ${num(v.start.coins)}`, `Start ${v.start.name}`, () => this.h.start(v.id));
+      const go = button("place-btn grand-start wonder-start", tr("Start · 🪙 {coins}", { coins: num(v.start.coins) }), tr("Start {stage}||a stage of a wonder", { stage: v.start.name }), () => this.h.start(v.id));
       if (v.start.why) {
         go.disabled = true;
         go.title = v.start.why;

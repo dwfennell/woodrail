@@ -1,4 +1,5 @@
 import { trayKey, type TrayItem } from "./tray-catalogue";
+import { mid, msg, say, tr } from "../i18n";
 
 /**
  * Which things have a "Learn more" explainer (explainers.ts): their ids and titles, and the tray items that lead to
@@ -7,9 +8,12 @@ import { trayKey, type TrayItem } from "./tray-catalogue";
  */
 
 /** The explainers there are, with their titles (for the Learn more link's label). */
-export const EXPLAINER_TITLES = { signals: "Signals", routes: "Routes", loops: "Passing loops" } as const;
+export const EXPLAINER_TITLES = { signals: msg("Signals"), routes: msg("Routes"), loops: msg("Passing loops") };
 
 export type ExplainerId = keyof typeof EXPLAINER_TITLES;
+
+/** A Learn more link's words: "Learn more about passing loops". */
+export const learnMoreAbout = (id: ExplainerId): string => tr("Learn more about {topic}", { topic: mid(say(EXPLAINER_TITLES[id])) });
 
 /** Which tray items have an explainer, by `trayKey` ("signal", "piece:switch", …). Add a line for another. */
 const FOR_ITEM: Readonly<Record<string, ExplainerId>> = {

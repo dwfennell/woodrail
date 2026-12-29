@@ -15,7 +15,7 @@ import type { SiteMove } from "./grand";
 import { mirrors, SPLICE_MESSAGES, type Mode, type PlaceBlock } from "./interaction-types";
 import { haltName, secretOfPiece } from "./secrets";
 import { POST_ROOM } from "./signal-place";
-import { SITE_NAMES } from "./map-sites";
+import { OLD_SITES } from "./map-sites";
 import { trackBlock, trackSupport, type TrackRules } from "./track-rules";
 import { planBore, TUNNEL_MESSAGES, type TunnelPlan } from "./tunnel-dig";
 import { DIG_MESSAGES, DIG_TRAIN, planUnderpass, planUnderpassAhead, UNDER_BRIDGE, type DigPlan } from "./underpass-dig";
@@ -81,11 +81,11 @@ export class PlaceRules {
       if (plan?.kind === "dig") {
         // A train standing on the straights it would take up: not till it's moved.
         if (plan.covers.some((id) => this.game.sim.pieceOccupied(id))) {
-          this.digWhy = DIG_TRAIN;
+          this.digWhy = say(DIG_TRAIN);
           reason = "dig";
         } else reason = null;
       } else if (plan?.kind === "refused") {
-        this.digWhy = DIG_MESSAGES[plan.why];
+        this.digWhy = say(DIG_MESSAGES[plan.why]);
         reason = "dig";
       }
     }
@@ -99,7 +99,7 @@ export class PlaceRules {
       const plan = this.aheadPlan(type, flipped, pose, y);
       if (plan?.kind === "dig") reason = null;
       else if (plan?.kind === "refused") {
-        this.digWhy = DIG_MESSAGES[plan.why];
+        this.digWhy = say(DIG_MESSAGES[plan.why]);
         reason = "dig";
       }
     }
@@ -111,7 +111,7 @@ export class PlaceRules {
         const stock = this.host.tunnelStock();
         const short = stock && stock() < 2;
         if (short) {
-          this.digWhy = "A tunnel takes two short tunnel mouths: make them at the workshop";
+          this.digWhy = tr("A tunnel takes two short tunnel mouths: make them at the workshop");
           reason = "dig";
         } else {
           // (The straight itself doesn't go down: the tunnel's pieces do, each checked as the plan was made.)
@@ -121,12 +121,12 @@ export class PlaceRules {
           return { reason: "site", risers: [] };
         }
       } else if (plan?.kind === "refused" && plan.why !== "none") {
-        this.digWhy = TUNNEL_MESSAGES[plan.why];
+        this.digWhy = say(TUNNEL_MESSAGES[plan.why]);
         reason = "dig";
       }
     }
     if (reason === "headroom" && type === "underpass") {
-      this.digWhy = "Put the underpass's middle under the bridge";
+      this.digWhy = tr("Put the underpass's middle under the bridge");
       reason = "dig";
     }
     // A hill in the way: say how far up it is, and how to get there (only worked out when it's so).
@@ -134,7 +134,7 @@ export class PlaceRules {
     // A depot is told it's the depot (its name, as its yard's messages say), not the track, that keeps out of town.
     if (reason === "town") this.townWhy = townMessage(type);
     // An old industry's ruin: which, and what a tap on it offers (only worked out when it's so).
-    if (reason === "ruin") this.ruinWhy = this.host.ruinMessage()?.(type, flipped, pose) ?? BLOCK_MESSAGES.ruin;
+    if (reason === "ruin") this.ruinWhy = this.host.ruinMessage()?.(type, flipped, pose) ?? say(BLOCK_MESSAGES.ruin);
     if (reason) return { reason, risers: [] };
     // A depot's yard and buildings beside its track need room too; other track keeps out of a player's depot's yard.
     const yard = this.yardBlock(type, pose, y, ignoreId) ?? this.inYard(type, flipped, pose, y, ignoreId);
@@ -184,12 +184,12 @@ export class PlaceRules {
   }
 
   /** The message for the last "dig" refusal (why no underpass can go under the bridge). */
-  private digWhy = DIG_MESSAGES.busy;
+  private digWhy = say(DIG_MESSAGES.busy);
 
   /** The message for the last "site" refusal. */
   private siteWhy = "";
   /** The message for the last "ruin" refusal. */
-  private ruinWhy = BLOCK_MESSAGES.ruin;
+  private ruinWhy = say(BLOCK_MESSAGES.ruin);
 
   /**
    * Is there room beside a depot piece's track for its yard (see `checkYard`)? Null for other pieces, and for a map's
@@ -320,7 +320,7 @@ export class PlaceRules {
     const g = this.game;
     const p = g.props.get(propId);
     const site = p ? this.host.siteMove()?.(propId) : null;
-    if (!p || !site) return PROP_MESSAGES.site;
+    if (!p || !site) return say(PROP_MESSAGES.site);
     if (site.snap) {
       const at = site.snap(p.x, p.z);
       return at ? { ...at, y: 0 } : say(BRIDGE_NO_ROOM);
@@ -345,7 +345,7 @@ export class PlaceRules {
 
   /** What to say for a prop that can't go somewhere. */
   propMessage(reason: PropBlock): string {
-    return reason === "yard" ? this.inYardWhy : reason === "site" ? this.siteWhyText : PROP_MESSAGES[reason];
+    return reason === "yard" ? this.inYardWhy : reason === "site" ? this.siteWhyText : say(PROP_MESSAGES[reason]);
   }
 
   /** Why the site held can't go where it is (`siteMove`'s `why`). */
@@ -368,6 +368,7 @@ export class PlaceRules {
    */
   depotFlipHint(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore, reason: PlaceBlock): string | null {
     const ignoreKey = typeof ignoreId === "number" ? ignoreId : [...ignoreId].join(",");
+    // not shown: a key
     const key = `flip|${type}|${flipped}|${pose.x}|${pose.z}|${pose.heading}|${y}|${ignoreKey}|${reason}|${this.game.layout.pieceCount}`;
     if (this.hintFor?.key === key) return this.hintFor.hint;
     const said = { memo: this.yardMemo, yard: this.yardWhy, site: this.siteWhy, hill: this.hillWhy, town: this.townWhy, ruin: this.ruinWhy, inYard: this.inYardWhy };
@@ -404,7 +405,7 @@ export class PlaceRules {
         return this.placement(type, hand, pose, t.y - c.y, pieceId).reason === null;
       });
     const flippable = mirrors(type);
-    const hint = fits(flipped, snap.connector) ? "Turn it to fit (↻\u00a0Turn)" : flippable && fits(!flipped, -1) ? "Flip it to fit (⇋\u00a0Flip)" : null;
+    const hint = fits(flipped, snap.connector) ? tr("Turn it to fit (↻\u00a0Turn)") : flippable && fits(!flipped, -1) ? tr("Flip it to fit (⇋\u00a0Flip)") : null;
     this.hintFor = { key, hint };
     return hint;
   }
@@ -412,7 +413,7 @@ export class PlaceRules {
 
   /** A piece flipped by the player that can't go here as flipped: why, and that Flip puts it back. */
   flipHint(reason: PlaceBlock): string {
-    return `Flipped, it won't fit: ${this.blockMessage(reason)} (⇋\u00a0Flip back)`;
+    return tr("Flipped, it won't fit: {why} (⇋\u00a0Flip back)", { why: this.blockMessage(reason) });
   }
 
   /**
@@ -446,6 +447,7 @@ export class PlaceRules {
    * at a time)? Then say "Turn it to fit". Worked out once per spot (to the nearest 12 mm) while it's refused.
    */
   turnHint(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, pieceId: number): string | null {
+    // not shown: a key
     const key = `loose|${type}|${flipped}|${Math.round(pose.x / 12)}|${Math.round(pose.z / 12)}|${pose.heading.toFixed(2)}|${y}|${this.game.layout.pieceCount}`;
     if (this.hintFor?.key === key) return this.hintFor.hint;
     let hint: string | null = null;
@@ -454,7 +456,7 @@ export class PlaceRules {
       const centre = poseCentre(type, flipped, pose);
       const at = poseForCentre(type, flipped, centre.x, centre.z, pose.heading + (k * Math.PI) / 4);
       const s = findSnap(this.game.layout, type, flipped, at, y, pieceId, SNAP_CAPTURE_RADIUS);
-      if (s.kind === "snapped" && this.placement(type, s.flipped, s.pose, s.y, pieceId).reason === null) hint = "Turn it to fit (↻\u00a0Turn)";
+      if (s.kind === "snapped" && this.placement(type, s.flipped, s.pose, s.y, pieceId).reason === null) hint = tr("Turn it to fit (↻\u00a0Turn)");
     }
     this.hintFor = { key, hint };
     return hint;
@@ -484,18 +486,18 @@ export class PlaceRules {
     if (reason === "hill") return this.hillWhy;
     if (reason === "town") return this.townWhy;
     if (reason === "ruin") return this.ruinWhy;
-    if (reason === "splice-fit" || reason === "splice-busy" || reason === "splice-onto") return SPLICE_MESSAGES[reason];
+    if (reason === "splice-fit" || reason === "splice-busy" || reason === "splice-onto") return say(SPLICE_MESSAGES[reason]);
     if (isYardBlock(reason)) return this.yardWhy;
     if (reason === "in-yard") return this.inYardWhy;
     if (reason === "dig") return this.digWhy;
-    if (reason === "under-bridge") return UNDER_BRIDGE;
-    return reason === "site" ? this.siteWhy : BLOCK_MESSAGES[reason];
+    if (reason === "under-bridge") return say(UNDER_BRIDGE);
+    return reason === "site" ? this.siteWhy : say(BLOCK_MESSAGES[reason]);
   }
 
   /** The message for the last "hill" refusal (how many levels up, and how to climb it). */
-  private hillWhy = BLOCK_MESSAGES.hill;
+  private hillWhy = say(BLOCK_MESSAGES.hill);
   /** The message for the last "town" refusal (what keeps out of town: the track, or a depot by name). */
-  private townWhy = BLOCK_MESSAGES.town;
+  private townWhy = say(BLOCK_MESSAGES.town);
 
   /** Check a would-be position for piece `id` (turned or flipped in place: no risers are added), explaining a refusal. */
   allowed(id: number, type: PieceTypeId, flipped: boolean, pose: Pose, y: number): boolean {
@@ -598,18 +600,18 @@ export class PlaceRules {
     if (piece && isFarBridge(piece.type)) return tr("The Bridge to the Far Shore");
     for (const [siteId, id] of this.game.ruins) {
       const site = this.game.landscape.sites?.[siteId];
-      if (id === pieceId && site) return `Old ${SITE_NAMES[site.role]}`;
+      if (id === pieceId && site) return say(OLD_SITES[site.role]);
     }
     for (const [townId, stationId] of this.game.stations) {
       if (stationId === pieceId) {
         const name = this.game.landscape.towns.find((t) => t.id === townId)?.name;
-        return name ? `${name} station` : null;
+        return name ? tr("{town} station", { town: name }) : null;
       }
     }
     for (const [depotId, id] of this.game.depots) {
       if (id === pieceId) {
         const depot = this.game.landscape.depots.find((d) => d.id === depotId);
-        return depot ? DEPOT_NAMES[depot.kind] : null;
+        return depot ? say(DEPOT_NAMES[depot.kind]) : null;
       }
     }
     return null;

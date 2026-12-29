@@ -182,12 +182,12 @@ coordinator come on top. The counts are strings, as in §1.
 | 2 | *Done:* names every other text uses: pieces and toy box (`piece-info`, `tray-catalogue`, `things`, `kits`), the icons' titles, numbers and dates | 700 | 1–1.5 h |
 | 3 | *Done:* cards for trains, pieces, land, boats, signals; the warehouse, harbour, workshop and power parts of a place's card | 550 | 1.5–2 h |
 | 4 | *Done:* lines and routes: line sheet, lines list, planning, history | 250 | 1–1.5 h |
-| 5 | Towns and big projects: town card, growth, grand projects, wonders, secrets. *After the city specialties branch lands* | 350 | 1–1.5 h |
-| 6 | Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
-| 7 | Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
-| 8 | What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
-| 9 | German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
-| 10 | Models' names in Sandbox's tray | 340 | 30 min |
+| 5 | *Done:* Towns and big projects: town card, growth, grand projects, wonders, secrets. *After the city specialties branch lands* | 350 | 1–1.5 h |
+| 6 | *Done:* Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
+| 7 | *Done:* Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
+| 8 | *Done:* What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
+| 9 | *Done:* German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
+| 10 | *Done:* Models' names in Sandbox's tray | 340 | 30 min |
 
 **What a slice leaves.** A name inside a sentence that hasn't moved stays in English with it, so nothing reads half and
 half. To list those places, take `string &` out of `Msg` in `src/i18n/index.ts` for a moment and run `npm run typecheck`:

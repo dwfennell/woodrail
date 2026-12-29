@@ -6,7 +6,9 @@ import { connectorRef, getPieceDef, indexOfRef, offersChoice, pathLength, pieceO
 import { next } from "../routing/graph";
 import { TRACKS_TECH } from "./depot-tracks";
 import { trainState } from "./engine-status";
+import { lineLabel } from "./line-name";
 import type { World } from "./world";
+import { languageCode, tr } from "../i18n";
 
 /**
  * Situation help (docs/superpowers/specs/2026-11-18-situation-help.md): a 💡 tip when the player is stuck in a way the
@@ -97,12 +99,14 @@ export const JAM_FOLLOW: Detector = {
     return {
       id: "jam-follow",
       key: `line:${line.id}`,
-      title: `Trains queuing on the ${line.name}`,
-      short: "Trains queuing",
-      text: `Each train waits until the one ahead ${to ? `reaches ${to}` : "is through"}. A signal halfway lets the next one start sooner.`,
-      toast: `${line.name} trains are stuck in a queue`,
+      title: tr("Trains queuing on the {line}", { line: lineLabel(line.name) }),
+      short: tr("Trains queuing"),
+      text: to
+        ? tr("Each train waits until the one ahead reaches {place}. A signal halfway lets the next one start sooner.", { place: to })
+        : tr("Each train waits until the one ahead is through. A signal halfway lets the next one start sooner."),
+      toast: tr("{line} trains are stuck in a queue", { line: lineLabel(line.name) }),
       more: "signals",
-      fixed: "✓ They follow now",
+      fixed: tr("✓ They follow now"),
       signalAt: f.at,
       engine: f.engine,
     };
@@ -273,17 +277,18 @@ export const SHORT_BLOCKS: Detector = {
       if (!best) continue;
       const mm = Math.round(longestOn(w, lineId!));
       const loop = best.kind === "loop";
+      const name = lineLabel(line.name);
       found = {
         id: "short-blocks",
         key: `${best.kind}:${best.markId}:${best.pieces[0]}`,
-        title: loop ? "A passing loop too short" : "Signals too close together",
-        short: loop ? "Loop too short" : "Signals too close",
+        title: loop ? tr("A passing loop too short") : tr("Signals too close together"),
+        short: loop ? tr("Loop too short") : tr("Signals too close"),
         text: loop
-          ? `This passing loop is shorter than the ${line.name}'s trains (${mm} mm). Lengthen it so a train fits.`
-          : `This stretch between signals is shorter than the ${line.name}'s trains (${mm} mm), so they can't wait there. Space signals at least a train apart.`,
-        toast: loop ? `${line.name} trains don't fit the passing loop` : `${line.name} trains have nowhere to wait between these signals`,
+          ? tr("This passing loop is shorter than the {line}'s trains ({mm} mm). Lengthen it so a train fits.", { line: name, mm })
+          : tr("This stretch between signals is shorter than the {line}'s trains ({mm} mm), so they can't wait there. Space signals at least a train apart.", { line: name, mm }),
+        toast: loop ? tr("{line} trains don't fit the passing loop", { line: name }) : tr("{line} trains have nowhere to wait between these signals", { line: name }),
         more: "signals",
-        fixed: "✓ They have room to wait now",
+        fixed: tr("✓ They have room to wait now"),
         markId: best.markId >= 0 ? best.markId : undefined,
         pieces: best.pieces,
         engine: engine.id,
@@ -309,19 +314,25 @@ function* stuckEngines(w: World) {
   }
 }
 
-/** A line's name, or "a" train's words for one on none. */
-const lineWords = (w: World, lineId: number | undefined): string => {
+/** A line has more trains than places to pass: which, and the fix. */
+function tooManyWords(w: World, lineId: number | undefined): string {
   const line = lineId === undefined ? undefined : w.economy.lines.get(lineId);
-  return line ? `the ${line.name}` : "two lines";
-};
+  return line
+    ? tr("The {line} has more trains than passing loops. Add a passing loop, or take a train off.", { line: lineLabel(line.name) })
+    : tr("Two lines has more trains than passing loops. Add a passing loop, or take a train off.");
+}
 
-/** Who meets: "Trains of the Red line", or of two lines "The Red and Blue lines' trains". */
+/** Who meets: "Trains of the Red line meet…", or of two lines "The Red and Blue lines' trains meet…". */
 function meetWords(w: World, lineId: number | undefined, by: number): string {
   const other = by >= 0 ? w.economy.lineIdOf.get(by) : undefined;
   const a = lineId === undefined ? undefined : w.economy.lines.get(lineId);
   const b = other === undefined ? undefined : w.economy.lines.get(other);
-  if (a && b && a.id !== b.id) return `The ${a.name.replace(/ line$/, "")} and ${b.name.replace(/ line$/, "")} lines' trains`;
-  return a ? `Trains of the ${a.name}` : "Two trains";
+  if (a && b && a.id !== b.id) {
+    // (English says "line" once, for both; another language has the two names whole.)
+    const named = (name: string) => (languageCode() === "en" ? name.replace(/ line$/, "") : lineLabel(name));
+    return tr("The {a} and {b} lines' trains meet on single track and stop nose to nose.", { a: named(a.name), b: named(b.name) });
+  }
+  return a ? tr("Trains of the {line} meet on single track and stop nose to nose.", { line: lineLabel(a.name) }) : tr("Two trains meet on single track and stop nose to nose.");
 }
 
 /**
@@ -348,18 +359,16 @@ export const JAM_LOOP: Detector = {
       const pieces = [frontPiece(w, engine.id), ...(by >= 0 ? [frontPiece(w, by)] : []), ...(single?.pieces ?? [])].filter((p) => p >= 0);
       // (No switches yet: learning them comes first, as the old head-on toast said.)
       const canLoop = !ctx.learned || ctx.learned.has("switches");
-      const fix = canLoop ? "A passing loop in the middle lets them pass." : "Learn Switches, so they can pass on a loop.";
+      const fix = canLoop ? tr("A passing loop in the middle lets them pass.") : tr("Learn Switches, so they can pass on a loop.");
       return {
         id: "jam-loop",
         key: `${tooMany ? "many" : "meet"}:${lineId ?? engine.id}`,
-        title: tooMany ? "More trains than passing places" : "Trains can't pass",
-        short: tooMany ? "Too many trains" : "Trains can't pass",
-        text: tooMany
-          ? `${lineWords(w, lineId).replace(/^t/, "T")} has more trains than passing loops. Add a passing loop, or take a train off.`
-          : `${meetWords(w, lineId, by)} meet on single track and stop nose to nose. ${fix}`,
-        toast: tooMany ? "A line has more trains than passing places" : "Trains are stuck nose to nose",
+        title: tooMany ? tr("More trains than passing places") : tr("Trains can't pass"),
+        short: tooMany ? tr("Too many trains") : tr("Trains can't pass"),
+        text: tooMany ? tooManyWords(w, lineId) : `${meetWords(w, lineId, by)} ${fix}`,
+        toast: tooMany ? tr("A line has more trains than passing places") : tr("Trains are stuck nose to nose"),
         more: "loops",
-        fixed: "✓ They pass now",
+        fixed: tr("✓ They pass now"),
         pieces,
         engine: engine.id,
       };
@@ -380,12 +389,12 @@ export const JAM_SIGNALS: Detector = {
       return {
         id: "jam-signals",
         key: `signals:${lineId ?? engine.id}`,
-        title: "Trains stuck at signals",
-        short: "Stuck at signals",
-        text: "There are more trains than gaps between signals, so each waits for the next. Add a signal, or take a train off.",
-        toast: "Trains are stuck at signals",
+        title: tr("Trains stuck at signals"),
+        short: tr("Stuck at signals"),
+        text: tr("There are more trains than gaps between signals, so each waits for the next. Add a signal, or take a train off."),
+        toast: tr("Trains are stuck at signals"),
         more: "signals",
-        fixed: "✓ They're moving again",
+        fixed: tr("✓ They're moving again"),
         pieces: [frontPiece(w, engine.id), frontPiece(w, why.by)].filter((p) => p >= 0),
         engine: engine.id,
       };
@@ -419,20 +428,24 @@ export const UNREACHABLE: Detector = {
   look(w, ctx) {
     const now = ctx.now ?? 0;
     for (const { engine, line, next } of routedEngines(w)) {
+      const name = lineLabel(line.name);
       const seen = ctx.cardAt?.(engine);
       if (seen !== undefined && now - seen < CARD_SEEN_S) continue;
       const short = w.economy.shortSkipOf(engine);
       if (short) {
         const end = short.at >= 0 ? w.economy.depot(short.at) : undefined;
+        const place = ctx.nameOf(short.depotId);
         return {
           id: "unreachable",
           key: `short:${line.id}:${short.depotId}`,
-          title: `The ${line.name} skips ${ctx.nameOf(short.depotId)}`,
-          short: "A stop skipped",
-          text: `${end ? `The line end at ${ctx.nameOf(short.at)}` : "A line end on the way"} is too short for its train to turn and take the other road. Lengthen it, or take a car off.`,
-          toast: `The ${line.name} can't reach ${ctx.nameOf(short.depotId)}`,
+          title: tr("The {line} skips {place}", { line: name, place }),
+          short: tr("A stop skipped"),
+          text: end
+            ? tr("The line end at {place} is too short for its train to turn and take the other road. Lengthen it, or take a car off.", { place: ctx.nameOf(short.at) })
+            : tr("A line end on the way is too short for its train to turn and take the other road. Lengthen it, or take a car off."),
+          toast: tr("The {line} can't reach {place}", { line: name, place }),
           more: "routes",
-          fixed: `✓ It reaches ${ctx.nameOf(short.depotId)} now`,
+          fixed: tr("✓ It reaches {place} now", { place }),
           pieces: [end?.pieceId ?? -1, frontPiece(w, engine)].filter((p) => p >= 0),
           engine,
         };
@@ -440,30 +453,32 @@ export const UNREACHABLE: Detector = {
       const apart = w.economy.apartSkipOf(engine);
       if (apart) {
         const at = w.economy.depot(apart.depotId);
+        const place = ctx.nameOf(apart.depotId);
         return {
           id: "unreachable",
           key: `apart:${line.id}:${apart.depotId}`,
-          title: `The ${line.name} ${apart.none ? "can't reach" : "skips"} ${ctx.nameOf(apart.depotId)}`,
-          short: "A stop on another railway",
-          text: `No track joins ${ctx.nameOf(apart.depotId)} to the track the ${line.name} runs on. Join them, or take it off the line.`,
-          toast: `The ${line.name} can't reach ${ctx.nameOf(apart.depotId)}`,
+          title: apart.none ? tr("The {line} can't reach {place}", { line: name, place }) : tr("The {line} skips {place}", { line: name, place }),
+          short: tr("A stop on another railway"),
+          text: tr("No track joins {place} to the track the {line} runs on. Join them, or take it off the line.", { place, line: name }),
+          toast: tr("The {line} can't reach {place}", { line: name, place }),
           more: "routes",
-          fixed: `✓ It reaches ${ctx.nameOf(apart.depotId)} now`,
+          fixed: tr("✓ It reaches {place} now", { place }),
           pieces: [at?.pieceId ?? -1, frontPiece(w, engine)].filter((p) => p >= 0),
           engine,
         };
       }
       if (w.economy.sections.unreachable(engine)) {
         const at = w.economy.depot(next);
+        const place = ctx.nameOf(next);
         return {
           id: "unreachable",
           key: `full:${line.id}:${next}`,
-          title: `The ${line.name} can't get into ${ctx.nameOf(next)}`,
-          short: "A stop out of reach",
-          text: `Another ${line.name} train stands at ${ctx.nameOf(next)}, and there's no room to wait clear of it. Take a train off the line, or add a passing loop.`,
-          toast: `The ${line.name} can't get into ${ctx.nameOf(next)}`,
+          title: tr("The {line} can't get into {place}", { line: name, place }),
+          short: tr("A stop out of reach"),
+          text: tr("Another {line} train stands at {place}, and there's no room to wait clear of it. Take a train off the line, or add a passing loop.", { line: name, place }),
+          toast: tr("The {line} can't get into {place}", { line: name, place }),
           more: "routes",
-          fixed: `✓ It gets into ${ctx.nameOf(next)} now`,
+          fixed: tr("✓ It gets into {place} now", { place }),
           pieces: [at?.pieceId ?? -1, frontPiece(w, engine)].filter((p) => p >= 0),
           engine,
         };
@@ -527,16 +542,19 @@ export const TOO_LONG: Detector = {
       // (Not for a train on no line: the player drives it, and stops it where they like.)
       if (!line) continue;
       const at = w.economy.depot(seen.depot) ?? null;
-      const name = at ? ctx.nameOf(at.id) : "the yard";
+      const place = at ? ctx.nameOf(at.id) : tr("the yard||an industry's track");
+      const onLine = { line: lineLabel(line.name), place };
       const canTrack = !ctx.learned || ctx.learned.has(TRACKS_TECH);
       found = {
         id: "too-long",
         key: `long:${engine.id}`,
-        title: `Too long for ${at ? `${name}'s` : "the"} yard`,
-        short: "Too long for the yard",
-        text: `A ${line.name} train sits with its tail on the points while it's worked at ${name}, holding up the trains behind. Take a car off${canTrack ? ", or add a second track" : ""}.`,
-        toast: `A ${line.name} train is too long for ${name}`,
-        fixed: "✓ It fits the yard now",
+        title: at ? tr("Too long for {place}'s yard", { place }) : tr("Too long for the yard"),
+        short: tr("Too long for the yard"),
+        text: canTrack
+          ? tr("A {line} train sits with its tail on the points while it's worked at {place}, holding up the trains behind. Take a car off, or add a second track.", onLine)
+          : tr("A {line} train sits with its tail on the points while it's worked at {place}, holding up the trains behind. Take a car off.", onLine),
+        toast: tr("A {line} train is too long for {place}", onLine),
+        fixed: tr("✓ It fits the yard now"),
         pieces: [at?.pieceId ?? -1, frontPiece(w, engine.id)].filter((p) => p >= 0),
         engine: engine.id,
       };

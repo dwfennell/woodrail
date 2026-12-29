@@ -160,11 +160,11 @@ export function boot(name, opts = {}) {
     },
     /**
      * Open prepared map `name` (tools/e2e/maps/<name>.txt: tools/e2e/make-maps.mjs) in `p`, as the dev-only `#load=` link
-     * opens a copied map, and wait till it's in play with the view at rest. For set-up that isn't what's tested.
+     * opens a copied map, and wait till it's in play with the view at rest. For set-up that isn't what's tested. `query`: more of the address (`&lang=de`).
      */
-    async openMap(p, name) {
+    async openMap(p, name, query = "") {
       const text = readFileSync(join(ROOT, "tools/e2e/maps", `${name}.txt`), "utf8").trim();
-      await p.goto(`${await e2e.url()}?map=${name}#load=${encodeURIComponent(text)}`);
+      await p.goto(`${await e2e.url()}?map=${name}${query}#load=${encodeURIComponent(text)}`);
       await e2e.inPlay(p, "game", 240000);
       await e2e.viewStill(p);
       await p.keyboard.press("Escape");

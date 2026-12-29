@@ -292,8 +292,8 @@ export const isSightStop = (type: PieceTypeId): boolean => type === LOOKOUT_KIT 
  * `LOOKOUT_FARE` times the fare for the view (`fareFor`).
  */
 export const LOOKOUT_HEIGHT = 2 * RISER_HEIGHT;
-export const LOOKOUT_LOW = "A lookout stands on a hilltop two levels up or more";
-export const OBSERVATORY_LOW = "An observatory stands on a hilltop two levels up or more";
+export const LOOKOUT_LOW = msg("A lookout stands on a hilltop two levels up or more");
+export const OBSERVATORY_LOW = msg("An observatory stands on a hilltop two levels up or more");
 
 /** How far a halt may stand from a town's middle (mm): a plot's depth, about 23 squares. */
 export const HALT_REACH = PLOT_DEPTH;
@@ -316,15 +316,15 @@ export function haltTown(land: Landscape, pose: { x: number; z: number; heading:
 }
 
 /** A halt too far from every town: how far it may be, in squares (the land's, as the game names them elsewhere). */
-export const HALT_TOO_FAR = `Build halts within ${Math.round(HALT_REACH / CELL)} squares of a town`;
+const haltTooFar = (): string => tr("Build halts within {n} squares of a town", { n: Math.round(HALT_REACH / CELL) });
 
 /** Game mode's rule for a halt's place (`Interaction.siteRule`): near a town, or why not. */
 export function haltWhy(land: Landscape, type: PieceTypeId, pose: { x: number; z: number; heading: number }): string | null {
   // (A secret's halt is laid by the game, where its secret is.)
   if (isSecretKit(type)) return null;
-  if (isSightStop(type)) return onHilltop(land, pose) ? null : type === LOOKOUT_KIT ? LOOKOUT_LOW : OBSERVATORY_LOW;
-  if (type === METRO_KIT) return metroTown(land, pose) ? null : METRO_ENTRANCE;
-  return HALT_KITS.has(type) && !haltTown(land, pose) ? HALT_TOO_FAR : null;
+  if (isSightStop(type)) return onHilltop(land, pose) ? null : say(type === LOOKOUT_KIT ? LOOKOUT_LOW : OBSERVATORY_LOW);
+  if (type === METRO_KIT) return metroTown(land, pose) ? null : say(METRO_ENTRANCE);
+  return HALT_KITS.has(type) && !haltTown(land, pose) ? haltTooFar() : null;
 }
 
 /**
@@ -353,7 +353,7 @@ export function kioskAt(pose: { x: number; z: number; heading: number }): { x: n
 /** A metro stop's entrance may stand on the grass this many squares from a town's (diagonals too). */
 export const METRO_BESIDE = 2;
 
-export const METRO_ENTRANCE = "A metro stop's entrance goes on a town's green or the grass beside it, off the road";
+export const METRO_ENTRANCE = msg("A metro stop's entrance goes on a town's green or the grass beside it, off the road");
 
 /**
  * The town a metro stop at `pose` is under: the one whose square its entrance kiosk stands on (a green: no house,
@@ -794,9 +794,9 @@ export function unlockPlot(world: World, px: number, pz: number, given = false):
  */
 export function clearRuin(world: World, siteId: number): { slots: number[] } | { why: string } {
   const site = world.landscape.sites?.[siteId];
-  if (!site || site.cleared) return { why: "It's gone already" };
+  if (!site || site.cleared) return { why: tr("It's gone already") };
   const stub = world.ruins.get(siteId);
-  if (stub !== undefined && world.sim.pieceOccupied(stub)) return { why: "A train is on its track" };
+  if (stub !== undefined && world.sim.pieceOccupied(stub)) return { why: tr("A train is on its track") };
   if (stub !== undefined) world.layout.removePiece(stub);
   world.ruins.delete(siteId);
   site.cleared = true;
