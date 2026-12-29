@@ -1,6 +1,6 @@
 import { MODES, type GameMode } from "../game/modes";
 import { parseCode } from "./sync-code";
-import { timeLocale } from "../i18n";
+import { timeLocale, tr, trn } from "../i18n";
 
 /**
  * The cloud codes this device has used (its own, made for it, and ones typed in from another device), each with what
@@ -172,15 +172,21 @@ export function titleOffers(known: readonly KnownCode[], current: CurrentCode | 
   return out.sort((a, b) => b.savedAt - a.savedAt).slice(0, MAX_OFFERS);
 }
 
-/** When a copy was saved, in a few words: "just now", "5 min ago", "today at 3:40 pm", "3 Nov". */
+/** When a copy was saved, in a few words, as it follows "saved": "just now", "5 min ago", "today at 3:40 pm", "3 Nov". */
 export function savedWhen(at: number, now: number): string {
   const min = Math.floor((now - at) / 60_000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min ago`;
+  if (min < 1) return tr("just now");
+  if (min < 60) return tr("{n} min ago", { n: min });
   const d = new Date(at);
   const today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return `today at ${d.toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" })}`;
-  return d.toLocaleDateString(timeLocale(), { day: "numeric", month: "short" });
+  if (d.toDateString() === today.toDateString()) return tr("today at {time}", { time: d.toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" }) });
+  return tr("{date}||the day it was saved, after saved: 3 Nov", { date: d.toLocaleDateString(timeLocale(), { day: "numeric", month: "short" }) });
+}
+
+/** `describeRailway`'s words as they're shown (they're kept with the code, in English): "42 pieces". */
+export function railwaySize(desc: string): string {
+  const n = /^(\d+) pieces?$/.exec(desc)?.[1];
+  return n === undefined ? desc : trn(Number(n), "{n} piece||of track", "{n} pieces||of track");
 }
 
 /** A short description of a mode's railway from its keys as stored (its autosave first): "42 pieces". */
@@ -190,6 +196,7 @@ export function describeRailway(save: string | null | undefined): string | undef
     const d = JSON.parse(save) as { pieces?: unknown[] };
     if (!Array.isArray(d.pieces)) return undefined;
     const n = d.pieces.length;
+    // not shown: kept with the code in English; `railwaySize` says it
     return n === 1 ? "1 piece" : `${n} pieces`;
   } catch {
     return undefined;

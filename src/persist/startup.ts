@@ -1,6 +1,7 @@
 import type { World } from "../game/world";
+import { tr } from "../i18n";
 import { lockSaves, loadFromStorage, newLoadReport, readSave, saveProgress, saveSession, saveToStorage, savesLocked, serializeWorld, unlockSaves, writeSave, type LoadReport, type SessionData } from "./save";
-import { nameOfSave, tagOfSession, UNREADABLE_PREFIX, type SlotStore } from "./slots";
+import { gameLabel, nameOfSave, tagOfSession, UNREADABLE_PREFIX, type SlotStore } from "./slots";
 import type { Backup, BackupStore } from "./backups";
 import { railFacts, tripText, type RailFacts, type Trip, type WriteGuard } from "./write-guard";
 
@@ -66,10 +67,10 @@ export async function openGameSave(slots: SlotStore, safety?: SaveSafety): Promi
   console.warn(`Woodrail: the game's save couldn't be loaded (${saved.error}): kept, not overwritten`);
   const name = await slots.keepUnreadable();
   if (name !== null) {
-    return { saved: null, report, backup: null, note: `“${name.slice(UNREADABLE_PREFIX.length)}” couldn't be opened by this version of the game. It's kept safe in ☰ Your games: open it there to try again after an update.` };
+    return { saved: null, report, backup: null, note: tr("“{name}” couldn't be opened by this version of the game. It's kept safe in ☰ Your games: open it there to try again after an update.", { name: gameLabel(name.slice(UNREADABLE_PREFIX.length)) }) };
   }
   lockSaves("game");
-  return { saved, report, backup: null, note: "Your game couldn't be opened by this version of the game. It's kept as it was and this one won't be saved over it: please tell us (☰ Report a bug)." };
+  return { saved, report, backup: null, note: tr("Your game couldn't be opened by this version of the game. It's kept as it was and this one won't be saved over it: please tell us (☰ Report a bug).") };
 }
 
 /**
@@ -137,5 +138,5 @@ async function keepAfterTrip(trip: Trip, slots: SlotStore, safety: SaveSafety): 
     safety.pending = false;
     return;
   } else lockSaves("game");
-  safety.say(tripText(trip, !!kept, name));
+  safety.say(tripText(trip, !!kept, gameLabel(name)));
 }

@@ -459,7 +459,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       restoreRuin: () => ruins.restoreShownRuin(),
       // (What `newGame` really resets, `resetGoals` and a fresh map: the map, its track and trains, and the progress
       // (coins, research, things owned), goals, stickers, tips and the Journal. Nothing of the game is kept.)
-      newGame: () => askNewMap("game", NEW_GAME_WARNING, (c, seed) => void newGameBeside(c, seed)),
+      newGame: () => askNewMap("game", say(NEW_GAME_WARNING), (c, seed) => void newGameBeside(c, seed)),
       yourGames: () => openGames(),
       openLines: () => linesCtrl.openLines(),
       titleScreen: () => showTitle(),
@@ -2149,7 +2149,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const note = cloudNotes[next];
     if (note) {
       delete cloudNotes[next];
-      hud.toast(CLOUD_NOTES[note], false, 7000);
+      hud.toast(say(CLOUD_NOTES[note]), false, 7000);
     }
     if (bootState.unreadableNote !== null) {
       hud.toast(bootState.unreadableNote, false, 12000);
@@ -2480,7 +2480,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     });
     hud.addCloudItem(() => card.show());
     openCloudCard = () => card.show();
-    cloud.onNote = (_m, note) => note && hud.toast(CLOUD_NOTES[note], false, 7000);
+    cloud.onNote = (_m, note) => note && hud.toast(say(CLOUD_NOTES[note]), false, 7000);
     // A newer copy from another device, taken while playing: the game starts again on it (without saving this one over
     // it), and says so then.
     cloud.mayTake = () => !interaction.busy;

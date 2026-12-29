@@ -84,6 +84,7 @@ export function feedbackBody(p: FeedbackPayload, max = FEEDBACK_MAX_BYTES): { bo
 
 /** What "Copy instead" copies: the note, its kind, the device, and the map (pasted to us by hand). */
 export function feedbackCopyText(p: FeedbackPayload): string {
+  // not shown: for us, as the report we get
   return [`[${p.kind}] ${p.text}`, "", `${p.mode} · build ${p.build || "?"} · ${p.language} · ${p.viewport.width}×${p.viewport.height} @${p.viewport.dpr}x`, p.userAgent, ...(p.badges.length ? ["", ...p.badges] : []), ...(p.map ? ["", p.map] : [])].join("\n");
 }
 

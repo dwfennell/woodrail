@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GAME_SLOT_KEYS } from "./save";
-import { GAMES_INDEX_KEY, NO_ROOM, nameOfSave, packKeys, parkedKey, pictureKey, SlotStore, tagOfSession, UNREADABLE, unpackKeys, withTag, type SlotStorage } from "./slots";
+import { setLanguage } from "../i18n";
+import { GAMES_INDEX_KEY, gameLabel, NO_ROOM, nameOfSave, packKeys, parkedKey, pictureKey, SlotStore, tagOfSession, UNREADABLE, unpackKeys, withTag, type SlotStorage } from "./slots";
 
 const K = GAME_SLOT_KEYS;
 
@@ -317,5 +318,21 @@ describe("SlotStore", () => {
       expect(await restoring).toEqual({ ok: false, error: UNREADABLE });
       expect(a.isParked("far")).toBe(false);
     });
+  });
+});
+
+describe("a game's name as it's shown (gameLabel)", () => {
+  const NAMES = ["A railway", "Starter map (copy)", "Couldn't open: 770187-gentle", "Starter map (from text) (copy)", "Grandad's line"];
+  it("in English, and one the player typed in any language, is the name as saved", () => {
+    expect(NAMES.map(gameLabel)).toEqual(NAMES);
+  });
+  it("one the game gave is in the player's language", () => {
+    const text = { "A railway": "Eine Eisenbahn", "Starter map": "Startkarte", "{name} (copy)": "{name} (Kopie)", "{name} (from text)": "{name} (aus Text)", "Couldn't open: {name}": "Nicht geöffnet: {name}" };
+    setLanguage({ code: "de", draft: true, text });
+    try {
+      expect(NAMES.map(gameLabel)).toEqual(["Eine Eisenbahn", "Startkarte (Kopie)", "Nicht geöffnet: 770187-gentle", "Startkarte (aus Text) (Kopie)", "Grandad's line"]);
+    } finally {
+      setLanguage(null);
+    }
   });
 });
