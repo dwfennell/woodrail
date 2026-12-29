@@ -2,7 +2,7 @@ import type { GameMode } from "../game/modes";
 import { statusText, type CloudSync, type UseCodeResult } from "../persist/cloud";
 import { showCode } from "../persist/sync-code";
 import { chip, el } from "./dom";
-import { timeLocale } from "../i18n";
+import { type Msg, msg, say, timeLocale, tr } from "../i18n";
 
 /** How long Turn off waits for its second tap (ms). */
 const ASK_MS = 4000;
@@ -12,14 +12,14 @@ const ASK_MS = 4000;
  * words on the card and the title (playthrough: "I have a code" / "Use a different code" didn't read as loading a save;
  * review 2026-11-26: five names for one thing).
  */
-export const LOAD_LABEL = "Load with a code";
+export const LOAD_LABEL = msg("Load with a code");
 
-const ERRORS: Record<Exclude<Extract<UseCodeResult, { ok: false }>["error"], "elsewhere">, string> = {
-  malformed: "That's not a code: it's three words and four numbers, like acorn badge otter 0420",
-  nothing: "No railway is saved with that code yet",
-  offline: "Can't reach the cloud right now. Try again soon.",
-  newer: "That railway was saved by a newer Woodrail: reload the page to update, then try again",
-  tries: "Too many tries from here: wait a minute, then try again",
+const ERRORS: Record<Exclude<Extract<UseCodeResult, { ok: false }>["error"], "elsewhere">, Msg> = {
+  malformed: msg("That's not a code: it's three words and four numbers, like acorn badge otter 0420"),
+  nothing: msg("No railway is saved with that code yet"),
+  offline: msg("Can't reach the cloud right now. Try again soon."),
+  newer: msg("That railway was saved by a newer Woodrail: reload the page to update, then try again"),
+  tries: msg("Too many tries from here: wait a minute, then try again"),
 };
 
 export interface CloudCardHandlers {
@@ -40,9 +40,9 @@ export interface CloudCardHandlers {
 
 /** Why to keep the code, said under it: the plainer the more it matters. */
 export function keepCodeText(where: CloudCardHandlers["where"]): string {
-  if (where?.mayForget) return "Write this code down! On iPhone and iPad, itch.io forgets your railway when you leave. Load with this code to get it back.";
-  if (where?.itch) return "Keep this code somewhere safe: if this browser forgets your railway, Load with a code brings it back.";
-  return "Keep this code somewhere safe: it's the way back to your railway on any device.";
+  if (where?.mayForget) return tr("Write this code down! On iPhone and iPad, itch.io forgets your railway when you leave. Load with this code to get it back.");
+  if (where?.itch) return tr("Keep this code somewhere safe: if this browser forgets your railway, Load with a code brings it back.");
+  return tr("Keep this code somewhere safe: it's the way back to your railway on any device.");
 }
 
 /**
@@ -111,7 +111,7 @@ export class CloudCard {
 
   private draw(): void {
     const r = this.root;
-    r.replaceChildren(el("div", "card-title", "☁ Cloud save"));
+    r.replaceChildren(el("div", "card-title", `☁ ${tr("Cloud save")}`));
     if (this.entering) this.drawEntry();
     else if (this.cloud.code) this.drawOn(this.cloud.code);
     else this.drawOff();
@@ -121,14 +121,14 @@ export class CloudCard {
   /** The load chip, first on the card, on a row of its own. */
   private loadRow(): HTMLElement {
     const row = el("div", "card-row cloud-load-row");
-    row.append(chip(LOAD_LABEL, "cloud-load", () => this.enter()));
+    row.append(chip(say(LOAD_LABEL), "cloud-load", () => this.enter()));
     return row;
   }
 
   private drawOff(): void {
     const row = el("div", "card-row");
     row.append(
-      chip(this.busy ? "Turning on…" : "Turn on", "primary", async () => {
+      chip(this.busy ? tr("Turning on…||Cloud save") : tr("Turn on||Cloud save"), "primary", async () => {
         if (this.busy) return;
         this.busy = true;
         this.draw();
@@ -142,7 +142,7 @@ export class CloudCard {
       }),
       this.done(),
     );
-    this.root.append(el("p", "cloud-text", this.cloud.turnedOff ? "Off: your railway is saved on this device only. Turn on to keep it safe online (with a new code), and carry on on another device." : "Keep your railway safe online, and carry on playing on another device."), this.loadRow(), row);
+    this.root.append(el("p", "cloud-text", this.cloud.turnedOff ? tr("Off: your railway is saved on this device only. Turn on to keep it safe online (with a new code), and carry on on another device.") : tr("Keep your railway safe online, and carry on playing on another device.")), this.loadRow(), row);
   }
 
   /** The other railway a sync kept on this device (see `CloudSync.backupOf`; dated by its last edit), offered back. */
@@ -151,8 +151,8 @@ export class CloudCard {
     const kept = this.cloud.backupOf(mode);
     if (kept === null) return;
     this.root.append(
-      el("div", "cloud-label", "Kept on this device"),
-      chip(`Bring back the other railway (${when(kept)})`, "cloud-restore", async () => {
+      el("div", "cloud-label", tr("Kept on this device")),
+      chip(tr("Bring back the other railway ({when})", { when: when(kept) }), "cloud-restore", async () => {
         if (this.busy) return;
         this.busy = true;
         try {
@@ -160,12 +160,12 @@ export class CloudCard {
             this.h.reload();
             return;
           }
-          if (!this.h.elsewhere()) this.h.toast("Couldn't bring it back: there's no room on this device");
+          if (!this.h.elsewhere()) this.h.toast(tr("Couldn't bring it back: there's no room on this device"));
         } finally {
           this.busy = false;
         }
       }),
-      el("p", "cloud-small", "The one you're playing now is kept in its place, to swap back."),
+      el("p", "cloud-small", tr("The one you're playing now is kept in its place, to swap back.")),
     );
   }
 
@@ -175,7 +175,7 @@ export class CloudCard {
     const e = this.earlier;
     slot.hidden = e === null;
     if (e === null) return;
-    const go = chip(this.askingEarlier ? "Go back to it? Tap again" : `Go back to the copy of ${when(e.savedAt)}`, this.askingEarlier ? "asking cloud-earlier-go" : "cloud-earlier-go", async () => {
+    const go = chip(this.askingEarlier ? tr("Go back to it? Tap again") : tr("Go back to the copy of {when}||a date and time: 26 Nov, 14:05", { when: when(e.savedAt) }), this.askingEarlier ? "asking cloud-earlier-go" : "cloud-earlier-go", async () => {
       if (this.busy) return;
       if (!this.askingEarlier) {
         this.stopAsking();
@@ -194,31 +194,31 @@ export class CloudCard {
           this.h.reload();
           return;
         }
-        if (!this.h.elsewhere()) this.h.toast("Couldn't go back to it: can't reach the cloud, or there's no room. Try again soon.");
+        if (!this.h.elsewhere()) this.h.toast(tr("Couldn't go back to it: can't reach the cloud, or there's no room. Try again soon."));
       } finally {
         this.busy = false;
       }
       this.fillEarlier(slot);
     });
-    slot.append(el("div", "cloud-label", "Earlier copy online"), go, el("p", "cloud-small", "Your railway as it was before you last played. The one now is kept online in its place, to swap back."));
+    slot.append(el("div", "cloud-label", tr("Earlier copy online")), go, el("p", "cloud-small", tr("Your railway as it was before you last played. The one now is kept online in its place, to swap back.")));
   }
 
   private drawOn(code: string): void {
     const codeRow = el("div", "cloud-code-row");
-    codeRow.append(el("span", "cloud-code", showCode(code)), chip("Copy", "", () => void this.copy(showCode(code))));
+    codeRow.append(el("span", "cloud-code", showCode(code)), chip(tr("Copy"), "", () => void this.copy(showCode(code))));
     // (A phone's share sheet: to Notes, or a message to themselves. Not where sharing isn't allowed: an itch frame may not.)
     if (typeof navigator.share === "function") {
       codeRow.classList.add("shares");
-      codeRow.append(chip("Share", "cloud-share", () => void this.share(showCode(code))));
+      codeRow.append(chip(tr("Share||a button: the phone's share sheet"), "cloud-share", () => void this.share(showCode(code))));
     }
     // The code first: it's what most come to the card for (review 2026-11-26).
     const keep = el("p", `cloud-text cloud-keep${this.h.where?.mayForget ? " urgent" : ""}`, keepCodeText(this.h.where));
     this.root.append(
-      el("div", "cloud-label", "Your code"),
+      el("div", "cloud-label", tr("Your code")),
       codeRow,
       keep,
       el("div", "cloud-status", statusText(this.cloud.status, Date.now())),
-      el("p", "cloud-small", "Your railway saves online by itself as you play. Type the code on another device to carry on there. Share it only with people you'd let play your railway."),
+      el("p", "cloud-small", tr("Your railway saves online by itself as you play. Type the code on another device to carry on there. Share it only with people you'd let play your railway.")),
     );
     this.restoreChip();
     const earlier = el("div", "cloud-earlier");
@@ -226,7 +226,7 @@ export class CloudCard {
     this.fillEarlier(earlier);
     this.root.append(this.loadRow());
     const kept = this.cloud.backupOf(this.h.mode()) !== null || this.cloud.backupOf(this.h.mode() === "game" ? "sandbox" : "game") !== null;
-    const off = chip(this.askingOff ? (kept ? "Tap again: this device forgets your code and the kept railway" : "Tap again: this device forgets your code") : "Turn off", this.askingOff ? "asking" : "", () => {
+    const off = chip(this.askingOff ? (kept ? tr("Tap again: this device forgets your code and the kept railway") : tr("Tap again: this device forgets your code")) : tr("Turn off||Cloud save"), this.askingOff ? "asking" : "", () => {
       if (!this.askingOff) {
         this.stopAsking();
         this.askingOff = true;
@@ -253,10 +253,10 @@ export class CloudCard {
     input.autocapitalize = "none";
     input.spellcheck = false;
     input.placeholder = "acorn badge otter 0420";
-    input.setAttribute("aria-label", "Your code");
+    input.setAttribute("aria-label", tr("Your code"));
     const err = el("div", "cloud-error", this.error);
     err.hidden = !this.error;
-    const load = chip(this.busy ? "Loading…" : "Load", "primary", () => void this.load(input.value));
+    const load = chip(this.busy ? tr("Loading…||a railway, by its code") : tr("Load||a button: a railway, by its code"), "primary", () => void this.load(input.value));
     load.disabled = this.busy;
     input.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -264,15 +264,15 @@ export class CloudCard {
       if (e.key === "Escape") this.back();
     });
     const row = el("div", "card-row");
-    row.append(chip("Cancel", "", () => this.back()), load);
+    row.append(chip(tr("Cancel"), "", () => this.back()), load);
     this.root.append(
-      el("p", "cloud-text", "Type your code: three words and four numbers"),
+      el("p", "cloud-text", tr("Type your code: three words and four numbers")),
       input,
       err,
-      el("p", "cloud-small", "Loads the railway saved with that code. The one on this device is kept, and you can bring it back from this card."),
+      el("p", "cloud-small", tr("Loads the railway saved with that code. The one on this device is kept, and you can bring it back from this card.")),
     );
     // On itch.io every game's page shares this browser's storage: the code typed here, they could read (2026-11-26).
-    if (this.h.where?.itch) this.root.append(el("p", "cloud-small cloud-shared", "On itch.io, other games can read what this page keeps in your browser, your code too. Use a code just for here."));
+    if (this.h.where?.itch) this.root.append(el("p", "cloud-small cloud-shared", tr("On itch.io, other games can read what this page keeps in your browser, your code too. Use a code just for here.")));
     this.root.append(row);
     if (!this.busy) requestAnimationFrame(() => input.focus());
   }
@@ -294,7 +294,7 @@ export class CloudCard {
       return;
     }
     if (res.error === "elsewhere") this.h.elsewhere();
-    else this.error = ERRORS[res.error];
+    else this.error = say(ERRORS[res.error]);
     this.draw();
     const input = this.root.querySelector<HTMLInputElement>(".cloud-input");
     if (input) input.value = typed;
@@ -304,7 +304,7 @@ export class CloudCard {
   private async copy(text: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
-      this.h.toast("Code copied");
+      this.h.toast(tr("Code copied"));
       return;
     } catch {
       // (No clipboard here: an http page, or not allowed.)
@@ -322,19 +322,19 @@ export class CloudCard {
     }
     field.remove();
     if (copied) {
-      this.h.toast("Code copied");
+      this.h.toast(tr("Code copied"));
       return;
     }
     // Selected on the card, to copy (or write down).
     const shown = this.root.querySelector(".cloud-code");
     if (shown) getSelection()?.selectAllChildren(shown);
-    this.h.toast("Couldn't copy. It's selected: copy it, or write it down.");
+    this.h.toast(tr("Couldn't copy. It's selected: copy it, or write it down."));
   }
 
   /** The phone's share sheet with the code; turned away (no permission in a frame, say), copied instead. */
   private async share(code: string): Promise<void> {
     try {
-      await navigator.share({ text: `My Woodrail code: ${code}` });
+      await navigator.share({ text: tr("My Woodrail code: {code}", { code }) });
     } catch (e) {
       // (Closed by the player: nothing more to do.)
       if (e instanceof DOMException && e.name === "AbortError") return;
@@ -368,7 +368,7 @@ export class CloudCard {
   }
 
   private done(): HTMLButtonElement {
-    return chip("Done", "", () => this.hide());
+    return chip(tr("Done"), "", () => this.hide());
   }
 
   private stopAsking(): void {

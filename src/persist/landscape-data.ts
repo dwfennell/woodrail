@@ -115,20 +115,20 @@ export function serializeLandscape(land: Landscape): LandscapeData {
 export function deserializeLandscape(data: LandscapeData): Result<Landscape, string> {
   const grid = new LandscapeGrid();
   for (const p of data.plots) {
-    if (grid.hasPlot(p.px, p.pz)) return err(`plot ${p.px},${p.pz} saved twice`);
+    if (grid.hasPlot(p.px, p.pz)) return err(`plot ${p.px},${p.pz} saved twice`); // not shown: a fault in a save, for the console
     const slot = grid.addPlot(p.px, p.pz);
     const height = fromBase64(p.height);
     const surface = fromBase64(p.surface);
     const feature = fromBase64(p.feature);
     const ownerBytes = fromBase64(p.owner);
-    if (!height || !surface || !feature || !ownerBytes) return err(`plot ${p.px},${p.pz} isn't valid base64`);
+    if (!height || !surface || !feature || !ownerBytes) return err(`plot ${p.px},${p.pz} isn't valid base64`); // not shown: a fault in a save, for the console
     if (height.length !== PLOT_CELLS || surface.length !== PLOT_CELLS || feature.length !== PLOT_CELLS || ownerBytes.length !== PLOT_CELLS * 4) {
-      return err(`plot ${p.px},${p.pz} has the wrong number of squares`);
+      return err(`plot ${p.px},${p.pz} has the wrong number of squares`); // not shown: a fault in a save, for the console
     }
     const owner = new Int32Array(ownerBytes.buffer, 0, PLOT_CELLS);
     const base = slot * PLOT_CELLS;
     for (let k = 0; k < PLOT_CELLS; k++) {
-      if (height[k] > MAX_HEIGHT || surface[k] > SURF_SAND || feature[k] > FEAT_SECRET) return err(`plot ${p.px},${p.pz} has an unknown square`);
+      if (height[k] > MAX_HEIGHT || surface[k] > SURF_SAND || feature[k] > FEAT_SECRET) return err(`plot ${p.px},${p.pz} has an unknown square`); // not shown: a fault in a save, for the console
     }
     grid.height.set(height, base);
     grid.surface.set(surface, base);
@@ -136,12 +136,12 @@ export function deserializeLandscape(data: LandscapeData): Result<Landscape, str
     grid.owner.set(owner, base);
     if (p.road !== undefined) {
       const road = fromBase64(p.road);
-      if (!road || road.length !== PLOT_CELLS) return err(`plot ${p.px},${p.pz} has bad roads`);
+      if (!road || road.length !== PLOT_CELLS) return err(`plot ${p.px},${p.pz} has bad roads`); // not shown: a fault in a save, for the console
       for (let k = 0; k < PLOT_CELLS; k++) {
         // Roads are laid on lanes (the player's) and town streets.
         const def = road[k] === 0 ? null : pieceOf(road[k]);
         const fits = !def || (def.overRiver ? surface[k] === SURF_RIVER : surface[k] === SURF_LANE || surface[k] === SURF_ROAD);
-        if (road[k] !== 0 && (!def || !fits)) return err(`plot ${p.px},${p.pz} has a road where there can't be one`);
+        if (road[k] !== 0 && (!def || !fits)) return err(`plot ${p.px},${p.pz} has a road where there can't be one`); // not shown: a fault in a save, for the console
       }
       grid.road.set(road, base);
     }
@@ -151,20 +151,20 @@ export function deserializeLandscape(data: LandscapeData): Result<Landscape, str
   const n = grid.cellCount;
   const cellsOk = (list: readonly number[]) => list.every((i) => i < n);
   // Ids are places in their lists.
-  if (data.towns.some((t, i) => t.id !== i) || data.depots.some((d, i) => d.id !== i) || data.fields.some((f, i) => f.id !== i) || data.sites?.some((s, i) => s.id !== i) || data.secrets?.some((s, i) => s.id !== i)) return err("landscape ids out of order");
-  if (data.sites?.some((s) => s.fields.some((f) => f >= data.fields.length))) return err("a site's field isn't there");
-  for (const t of data.towns) if (!cellsOk(t.cells) || t.buildings.some((b) => !cellsOk(b.cells) || b.id >= data.nextBuildingId)) return err(`town ${t.id} has a bad square`);
+  if (data.towns.some((t, i) => t.id !== i) || data.depots.some((d, i) => d.id !== i) || data.fields.some((f, i) => f.id !== i) || data.sites?.some((s, i) => s.id !== i) || data.secrets?.some((s, i) => s.id !== i)) return err("landscape ids out of order"); // not shown: a fault in a save, for the console
+  if (data.sites?.some((s) => s.fields.some((f) => f >= data.fields.length))) return err("a site's field isn't there"); // not shown: a fault in a save, for the console
+  for (const t of data.towns) if (!cellsOk(t.cells) || t.buildings.some((b) => !cellsOk(b.cells) || b.id >= data.nextBuildingId)) return err(`town ${t.id} has a bad square`); // not shown: a fault in a save, for the console
   // A removed field keeps its place in the list (ids are places), with no squares.
-  for (const f of data.fields) if ((f.cells.length !== 4 && f.cells.length !== 0) || !cellsOk(f.cells)) return err(`field ${f.id} has a bad square`);
-  if (data.shed && (data.shed.cells.length !== 4 || !cellsOk(data.shed.cells))) return err("the shed has a bad square");
-  if (!cellsOk(data.corridors)) return err("a corridor has a bad square");
+  for (const f of data.fields) if ((f.cells.length !== 4 && f.cells.length !== 0) || !cellsOk(f.cells)) return err(`field ${f.id} has a bad square`); // not shown: a fault in a save, for the console
+  if (data.shed && (data.shed.cells.length !== 4 || !cellsOk(data.shed.cells))) return err("the shed has a bad square"); // not shown: a fault in a save, for the console
+  if (!cellsOk(data.corridors)) return err("a corridor has a bad square"); // not shown: a fault in a save, for the console
   // Every owner points at something that exists.
   const limit: Record<number, number> = { [FEAT_STATION]: data.towns.length, [FEAT_DEPOT]: data.depots.length, [FEAT_FIELD]: data.fields.length, [FEAT_BUILDING]: data.nextBuildingId, [FEAT_RUIN]: data.sites?.length ?? 0, [FEAT_SECRET]: data.secrets?.length ?? 0 };
   for (let i = 0; i < n; i++) {
     const f = grid.feature[i];
     const o = grid.owner[i];
-    if (f in limit && (o < 0 || o >= limit[f])) return err("a square belongs to something that isn't there");
-    if (f === FEAT_SHED && !data.shed) return err("a shed square without a shed");
+    if (f in limit && (o < 0 || o >= limit[f])) return err("a square belongs to something that isn't there"); // not shown: a fault in a save, for the console
+    if (f === FEAT_SHED && !data.shed) return err("a shed square without a shed"); // not shown: a fault in a save, for the console
   }
   return ok({
     seed: data.seed,

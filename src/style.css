@@ -211,12 +211,14 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .tray-item.attention { position: relative; box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--yellow), var(--tile-drop); }
 /* Ready to place with a tap on the floor: a green ring and a little "tap" tag. */
 .tray-item.armed { box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--green), var(--tile-drop); position: relative; }
-.tray-item.armed::after { content: "ready"; position: absolute; top: 4px; left: 50%; transform: translateX(-50%); background: var(--green); color: var(--paint-ink); font-size: 10px; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
+/* The words the tray, the sticker book and the research board take from here are set on <html>, in the player's
+   language (src/ui/css-words.ts). */
+.tray-item.armed::after { content: var(--say-ready); position: absolute; top: 4px; left: 50%; transform: translateX(-50%); background: var(--green); color: var(--paint-ink); font-size: 10px; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
 /* With a count or a price in the corner, "ready" goes under it (on top, it hid what the next tap costs). */
 .tray-item.armed:has(.have)::after { top: 27px; left: auto; right: 6px; transform: none; }
 /* Carried (clicked, following the mouse over the map: click there to place it), marked apart from "ready" (QA). */
 .tray-item.armed.carried { box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--blue), var(--tile-drop); }
-.tray-item.armed.carried::after { content: "placing"; background: var(--blue); }
+.tray-item.armed.carried::after { content: var(--say-placing); background: var(--blue); }
 .tray-item .icon { width: 74px; height: 60px; display: grid; place-items: center; }
 .tray-item .icon svg { width: 76%; height: 76%; }
 .tray-item .icon img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(80, 50, 20, 0.22)); pointer-events: none; }
@@ -852,6 +854,8 @@ html:not([lang="en"]) .engine-actions .engine-actions-gap { display: none; }
 .title-buttons .chip { flex: 1; justify-content: center; }
 .title-buttons .title-games { flex-basis: 100%; }
 .title-buttons .title-games[hidden] { display: none; }
+/* (Longer words than English's: a button grows to two lines or three, rather than spill over its edges.) */
+html:not([lang="en"]) :is(.title-buttons, .games-buttons, .games-load, .games-row, .cloud-card) .chip { height: auto; min-height: 44px; padding-top: 5px; padding-bottom: 8px; line-height: 1.15; }
 /* A quiet way in for a railway saved on another device (a build with a cloud): a small pill under the cards, not a
    third big button. Its card opens over the title, in the middle. */
 .title-foot { display: flex; justify-content: center; }
@@ -1134,7 +1138,7 @@ html:not([lang="en"]) .engine-actions .engine-actions-gap { display: none; }
 .sticker.got { background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); color: var(--wood-ink); }
 .sticker.got .sticker-icon { filter: none; opacity: 1; }
 .sticker.picked { box-shadow: var(--tile-face), 0 0 0 3px var(--wood-ink); }
-.sticker.new::after { content: "New"; position: absolute; top: -4px; right: -2px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--sheen), var(--yellow); color: var(--wood-ink); box-shadow: inset 0 -2px 0 var(--yellow-cut); }
+.sticker.new::after { content: var(--say-new); position: absolute; top: -4px; right: -2px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--sheen), var(--yellow); color: var(--wood-ink); box-shadow: inset 0 -2px 0 var(--yellow-cut); }
 .sticker-name { overflow-wrap: anywhere; }
 .sticker-ticket { margin: 0 2px; min-height: 2.6em; font-size: 13.5px; line-height: 1.3; color: var(--wood-ink-soft); }
 .sticker-ticket b { color: var(--wood-ink); }
@@ -1687,9 +1691,9 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .bp-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; list-style: none; cursor: pointer; font-size: 13px; font-weight: 800; color: var(--wood-ink-soft); }
 .bp-more > summary::-webkit-details-marker { display: none; }
 .bp-more-hint { display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; background: var(--groove); box-shadow: var(--groove-sh); font-size: 12.5px; color: var(--wood-ink-soft); }
-.bp-more-hint::after { content: "More"; }
+.bp-more-hint::after { content: var(--say-more); }
 .bp-more-hint::before { content: ""; width: 7px; height: 7px; margin-top: -3px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.bp-more[open] .bp-more-hint::after { content: "Less"; }
+.bp-more[open] .bp-more-hint::after { content: var(--say-less); }
 .bp-more[open] .bp-more-hint::before { margin-top: 3px; transform: rotate(-135deg); }
 .bp-more[open] > summary { margin-bottom: 6px; }
 .bp-key { width: 12px; height: 12px; border-radius: 50%; margin-left: 8px; }

@@ -4,12 +4,10 @@
  * back, the card goes and play carries on.
  */
 
+import { tr } from "../i18n";
+
 /** How long a lost drawing has to come back by itself before the card shows (ms). */
 export const LOST_CARD_DELAY_MS = 2500;
-
-export const LOST_TITLE = "The picture stopped";
-export const LOST_TEXT = "Your device ran short of memory for the game's picture. Your railway is saved.";
-export const LOST_BUTTON = "Tap to reload";
 
 export class ContextLostCard {
   readonly root: HTMLDivElement;
@@ -25,12 +23,12 @@ export class ContextLostCard {
     card.className = "gl-lost-card";
     const h = document.createElement("h2");
     h.id = "gl-lost-title";
-    h.textContent = LOST_TITLE;
+    h.textContent = tr("The picture stopped");
     const p = document.createElement("p");
-    p.textContent = LOST_TEXT;
+    p.textContent = tr("Your device ran short of memory for the game's picture. Your railway is saved.");
     const b = document.createElement("button");
     b.className = "chip primary";
-    b.textContent = LOST_BUTTON;
+    b.textContent = tr("Tap to reload");
     b.addEventListener("click", onReload);
     card.append(h, p, b);
     r.append(card);

@@ -1,5 +1,6 @@
 import { Spherical, Vector3 } from "three";
 import { pieceCentre } from "../editor/editor";
+import { tr } from "../i18n";
 import { goalLabels } from "../render/goal-marks";
 import { connectorRef, createWorldConnector, getPieceDef } from "../track";
 import type { AppContext } from "./app-context";
@@ -117,7 +118,7 @@ export class HomeViews {
     // A bare map: suggest the first job.
     if (game.layout.pieceCount === game.stations.size + game.depots.size) {
       window.setTimeout(() => {
-        if (game.layout.pieceCount === game.stations.size + game.depots.size) hud.toast(`Join ${a.name} and ${b.name} with track`, false, 6000);
+        if (game.layout.pieceCount === game.stations.size + game.depots.size) hud.toast(tr("Join {a} and {b} with track||two towns", { a: a.name, b: b.name }), false, 6000);
       }, 1200);
     }
   }

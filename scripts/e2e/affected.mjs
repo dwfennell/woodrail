@@ -311,6 +311,7 @@ export const RULES = [
   ["src/lib/**", SMOKE],
   // (The words' layer, and what its suite reads: ☰, an industry's card, the status line. A language's own file: the suite.)
   ["src/i18n/*.ts", ["languages", ...SMOKE]],
+  ["src/ui/css-words.ts", ["languages"]],
   [["src/i18n/lang/**", "tools/e2e/languages.mjs", "scripts/i18n/**"], ["languages"]],
   [["src/ui/hud.ts", "src/ui/depot-card.ts", "src/ui/feedback-sheet.ts", "src/game/engine-status.ts", "src/game/chains.ts"], ["languages"]],
   ["src/debug/**", ["copy-map"]],

@@ -1,4 +1,5 @@
 import type { GameMode } from "../game/modes";
+import { type Msg, msg, say, tr } from "../i18n";
 import { DEFAULT_HILLS, HILLINESS, HILLS_BLURB, HILLS_LABEL, isHilliness, type Hilliness } from "../landscape/hills";
 import { DEFAULT_WATER, isWaterSetting, MAX_SEED, parseMapCode, WATER, WATER_BLURB, WATER_LABEL, type Water } from "../landscape/water";
 import { el } from "./dom";
@@ -25,8 +26,8 @@ export const DEFAULT_CHOICES: NewGameChoices = { hills: DEFAULT_HILLS, water: DE
 /** A row of the screen: its name and its steps (in order), each a chip. */
 export interface NewGameRow<K extends keyof NewGameChoices = keyof NewGameChoices> {
   key: K;
-  label: string;
-  steps: readonly { value: NewGameChoices[K]; label: string; blurb: string; picture: string }[];
+  label: Msg;
+  steps: readonly { value: NewGameChoices[K]; label: Msg; blurb: Msg; picture: string }[];
 }
 
 /** Little block hills for the Hills chips: flat felt to high peaks (24 × 14, stroked in the chip's ink). */
@@ -47,20 +48,20 @@ const WATER_PICTURES: Record<Water, string> = {
 export const NEW_GAME_ROWS: readonly NewGameRow[] = [
   {
     key: "hills",
-    label: "Hills",
+    label: msg("Hills"),
     steps: HILLINESS.map((h) => ({ value: h, label: HILLS_LABEL[h], blurb: HILLS_BLURB[h], picture: HILL_PICTURES[h] })),
   },
   {
     key: "water",
-    label: "Rivers and lakes",
+    label: msg("Rivers and lakes"),
     steps: WATER.map((w) => ({ value: w, label: WATER_LABEL[w], blurb: WATER_BLURB[w], picture: WATER_PICTURES[w] })),
   },
   {
     key: "coast",
-    label: "Sea",
+    label: msg("Sea"),
     steps: [
-      { value: true, label: "Coast", blurb: "The sea along one side, a plot or two out: harbours, ships and the ferry", picture: "M1 7Q4 3 7 7T13 7T19 7T25 7M1 12H23" },
-      { value: false, label: "No sea", blurb: "Land all round: no harbours, ships or ferry", picture: "M1 12H23M5 12Q12 3 19 12" },
+      { value: true, label: msg("Coast"), blurb: msg("The sea along one side, a plot or two out: harbours, ships and the ferry"), picture: "M1 7Q4 3 7 7T13 7T19 7T25 7M1 12H23" },
+      { value: false, label: msg("No sea"), blurb: msg("Land all round: no harbours, ships or ferry"), picture: "M1 12H23M5 12Q12 3 19 12" },
     ],
   },
 ];
@@ -99,7 +100,7 @@ function safeStorage(): Storage | null {
 }
 
 /** Said when ☰ New game is opened in play: what starting now does (two lines on a phone). */
-export const NEW_GAME_WARNING = "This game is kept in Your games.\nThe new one starts from scratch.";
+export const NEW_GAME_WARNING = msg("This game is kept in Your games.\nThe new one starts from scratch.");
 
 export interface NewGameAsk {
   mode: GameMode;
@@ -162,9 +163,9 @@ export class NewGameSheet {
     this.choices = loadChoices();
     this.setSeed(ask.seed);
     const game = ask.mode === "game";
-    this.titleEl.textContent = game ? "New game" : "New map";
+    this.titleEl.textContent = game ? tr("New game") : tr("New map");
     this.root.setAttribute("aria-label", this.titleEl.textContent);
-    this.startBtn.textContent = game ? "Start" : "Make the map";
+    this.startBtn.textContent = game ? tr("Start||a button: begin the new game") : tr("Make the map");
     this.warnEl.textContent = ask.warn ?? "";
     this.warnEl.hidden = !ask.warn;
     this.sync();
@@ -216,7 +217,7 @@ export class NewGameSheet {
     }
     this.seedInput.classList.toggle("bad", !ok);
     this.seedInput.setAttribute("aria-invalid", String(!ok));
-    this.seedNote.textContent = ok ? "The same seed and choices make the same map" : "A seed is a number, up to 9 digits";
+    this.seedNote.textContent = ok ? tr("The same seed and choices make the same map") : tr("A seed is a number, up to 9 digits");
     this.seedNote.classList.toggle("bad", !ok);
     this.startBtn.disabled = !ok;
   }
@@ -231,7 +232,7 @@ export class NewGameSheet {
     const rows = el("div", "new-game-rows");
     // The map seed: its box, and the dice for a new one.
     const seedRow = el("div", "new-game-row row-seed");
-    const seedName = el("label", "new-game-label", "Map seed");
+    const seedName = el("label", "new-game-label", tr("Map seed"));
     seedName.htmlFor = this.seedInput.id = "new-game-seed";
     const seedLine = el("div", "new-game-seed-line");
     const s = this.seedInput;
@@ -247,10 +248,10 @@ export class NewGameSheet {
     });
     // (A die drawn here, not the emoji: the game's pictographs are its own font's, and it has no die.)
     const dice = el("button", "chip text new-game-dice");
-    dice.innerHTML = `<svg class="new-game-die" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="4"/><circle cx="6.5" cy="6.5" r="1.6"/><circle cx="13.5" cy="6.5" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="6.5" cy="13.5" r="1.6"/><circle cx="13.5" cy="13.5" r="1.6"/></svg><span>New</span>`;
+    dice.innerHTML = `<svg class="new-game-die" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="4"/><circle cx="6.5" cy="6.5" r="1.6"/><circle cx="13.5" cy="6.5" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="6.5" cy="13.5" r="1.6"/><circle cx="13.5" cy="13.5" r="1.6"/></svg><span>${tr("New||a button: another map seed")}</span>`;
     dice.type = "button";
-    dice.title = "A new seed: a new map";
-    dice.setAttribute("aria-label", "A new seed");
+    dice.title = tr("A new seed: a new map");
+    dice.setAttribute("aria-label", tr("A new seed"));
     dice.addEventListener("click", (e) => {
       e.stopPropagation();
       if (this.ask) this.setSeed(this.ask.roll());
@@ -260,7 +261,7 @@ export class NewGameSheet {
     rows.append(seedRow);
     for (const row of NEW_GAME_ROWS) {
       const box = el("div", `new-game-row row-${row.key}`);
-      const name = el("div", "new-game-label", row.label);
+      const name = el("div", "new-game-label", say(row.label));
       name.id = `new-game-${row.key}`;
       const group = el("div", "new-game-steps");
       group.setAttribute("role", "radiogroup");
@@ -272,9 +273,9 @@ export class NewGameSheet {
         b.type = "button";
         b.setAttribute("role", "radio");
         b.dataset[row.key] = String(s.value);
-        b.title = s.blurb;
+        b.title = say(s.blurb);
         b.innerHTML = `<svg class="new-game-pic" viewBox="0 0 24 14" aria-hidden="true"><path d="${s.picture}"/></svg><span></span>`;
-        b.querySelector("span")!.textContent = s.label;
+        b.querySelector("span")!.textContent = say(s.label);
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           this.pick(row.key, s.value);
@@ -299,7 +300,7 @@ export class NewGameSheet {
     // Top: Back (to where it was opened from) and the screen's name. The rows scroll between it and Start, at the foot.
     const head = el("div", "new-game-head");
     const foot = el("div", "new-game-foot");
-    const back = el("button", "chip text new-game-back", "‹ Back");
+    const back = el("button", "chip text new-game-back", `‹ ${tr("Back||a button: to the screen before")}`);
     back.type = "button";
     back.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -331,7 +332,8 @@ export class NewGameSheet {
         chip.setAttribute("aria-checked", String(on));
         chip.tabIndex = on ? 0 : -1;
       });
-      els.blurb.textContent = row.steps.find((s) => s.value === value)?.blurb ?? "";
+      const step = row.steps.find((s) => s.value === value);
+      els.blurb.textContent = step ? say(step.blurb) : "";
     }
   }
 }

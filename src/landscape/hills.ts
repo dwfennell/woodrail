@@ -1,3 +1,4 @@
+import { type Msg, msg } from "../i18n";
 import { MAX_HEIGHT, PLOT_COLS, PLOT_ROWS } from "./grid";
 
 /**
@@ -13,12 +14,12 @@ export const DEFAULT_HILLS: Hilliness = "gentle";
 export const LEGACY_HILLS: Hilliness = "hilly";
 
 /** The new-game sheet's words for each. */
-export const HILLS_LABEL: Record<Hilliness, string> = { flat: "Flat", gentle: "Gentle", hilly: "Hilly", mountains: "Mountainous" };
-export const HILLS_BLURB: Record<Hilliness, string> = {
-  flat: "Flat land to start on; a few low hills further out",
-  gentle: "Open ground to start on, with hills further out",
-  hilly: "Hills all round, the start too",
-  mountains: "High hills everywhere, more of them",
+export const HILLS_LABEL: Record<Hilliness, Msg> = { flat: msg("Flat"), gentle: msg("Gentle"), hilly: msg("Hilly"), mountains: msg("Mountainous") };
+export const HILLS_BLURB: Record<Hilliness, Msg> = {
+  flat: msg("Flat land to start on; a few low hills further out"),
+  gentle: msg("Open ground to start on, with hills further out"),
+  hilly: msg("Hills all round, the start too"),
+  mountains: msg("High hills everywhere, more of them"),
 };
 
 export const isHilliness = (v: unknown): v is Hilliness => typeof v === "string" && (HILLINESS as readonly string[]).includes(v);

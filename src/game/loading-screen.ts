@@ -1,4 +1,5 @@
 import type { Object3D } from "three";
+import { earlyWords } from "../i18n/early";
 import { loadModelSet } from "../render/blender-models";
 import { loadCached } from "../render/piece-cache";
 import { useTextureCache } from "../render/textures";
@@ -14,12 +15,15 @@ export const nextFrame = () => Promise.race([new Promise<void>((r) => requestAni
 export function offerRetry(again: () => void): void {
   const box = loading?.querySelector("div");
   if (!box) return;
+  // (The language may not be in yet: early.ts.)
+  const { code, words } = earlyWords();
   const note = document.createElement("p");
-  note.textContent = "Couldn't fetch the toys. Check the connection, then try again.";
+  note.textContent = words.noToys;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "load-retry";
-  button.textContent = "Try again";
+  button.textContent = words.tryAgain;
+  note.lang = button.lang = code;
   button.addEventListener("click", () => {
     note.remove();
     button.remove();
@@ -34,6 +38,7 @@ export function offerRetry(again: () => void): void {
  */
 export const loadBar = (() => {
   const bar = loading?.querySelector<HTMLElement>(".load-bar");
+  bar?.setAttribute("aria-label", earlyWords().words.loading);
   const shares = { trains: 0.15, dressing: 0.15, thumbnails: 0.05, pieces: 0.55 };
   const done: Record<keyof typeof shares, number> = { trains: 0, dressing: 0, thumbnails: 0, pieces: 0 };
   let shown = 0;
