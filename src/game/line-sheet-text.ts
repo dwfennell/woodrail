@@ -1,6 +1,7 @@
+import { listed } from "../lib/words";
 import { CARGO, goodsName, GOODS_ICON, type CargoKind } from "../economy";
 import type { StopPlan } from "./route-plan-text";
-import { mid } from "../i18n";
+import { mid, tr, trn } from "../i18n";
 
 /** A good in a sentence: its icon and lower-case name ("🪵 logs"). */
 export const goodWords = (k: CargoKind): string => `${GOODS_ICON[k]} ${mid(goodsName(k))}`;
@@ -23,11 +24,11 @@ export function stopSentences(k: number, plans: readonly StopPlan[], names: read
   };
   const drops = p.drops.map((g) => {
     const from = look(g, -1, (q) => q.picks);
-    return from && from !== names[k] ? `Drops ${goodWords(g)} from ${from}` : `Drops ${goodWords(g)}`;
+    return from && from !== names[k] ? tr("Drops {goods} from {place}", { goods: goodWords(g), place: from }) : tr("Drops {goods}", { goods: goodWords(g) });
   });
   const picks = p.picks.map((g) => {
     const to = look(g, 1, (q) => q.drops);
-    return to && to !== names[k] ? `Picks up ${goodWords(g)} for ${to}` : `Picks up ${goodWords(g)}`;
+    return to && to !== names[k] ? tr("Picks up {goods} for {place}", { goods: goodWords(g), place: to }) : tr("Picks up {goods}", { goods: goodWords(g) });
   });
   return { drops, picks };
 }
@@ -38,9 +39,8 @@ export function stopSentences(k: number, plans: readonly StopPlan[], names: read
  */
 export function passSentence(name: string, passes: readonly CargoKind[]): string[] {
   if (passes.length === 0) return [];
-  const list = passes.map(goodWords);
-  const goods = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
-  return [`${name} doesn't need ${goods}: ${passes.length === 1 && !CARGO[passes[0]].label.endsWith("s") ? "it rides" : "they ride"} on`];
+  const said = { town: name, goods: listed(passes.map(goodWords)) };
+  return [passes.length === 1 && !CARGO[passes[0]].label.endsWith("s") ? tr("{town} doesn't need {goods}: it rides on", said) : tr("{town} doesn't need {goods}: they ride on", said)];
 }
 
 /** What a stop is set to do, as the sheet's two ticks: Drop and Pick up ("auto" and old saves' "both": both). */
@@ -59,13 +59,13 @@ export function actionOf(drop: boolean, pick: boolean): "auto" | "drop" | "pick"
 /** A line's stops, short, for the Lines list: "Forest yard 2 → Sawmill 2 → Workshop"; a long line "A → B → … → F (6 stops)". */
 export function stopsLine(names: readonly string[]): string {
   if (names.length <= 4) return names.join(" → ");
-  return `${names[0]} → ${names[1]} → … → ${names.at(-1)} (${names.length} stops)`;
+  return `${names[0]} → ${names[1]} → … → ${names.at(-1)} (${trn(names.length, "{n} stop", "{n} stops")})`;
 }
 
 /** Loads a month, in words: "18 loads a month", "1 load a month", "" for none. */
 export function loadsWords(n: number): string {
   if (n <= 0) return "";
-  return n === 1 ? "1 load a month" : `${n} loads a month`;
+  return trn(n, "{n} load a month", "{n} loads a month");
 }
 
 /** WCAG contrast ratio of two "#rrggbb" colours (1 to 21). */

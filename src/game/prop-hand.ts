@@ -1,4 +1,4 @@
-import { say } from "../i18n";
+import { say, tr } from "../i18n";
 import { Group, Mesh, type Vector3 } from "three";
 import type { Editor } from "../editor/editor";
 import { CELL, hillsOf, MAX_HEIGHT, nearestCrossing } from "../landscape";
@@ -484,7 +484,7 @@ export class PropHand {
         const t = trains[i];
         if (this.selectedProp !== propId) return;
         const r = callHome(g, t.engine);
-        this.host.hud.toast(r.ok ? calledLine(t.name, r.home) : r.why === "no-home" ? `${t.name} has no station to go home to` : `${t.name} can't be called now`);
+        this.host.hud.toast(r.ok ? calledLine(t.name, r.home) : r.why === "no-home" ? tr("{name} has no station to go home to", { name: t.name }) : tr("{name} can't be called now", { name: t.name }));
         if (r.ok) this.host.onCalledHome();
         this.showLevers(propId);
       },

@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import { CARGO, GOODS_ICON, RECIPES, type CargoKind, type DepotRole, type DepotState } from "../economy";
 import { wagonTag } from "../economy/wagons";
 import { kindsOf } from "../economy/goods";
@@ -180,7 +181,7 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
   const calls = (lineStops: readonly { depotId: number }[]) => lineStops.some((st) => world.economy.depot(st.depotId)?.role === "town" && world.economy.depot(st.depotId)?.townId === town.id);
   const lines = [...world.economy.lines.values()]
     .filter((l) => ctx.learned.has("routes") && calls(l.stops))
-    .map((l) => ({ id: l.id, name: l.name, colour: l.colour, trains: [...world.economy.lineIdOf.values()].filter((id) => id === l.id).length }));
+    .map((l) => ({ id: l.id, name: lineLabel(l.name), colour: l.colour, trains: [...world.economy.lineIdOf.values()].filter((id) => id === l.id).length }));
   return {
     name: town.name,
     // (A city's specialty beside its level: "City ★ 🥖".)

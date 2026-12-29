@@ -10,9 +10,13 @@ How text gets into the game, and how it's translated. The design: `docs/superpow
   a language, nor one left there for English that's gone. `-- --unmoved hud` lists a file's old ones.
 - **Translate** in `src/i18n/lang/<code>.ts`. Look at where the sentence is said (`--todo` gives the file and line). Then read
   it again on its own another time: no one checks it before players do.
-- **See it:** `?lang=de` in the link; `npm run e2e:languages` for its fit at 360 px: add a new card to its `cards`. Words too
+- **See it:** `?lang=de` in the link; `npm run e2e:languages` for its fit at 360 px: add a new card to its `cards`, a line's or route's screen to
+  its `lines`. Words too
   long for a row wrap in every language but English: `html:not([lang="en"])` in `src/style.css`.
 - **A player reports a mistake:** the report says the language. Fix the sentence, and look for the same mistake elsewhere.
+
+- **A line's name** is kept in English where the game gave it ("Red line 2"): show it with `lineLabel`
+  (`src/game/line-name.ts`), never `line.name`.
 
 ## Voice
 

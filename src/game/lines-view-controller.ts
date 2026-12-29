@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import type { Vector3 } from "three";
 import { CARRIES, GOODS_ICON } from "../economy/cargo";
 import { ribbonScale, RouteView, type DiscSpec, type RibbonSpec } from "../render/route-view";
@@ -17,7 +18,7 @@ import type { Progress } from "./progress";
 import { legFromCursor, viaLegs } from "./route-path";
 import { stripCars } from "./train-strip";
 import { lostStopName, routeStops } from "./route-stops";
-import { tr } from "../i18n";
+import { tr, say } from "../i18n";
 
 export interface LinesViewHost {
   readonly game: Game;
@@ -76,10 +77,10 @@ export class LinesViewController {
         const r = turnTrains(host.game.economy, id, note.engines);
         if (r.stuck.length === 0) {
           this.lineNotes.delete(id);
-          host.hud.toast(r.turned.length === 1 ? "Turned round: it runs the line's way now" : "Turned round: they run the line's way now", false, 2500);
+          host.hud.toast(r.turned.length === 1 ? tr("Turned round: it runs the line's way now") : tr("Turned round: they run the line's way now"), false, 2500);
         } else {
           this.lineNotes.set(id, { ...note, engines: r.stuck.map((s) => s.engine), text: this.notTurnedText(r.stuck) });
-          host.hud.toast("Still no way to turn it round: see why under the line", false, 2500);
+          host.hud.toast(tr("Still no way to turn it round: see why under the line"), false, 2500);
         }
         this.linesChanged();
       },
@@ -245,7 +246,7 @@ export class LinesViewController {
         const found = game.sim.findCar(engine);
         if (!found || seen.has(found.train)) continue;
         seen.add(found.train);
-        trains.push({ engine, name: game.sim.nameOf(engine) || "Train", cars: stripCars(found.train.cars, e) });
+        trains.push({ engine, name: game.sim.nameOf(engine) || tr("Train"), cars: stripCars(found.train.cars, e) });
       }
       out.push({ id: l.id, name: l.name, colour: l.colour, stops: l.stops, trains });
     }
@@ -262,16 +263,16 @@ export class LinesViewController {
     top.className = "here-top";
     const name = document.createElement("button");
     name.className = "here-line";
-    name.title = `Open ${r.name}`;
+    name.title = tr("Open {name}", { name: r.name });
     name.append(Object.assign(document.createElement("span"), { className: "here-name", textContent: r.name }), Object.assign(document.createElement("span"), { className: "here-stops", textContent: r.stops }));
     name.addEventListener("click", () => this.host.openLineSheet(r.id, { tab: r.trains.length === 0 ? "trains" : "stops" }));
     top.append(name);
     if (r.trains.length === 0) {
-      top.append(Object.assign(document.createElement("span"), { className: "here-none", textContent: "No trains" }));
+      top.append(Object.assign(document.createElement("span"), { className: "here-none", textContent: tr("No trains") }));
       const add = document.createElement("button");
       add.className = "chip text here-add";
-      add.textContent = "+ Train";
-      add.title = `Put a train on ${r.name}`;
+      add.textContent = tr("+ Train");
+      add.title = tr("Put a train on {line}", { line: r.name });
       add.addEventListener("click", () => this.host.openLineSheet(r.id, { tab: "trains" }));
       top.append(add);
       row.append(top);
@@ -323,8 +324,8 @@ export class LinesViewController {
     const e = game.economy;
     const details = carDetails(stripCars(found.train.cars, e), (c) => CARRIES[c.kind]?.filter((k) => e.carTakes(c.id, k)) ?? []);
     box.innerHTML = "";
-    const name = game.sim.nameOf(engine) || "Train";
-    if (details.length === 0) box.append(Object.assign(document.createElement("div"), { className: "here-car", textContent: "No cars: an engine on its own" }));
+    const name = game.sim.nameOf(engine) || tr("Train");
+    if (details.length === 0) box.append(Object.assign(document.createElement("div"), { className: "here-car", textContent: tr("No cars: an engine on its own") }));
     for (const c of details) {
       const line = document.createElement("div");
       line.className = c.full ? "here-car full" : "here-car";
@@ -333,8 +334,8 @@ export class LinesViewController {
     }
     const open = document.createElement("button");
     open.className = "chip text here-open";
-    open.textContent = `Open ${name}`;
-    open.title = `${name}'s card`;
+    open.textContent = tr("Open {name}", { name });
+    open.title = tr("{name}'s card", { name });
     open.addEventListener("click", () => {
       if (game.sim.findCar(engine)) interaction.openEngineCard(engine);
     });
@@ -400,14 +401,20 @@ export class LinesViewController {
     const { game } = this.host;
     const who = (e: number) => game.sim.nameOf(e);
     const one = stuck[0];
-    const why = (s: (typeof stuck)[number]): string => {
-      if (s.why === "derailed") return "is off the track";
-      if (s.why === "riding") return "is on a lift or turntable";
-      const by = s.by === null ? undefined : game.sim.getTrain(s.by)?.cars.find((c) => c.kind === "engine");
-      return by ? `has ${who(by.id)} too close behind to turn round` : "has no room to turn round";
-    };
-    if (stuck.length === 1) return `${who(one.engine)} ${why(one)}: on this ring it goes the long way round to each stop until it's turned.`;
-    return `${stuck.map((s) => who(s.engine)).join(" and ")} couldn't be turned round (${who(one.engine)} ${why(one)}): on this ring they go the long way round to each stop until they're turned.`;
+    const engine = who(one.engine);
+    const by = one.by === null ? undefined : game.sim.getTrain(one.by)?.cars.find((c) => c.kind === "engine");
+    const why =
+      one.why === "derailed"
+        ? tr("{engine} is off the track", { engine })
+        : one.why === "riding"
+          ? tr("{engine} is on a lift or turntable", { engine })
+          : by
+            ? tr("{engine} has {other} too close behind to turn round", { engine, other: who(by.id) })
+            : tr("{engine} has no room to turn round", { engine });
+    if (stuck.length === 1) return tr("{why}: on this ring it goes the long way round to each stop until it's turned.", { why });
+    // (Joined "a and b and c", as it always was.)
+    const engines = stuck.map((s) => who(s.engine)).reduce((a, b) => tr("{list} and {last}", { list: a, last: b }));
+    return tr("{engines} couldn't be turned round ({why}): on this ring they go the long way round to each stop until they're turned.", { engines, why });
   }
 
   /** Each frame: the menu's Lines item, and the open view's list and ribbons (redrawn only when they change). */
@@ -439,7 +446,7 @@ export class LinesViewController {
           const goods = [...new Set(game.economy.routePlan(l.stops).flatMap((p) => p.picks))];
           return {
             id: l.id,
-            name: l.name,
+            name: lineLabel(l.name),
             colour: l.colour,
             stops: l.stops.map((st) => nameOf(st.depotId)),
             trains: trainsOn(game.economy, l.id).length,
@@ -448,7 +455,7 @@ export class LinesViewController {
               .map((k) => GOODS_ICON[k])
               .join(""),
             health,
-            healthWords: HEALTH_WORDS[health],
+            healthWords: say(HEALTH_WORDS[health]),
             loads: loadsWords(game.economy.lineLoadsLately(l.id)),
             ...(this.lineNotes.has(l.id) ? { note: this.lineNotes.get(l.id)!.text } : {}),
           };

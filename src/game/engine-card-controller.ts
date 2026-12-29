@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import { Vector3 } from "three";
 import type { ToyAudio } from "../audio/audio";
 import { CARRIES } from "../economy/cargo";
@@ -660,7 +661,7 @@ export class EngineCardController {
       const s = trainSummary(
         cars.map((c) => this.summaryCar(c)),
         speed,
-        mode === "sandbox" || this.host.progress().learned.has("routes") ? "" : (line?.name ?? ""),
+        mode === "sandbox" || this.host.progress().learned.has("routes") ? "" : lineLabel(line?.name ?? ""),
         mode === "game" ? ridersTo(game.world, cars.filter((c) => c.kind === "passenger").map((c) => c.id)) : "",
         topped,
       );

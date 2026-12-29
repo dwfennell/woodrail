@@ -1,3 +1,4 @@
+import { tr, trn } from "../i18n";
 import type { LineHealth } from "../game/line-health";
 
 /** One line as the Lines list shows it. */
@@ -65,12 +66,12 @@ export class LinesView {
     const head = document.createElement("div");
     head.className = "lines-head";
     const title = document.createElement("b");
-    title.textContent = "Lines";
+    title.textContent = tr("Lines");
     this.count.className = "lines-count";
     const add = document.createElement("button");
     add.className = "chip text lines-new";
-    add.textContent = "+ New line";
-    add.title = "Make a line: tap its places on the map, then put trains on it";
+    add.textContent = tr("+ New line");
+    add.title = tr("Make a line: tap its places on the map, then put trains on it");
     add.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.newLine();
@@ -78,8 +79,8 @@ export class LinesView {
     const close = document.createElement("button");
     close.className = "close lines-close";
     close.textContent = "✕";
-    close.setAttribute("aria-label", "Close the lines");
-    close.title = "Close the lines";
+    close.setAttribute("aria-label", tr("Close the lines"));
+    close.title = tr("Close the lines");
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.close();
@@ -131,7 +132,7 @@ export class LinesView {
     }
     this.shownKey = key;
     const trains = rows.reduce((n, r) => n + r.trains, 0);
-    this.count.textContent = rows.length === 0 ? "" : `${rows.length} ${rows.length === 1 ? "line" : "lines"} · ${trains} ${trains === 1 ? "train" : "trains"}`;
+    this.count.textContent = rows.length === 0 ? "" : `${trn(rows.length, "{n} line", "{n} lines")} · ${trn(trains, "{n} train", "{n} trains")}`;
     // (A keyboard on a line's row stays on it: made again as any line's words change, about once a second on a busy map,
     // the list sent it back to the page's start.)
     const at = document.activeElement as HTMLElement | null;
@@ -141,12 +142,12 @@ export class LinesView {
       const none = document.createElement("div");
       none.className = "lines-none";
       const msg = document.createElement("div");
-      msg.textContent = "No lines yet. Tap + New line, then the places it should stop at";
+      msg.textContent = tr("No lines yet. Tap + New line, then the places it should stop at");
       none.append(msg);
       if (this.handlers.learnMore) {
         const more = document.createElement("button");
         more.className = "learn-more lines-learn";
-        more.textContent = "Learn more about routes";
+        more.textContent = tr("Learn more about routes");
         more.addEventListener("click", (e) => {
           e.stopPropagation();
           this.handlers.learnMore?.();
@@ -170,7 +171,7 @@ export class LinesView {
     row.className = `lines-row ${r.health}`;
     row.dataset.line = String(r.id);
     row.style.setProperty("--line", r.colour);
-    row.title = `${r.name}: its stops and trains`;
+    row.title = tr("{line}: its stops and trains", { line: r.name });
     row.addEventListener("click", (e) => {
       e.stopPropagation();
       this.handlers.open(r.id);
@@ -190,7 +191,7 @@ export class LinesView {
     // The line drawn small: its ends named, a dot a stop between ("+3" beyond five).
     const diag = document.createElement("span");
     diag.className = "lines-diag";
-    diag.setAttribute("aria-label", `Stops: ${r.stops.join(", ")}`);
+    diag.setAttribute("aria-label", tr("Stops: {places}", { places: r.stops.join(", ") }));
     const shown = r.stops.length <= 5 ? r.stops : [r.stops[0], r.stops[1], "", r.stops[r.stops.length - 2], r.stops[r.stops.length - 1]];
     shown.forEach((s, i) => {
       const stop = document.createElement("span");
@@ -209,7 +210,7 @@ export class LinesView {
     // (No trains: the stamp beside it says so; a 🚂 0 said it twice. Final critique 2026-11-16.)
     trains.textContent = `🚂 ${r.trains}`;
     trains.hidden = r.trains === 0;
-    trains.setAttribute("aria-label", `${r.trains} ${r.trains === 1 ? "train" : "trains"}`);
+    trains.setAttribute("aria-label", trn(r.trains, "{n} train", "{n} trains"));
     meta.append(trains);
     if (r.carries) {
       const goods = document.createElement("span");
@@ -238,8 +239,8 @@ export class LinesView {
       text.textContent = r.note;
       const again = document.createElement("button");
       again.className = "chip text";
-      again.textContent = "Turn round";
-      again.title = "Try again to turn these trains round, so they run the line's new way";
+      again.textContent = tr("Turn round");
+      again.title = tr("Try again to turn these trains round, so they run the line's new way");
       again.addEventListener("click", (e) => {
         e.stopPropagation();
         this.handlers.turnRound(r.id);

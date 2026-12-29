@@ -4,6 +4,7 @@
  * isn't. Pure: the routes controller reads the numbers when its sheet key changes (a few times a second at most while
  * a train runs, never per frame) and these put them in words.
  */
+import { type Msg, msg, num, say, startSmall, tr } from "../i18n";
 import type { LineHealth } from "./line-health";
 
 /** One figure in the summary: its value, big, and what it is, small ("2", "trains"). */
@@ -52,38 +53,38 @@ export function lapWords(seconds: number): string {
 /** A count short: 950 → "950", 1200 → "1.2k", 12500 → "13k". */
 export function shortCount(n: number): string {
   if (n < 1000) return String(Math.round(n));
-  if (n < 10000) return `${(Math.round(n / 100) / 10).toString()}k`;
+  if (n < 10000) return `${num(Math.round(n / 100) / 10)}k`;
   return `${Math.round(n / 1000)}k`;
 }
 
 /** The health pill's words in the summary: a line with no train says so plainly. */
-export const SUMMARY_HEALTH: Readonly<Record<LineHealth, string>> = { moving: "Running well", waiting: "Waiting", stuck: "Stuck: needs you", none: "No train runs it yet" };
+export const SUMMARY_HEALTH: Readonly<Record<LineHealth, Msg>> = { moving: msg("Running well"), waiting: msg("Waiting"), stuck: msg("Stuck: needs you"), none: msg("No train runs it yet") };
 
 /** The summary in figures and words. */
 export function lineSummary(s: SummaryIn): LineSummary {
   const empty = s.trains === 0;
   const tiles: SummaryTile[] = [
-    { key: "trains", value: String(s.trains), label: s.trains === 1 ? "train" : "trains" },
-    { key: "stops", value: String(s.stops), label: s.stops === 1 ? "stop" : "stops" },
+    { key: "trains", value: String(s.trains), label: s.trains === 1 ? tr("train||under a big 1") : tr("trains||under a big number") },
+    { key: "stops", value: String(s.stops), label: s.stops === 1 ? tr("stop||under a big 1") : tr("stops||under a big number") },
   ];
   if (!empty) {
     const lap = lapWords(s.lapSeconds);
-    tiles.push({ key: "lap", value: lap || "–", label: lap ? "round trip" : "round trip: not yet" });
+    tiles.push({ key: "lap", value: lap || "–", label: lap ? tr("round trip") : tr("round trip: not yet") });
     const carried = s.people > 0 && s.loads === 0 ? `🧑 ${shortCount(s.people)}` : shortCount(s.loads) + (s.people > 0 ? ` · 🧑 ${shortCount(s.people)}` : "");
     const riders = s.loads === 0 && s.people > 0;
-    tiles.push({ key: "carried", value: carried, label: riders ? (s.people === 1 ? "rider a month" : "riders a month") : s.loads === 1 && s.people === 0 ? "load a month" : "loads a month" });
-    tiles.push({ key: "earned", value: `🪙 ${shortCount(s.coins)}`, label: "a month" });
+    tiles.push({ key: "carried", value: carried, label: riders ? (s.people === 1 ? tr("rider a month") : tr("riders a month")) : s.loads === 1 && s.people === 0 ? tr("load a month") : tr("loads a month") });
+    tiles.push({ key: "earned", value: `🪙 ${shortCount(s.coins)}`, label: tr("a month||coins earned") });
   }
-  const why = s.health === "waiting" || s.health === "stuck" ? (s.worst ? `${s.worst.name}: ${lowerFirst(s.worst.status)}` : "") : "";
-  return { tiles, health: s.health, words: SUMMARY_HEALTH[s.health], why, empty };
+  const why = s.health === "waiting" || s.health === "stuck" ? (s.worst ? tr("{name}: {status}", { name: s.worst.name, status: lowerFirst(s.worst.status) }) : "") : "";
+  return { tiles, health: s.health, words: say(SUMMARY_HEALTH[s.health]), why, empty };
 }
 
-const lowerFirst = (t: string): string => (t && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+const lowerFirst = (t: string): string => (t && /^\p{Lu}\p{Ll}/u.test(t) ? startSmall(t) : t);
 
 /** Where a train is on its line, in words: "At Sawmill 2", "To Sawmill 2"; "" when it has no next stop. */
 export function whereWords(next: string, here: boolean): string {
   if (!next) return "";
-  return here ? `At ${next}` : `To ${next}`;
+  return here ? tr("At {place}||a train", { place: next }) : tr("To {place}||a train", { place: next });
 }
 
 /**
