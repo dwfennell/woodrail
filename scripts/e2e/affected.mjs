@@ -417,7 +417,7 @@ export const RULES = [
   ["src/ui/map-view.ts", ["sites"]],
   ["src/ui/lines-view.ts", ["touch:route-ux-more,route-share,route-ring", "routes-ux"]],
   // The routes UX (option B, 2026-11-06): the line sheet, its words, health, the rings round places to tap.
-  [["src/ui/line-sheet.ts", "src/game/line-sheet-text.ts", "src/game/line-health.ts", "src/render/place-rings.ts", "src/economy/line-tally.ts"], ["routes-ux", TOUCH_ROUTES]],
+  [["src/ui/line-sheet.ts", "src/game/line-sheet-text.ts", "src/game/line-health.ts", "src/game/line-name.ts", "src/render/place-rings.ts", "src/economy/line-tally.ts"], ["routes-ux", TOUCH_ROUTES]],
   [["src/game/lines.ts", "src/game/interaction.ts", "src/main.ts", "src/persist/save.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts"], ["routes-ux"]],
   // A stop put into a running line (route-insert, 2026-11-16): where it fits, the sheet's and the card rail's +.
   [["src/game/lines.ts", "src/ui/line-sheet.ts", "src/main.ts"], ["route-insert"]],
