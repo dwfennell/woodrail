@@ -1,5 +1,6 @@
-import { CARGO, COIN_ICON, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { COIN_ICON, GOODS_ICON, goodsName, type CargoKind } from "../economy/cargo";
 import { iconCounts } from "../economy/goods";
+import { languageCode, mid, type Msg, say, tr, trn } from "../i18n";
 import type { Progress } from "./progress";
 import { describeNeed, SIZE_NAMES, type Need } from "./blueprints";
 import { aheadLacking, canResearch, chainBlock, chainOf, coinsShort, costOf, lacks, missingNeeds, nowTarget, QUEUE_MAX, queueOf, queuePlace, READING_ROOM, studying, studyLeft, studyTime } from "./research";
@@ -14,10 +15,19 @@ import { capital, listed } from "../lib/words";
  */
 
 const coins = (n: number) => `${n}${COIN_ICON}`;
-const label = (id: string) => techOf(id)?.label ?? id;
+const label = (id: string): string => {
+  const t = techOf(id);
+  return t ? say(t.label) : id;
+};
 
-/** A blueprint's name cut short for the pill: "Bridges and ramps" → "Bridges", "Diesel (Trains tab)" → "Diesel". */
-export const shortLabel = (id: string): string => techOf(id)?.short ?? label(id).replace(/\s*\(.*\)$/, "").split(" and ")[0];
+/** A blueprint's name cut short for the pill, where it has one (`short`): "Bridges and ramps" → "Bridges". */
+export const shortLabel = (id: string): string => {
+  const t = techOf(id);
+  return t ? say(t.short ?? t.label) : id;
+};
+
+/** "a and b", "a and b and c": what's to do or learn, each on its own. */
+export const andEach = (xs: readonly string[]): string => (xs.length === 0 ? "" : xs.reduce((list, last) => tr("{list} and {last}", { list, last })));
 
 /**
  * A blueprint's card in the picker. learned: done. researching: under way (`current`). next: up next. ready: can be
@@ -41,10 +51,10 @@ export interface Chip {
   title: string;
 }
 
-/** A good's name in words, lower case: "planks", "grain"; one of a plural one is "1 plank". */
+/** A good's name in words, lower case: "planks", "grain"; one of a plural one is "1 plank" (in English). */
 const goodName = (k: CargoKind, n: number): string => {
-  const name = CARGO[k].label.toLowerCase();
-  return n === 1 && name.endsWith("s") ? name.slice(0, -1) : name;
+  const name = mid(goodsName(k));
+  return languageCode() === "en" && n === 1 && name.endsWith("s") ? name.slice(0, -1) : name;
 };
 
 /**
@@ -55,8 +65,8 @@ export function costWords(p: Progress, id: string): string {
   const cost = costOf(id, p.learned);
   const parts = (Object.keys(cost.goods) as CargoKind[]).map((k) => `${cost.goods[k]} ${GOODS_ICON[k]} ${goodName(k, cost.goods[k]!)}`);
   const c = cost.coins ?? 0;
-  if (c > 0) parts.push(`${c} ${COIN_ICON} ${c === 1 ? "coin" : "coins"}${paid(p, id) ? " (paid)" : ""}`);
-  return parts.join(", ") || "nothing";
+  if (c > 0) parts.push(paid(p, id) ? trn(c, "{n} {icon} coin (paid)", "{n} {icon} coins (paid)", { icon: COIN_ICON }) : trn(c, "{n} {icon} coin", "{n} {icon} coins", { icon: COIN_ICON }));
+  return parts.join(", ") || tr("nothing||what a free research costs");
 }
 
 /**
@@ -67,8 +77,8 @@ export function unlocksWords(id: string): string {
   const t = techOf(id);
   if (!t) return "";
   const names = unlocksOf(id).map(thingName);
-  if (t.feature) names.push(t.feature.label);
-  return names.length ? names.join(", ") : t.brings;
+  if (t.feature) names.push(say(t.feature.label));
+  return names.length ? names.join(", ") : say(t.brings);
 }
 
 /** A requirement as something to do, for a locked tray tile: "grow a place to Town size", "carry 100 people (40 so far)". */
@@ -76,15 +86,36 @@ function needToDo(p: Progress, n: Need): string {
   switch (n.kind) {
     case "count": {
       const got = n.stat === "riders" ? p.riders : n.stat === "blueprints" ? p.learned.size : (p.counts.get(n.stat) ?? 0);
-      const what: Record<string, string> = { riders: `carry ${n.n} people`, blueprints: `learn ${n.n} things`, loadsMoved: `move ${n.n} loads`, logsCut: `cut ${n.n} logs`, planksSawn: `saw ${n.n} planks`, stoneCut: `cut ${n.n} stone`, grainGrown: `grow ${n.n} grain`, flourGround: `grind ${n.n} flour` };
-      return `${what[n.stat] ?? `${n.n} ${n.stat}`} (${got} so far)`;
+      const x = { n: n.n, got };
+      switch (n.stat) {
+        case "riders":
+          return tr("carry {n} people ({got} so far)", x);
+        case "blueprints":
+          return tr("learn {n} things ({got} so far)", x);
+        case "loadsMoved":
+          return tr("move {n} loads ({got} so far)", x);
+        case "logsCut":
+          return tr("cut {n} logs ({got} so far)", x);
+        case "planksSawn":
+          return tr("saw {n} planks ({got} so far)", x);
+        case "stoneCut":
+          return tr("cut {n} stone ({got} so far)", x);
+        case "grainGrown":
+          return tr("grow {n} grain ({got} so far)", x);
+        case "flourGround":
+          return tr("grind {n} flour ({got} so far)", x);
+        default:
+          // (Coal and iron: nothing in the tray waits for them.)
+          // not shown: no locked tile asks for these
+          return `${n.n} ${n.stat} (${got} so far)`;
+      }
     }
     case "delivered":
-      return `deliver ${n.n} ${n.good}`;
+      return tr("deliver {n} {good}", { n: n.n, good: mid(goodsName(n.good as CargoKind)) });
     case "level":
-      return n.towns && n.towns > 1 ? `grow ${n.towns} places to ${SIZE_NAMES[n.level]} size${needCount(p, n)}` : `grow a place to ${SIZE_NAMES[n.level]} size`;
+      return n.towns && n.towns > 1 ? tr("grow {n} places to {size} size", { n: n.towns, size: say(SIZE_NAMES[n.level]) }) + needCount(p, n) : tr("grow a place to {size} size", { size: say(SIZE_NAMES[n.level]) });
     case "landmark":
-      return `get ${n.label}`;
+      return tr("get {thing}", { thing: say(n.label) });
   }
 }
 
@@ -98,7 +129,7 @@ const and = (xs: string[]) => listed(xs);
  */
 export function unlockHow(p: Progress, id: string): { text: string; jump: string | null } {
   const t = techOf(id);
-  if (!t) return { text: "Not learned yet", jump: null };
+  if (!t) return { text: tr("Not learned yet"), jump: null };
   const seen = seenOf(p);
   const shows = (x: string) => seen.get(x) === "shown";
   // The nearest blueprint on the way that the picker shows: this one, else what it needs first (breadth first).
@@ -115,17 +146,17 @@ export function unlockHow(p: Progress, id: string): { text: string; jump: string
     return null;
   };
   const name = shortLabel(id);
-  if (p.learned.has(id)) return { text: `${name}: learned`, jump: null };
+  if (p.learned.has(id)) return { text: tr("{research}: learned", { research: name }), jump: null };
   const r = p.research;
-  if (r.current === id) return { text: `Researching ${name} now: it unlocks then`, jump: id };
-  if (queuePlace(r, id) > 0) return { text: `${name} is next in Research: it unlocks then`, jump: id };
-  if (canResearch(p, id)) return { text: `Research ${name} to unlock`, jump: id };
+  if (r.current === id) return { text: tr("Researching {research} now: it unlocks then", { research: name }), jump: id };
+  if (queuePlace(r, id) > 0) return { text: tr("{research} is next in Research: it unlocks then", { research: name }), jump: id };
+  if (canResearch(p, id)) return { text: tr("Research {research} to unlock", { research: name }), jump: id };
   const missing = t.needs.filter((n) => !p.learned.has(n)).map(shortLabel);
   const unmet = t.requires.filter((n) => !needMet(p, n)).map((n) => needToDo(p, n));
-  const first = [...(missing.length ? [`research ${and(missing)}`] : []), ...unmet];
-  if (first.length === 0) return { text: `Research ${name} to unlock`, jump: jumpOf() };
-  if (unmet.length === 0) return { text: `Research ${and(missing)}, then ${name}`, jump: jumpOf() };
-  return { text: `${cap(first.join(", "))}, then research ${name}`, jump: jumpOf() };
+  const first = [...(missing.length ? [tr("research {research}||something to do", { research: and(missing) })] : []), ...unmet];
+  if (first.length === 0) return { text: tr("Research {research} to unlock", { research: name }), jump: jumpOf() };
+  if (unmet.length === 0) return { text: tr("Research {research}, then {then}", { research: and(missing), then: name }), jump: jumpOf() };
+  return { text: tr("{steps}, then research {research}", { steps: cap(first.join(", ")), research: name }), jump: jumpOf() };
 }
 
 /** Goods got so far toward a research: the current one's, or what a set-aside one kept (none otherwise). */
@@ -144,10 +175,10 @@ export function researchChips(p: Progress, id: string): Chip[] {
   const got = gotOf(p, id);
   const chips: Chip[] = (Object.keys(cost.goods) as CargoKind[]).map((k) => {
     const n = Math.min(got[k] ?? 0, cost.goods[k]!);
-    return { text: `${GOODS_ICON[k]} ${n}/${cost.goods[k]}`, title: `${CARGO[k].label}: ${n} of ${cost.goods[k]} brought` };
+    return { text: `${GOODS_ICON[k]} ${n}/${cost.goods[k]}`, title: tr("{good}: {n} of {need} brought", { good: goodsName(k), n, need: cost.goods[k]! }) };
   });
   const c = cost.coins ?? 0;
-  if (c > 0 && !paid(p, id)) chips.push(p.coins < c ? { text: `${COIN_ICON} ${c}`, short: true, title: `Coins: ${c}, not enough yet` } : { text: `${COIN_ICON} ${c}`, title: `Coins: ${c}, paid when it starts` });
+  if (c > 0 && !paid(p, id)) chips.push(p.coins < c ? { text: `${COIN_ICON} ${c}`, short: true, title: tr("Coins: {n}, not enough yet", { n: c }) } : { text: `${COIN_ICON} ${c}`, title: tr("Coins: {n}, paid when it starts", { n: c }) });
   return chips;
 }
 
@@ -170,8 +201,8 @@ export function researchFill(p: Progress, id: string): number {
 
 /** What the current research waits for: "bring 4\uE000 to Larkfield school", "studying: 12 s", "place a school by a town". */
 export function researchWants(p: Progress, school: string | null): string {
-  if (studying(p)) return `studying: ${Math.ceil(studyLeft(p))} s`;
-  return school ? `bring ${iconCounts(lacks(p))} to ${school}` : "place a school by a town";
+  if (studying(p)) return tr("studying: {n} s", { n: Math.ceil(studyLeft(p)) });
+  return school ? tr("bring {goods} to {school}", { goods: iconCounts(lacks(p)), school }) : tr("place a school by a town");
 }
 
 /** A card the picker can act on (researching, next or ready): its chips, study time, line, and its one button. */
@@ -192,7 +223,7 @@ export interface ResearchCardView {
 }
 
 /** "2nd", "3rd", "4th". */
-const ordinal = (n: number) => `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
+const ordinal = (n: number): string => (n === 2 ? tr("2nd") : n === 3 ? tr("3rd") : tr("{n}th", { n }));
 
 /**
  * A card's research view (null for learned, and for locked ones held back by something besides blueprints). A
@@ -208,37 +239,40 @@ export function researchCard(p: Progress, id: string, school: string | null): Re
   if (state === "locked") return chainCard(p, id, school);
   if (state !== "ready" && state !== "researching" && state !== "next") return null;
   const r = p.research;
-  const base = { chips: researchChips(p, id), study: `${Math.ceil(studyTime(id, p.learned) / p.research.speed)} s study` };
+  const base = { chips: researchChips(p, id), study: tr("{n} s study", { n: Math.ceil(studyTime(id, p.learned) / p.research.speed) }) };
   if (state === "researching") return { ...base, why: researchWants(p, school), fill: researchFill(p, id) };
   const q = queueOf(r);
   if (state === "next") {
     const place = queuePlace(r, id);
     const ahead = place === 1 ? r.current : q[place - 2];
-    const where = place === 1 ? "Next up" : `${ordinal(place)} in line`;
-    const after = ahead ? `${where}, after ${shortLabel(ahead)}` : where;
+    const nth = ordinal(place);
+    const after =
+      place === 1 ? (ahead ? tr("Next up, after {research}", { research: shortLabel(ahead) }) : tr("Next up"))
+      : ahead ? tr("{nth} in line, after {research}", { nth, research: shortLabel(ahead) })
+      : tr("{nth} in line", { nth });
     const first = nowTarget(p, id);
     // What it needs is under way already: it waits for it (Remove only).
     if (first === null) return { ...base, why: after, remove: true };
-    const action = first === id ? "Research now" : `Research ${shortLabel(first)} now`;
+    const action = first === id ? tr("Research now") : tr("Research {research} now", { research: shortLabel(first) });
     const short = place === 1 && first === id ? coinsShort(p) : r.held.has(first) ? 0 : Math.max(0, (costOf(first).coins ?? 0) - p.coins);
-    const why = short === 0 ? after : place === 1 && !r.current ? `Waiting for ${coins(short)}` : `${after} · ${coins(short)} short`;
+    const why = short === 0 ? after : place === 1 && !r.current ? tr("Waiting for {price}", { price: coins(short) }) : `${after} · ${tr("{price} short", { price: coins(short) })}`;
     return short > 0 ? { ...base, why, action, blocked: true, remove: true } : { ...base, why, action, remove: true };
   }
   const queueing = r.current !== null || q.length > 0;
-  const action = queueing ? "Add to queue" : "Research";
-  if (!school) return { ...base, why: "Needs a school", action, blocked: true };
-  if (queueing && q.length >= QUEUE_MAX) return { ...base, why: `The queue is full (${QUEUE_MAX})`, action, blocked: true };
+  const action = queueing ? tr("Add to queue") : tr("Research||a button: research it");
+  if (!school) return { ...base, why: tr("Needs a school"), action, blocked: true };
+  if (queueing && q.length >= QUEUE_MAX) return { ...base, why: tr("The queue is full ({n})", { n: QUEUE_MAX }), action, blocked: true };
   return { ...base, action };
 }
 
 /** The toast as taking one out of the queue takes the queued ones that need it too: "Removed Mills and Bakery too". */
 export function removedText(ids: readonly string[]): string {
   const names = ids.map(shortLabel);
-  return `Removed ${listed(names)} too`;
+  return tr("Removed {researches} too", { researches: listed(names) });
 }
 
 /** "Farming, then Dairy, then Bakery". */
-const thenList = (ids: readonly string[]): string => ids.map(shortLabel).join(", then ");
+const thenList = (ids: readonly string[]): string => ids.map(shortLabel).reduce((list, last) => tr("{list}, then {last}", { list, last }));
 
 /**
  * A locked card that needs blueprints not learned yet: one tap queues them, in order, then it (`chainOf`). With nothing
@@ -255,18 +289,18 @@ function chainCard(p: Progress, id: string, school: string | null): ResearchCard
   const r = p.research;
   const q = queueOf(r);
   const chain = chainOf(p, id);
-  const base = { chips: researchChips(p, id), study: `${Math.ceil(studyTime(id, p.learned) / p.research.speed)} s study` };
+  const base = { chips: researchChips(p, id), study: tr("{n} s study", { n: Math.ceil(studyTime(id, p.learned) / p.research.speed) }) };
   const idle = r.current === null && q.length === 0;
   let action: string;
   let why: string | undefined;
   if (chain.length === 1) {
-    action = "Add to queue";
-    why = `After ${shortLabel(missing[missing.length - 1])}`;
+    action = tr("Add to queue");
+    why = tr("After {research}", { research: shortLabel(missing[missing.length - 1]) });
   } else if (idle) {
-    action = `Research ${shortLabel(chain[0])} now`;
-    why = `Then ${thenList(chain.slice(1))}`;
+    action = tr("Research {research} now", { research: shortLabel(chain[0]) });
+    why = tr("Then {researches}", { researches: thenList(chain.slice(1)) });
   } else {
-    action = chain.length === 2 ? `Queue ${shortLabel(chain[0])}, then ${shortLabel(id)}` : `Queue ${shortLabel(chain[0])} and ${chain.length - 1} more`;
+    action = chain.length === 2 ? tr("Queue {research}, then {then}", { research: shortLabel(chain[0]), then: shortLabel(id) }) : tr("Queue {research} and {n} more", { research: shortLabel(chain[0]), n: chain.length - 1 });
     if (chain.length > 2) why = thenList(chain);
   }
   const block = chainBlock(p, id);
@@ -274,13 +308,13 @@ function chainCard(p: Progress, id: string, school: string | null): ResearchCard
     const s = techOf(block.stuck);
     const unmet = s?.requires.filter((n) => !needMet(p, n)) ?? [];
     // (A place to grow: the step the player can take. QA 2026-11-05 #4.)
-    const grow = unmet.some((n) => n.kind === "level") ? ": grow one" : "";
-    const words = `${shortLabel(block.stuck)} needs ${unmet.map((n) => describeNeed(n) + needCount(p, n)).join(" and ")} first${grow}`;
+    const x = { research: shortLabel(block.stuck), needs: andEach(unmet.map((n) => describeNeed(n) + needCount(p, n))) };
+    const words = unmet.some((n) => n.kind === "level") ? tr("{research} needs {needs} first: grow one", x) : tr("{research} needs {needs} first", x);
     // No button: it couldn't be pressed (QA 2026-11-05 #4: a greyed "Research Sugar beet now" read as a promise).
     return { ...base, why: words, blocked: true };
   }
-  if (!school) return { ...base, why: "Needs a school", action, blocked: true };
-  if (block) return { ...base, why: q.length >= QUEUE_MAX ? `The queue is full (${QUEUE_MAX})` : `Needs ${block.full} places in the queue (${QUEUE_MAX - q.length} left)`, action, blocked: true };
+  if (!school) return { ...base, why: tr("Needs a school"), action, blocked: true };
+  if (block) return { ...base, why: q.length >= QUEUE_MAX ? tr("The queue is full ({n})", { n: QUEUE_MAX }) : tr("Needs {n} places in the queue ({left} left)", { n: block.full, left: QUEUE_MAX - q.length }), action, blocked: true };
   return { ...base, ...(why ? { why } : {}), action };
 }
 
@@ -340,10 +374,10 @@ export function pillView(p: Progress, hasSchool: boolean): PillView | null {
   const view = (id: string, count: string, parts: PillPart[], words: string, fill: number, more: number): PillView => ({ name: shortLabel(id), count, parts, words, fill, idle: false, more });
   if (r.current) {
     const id = r.current;
-    if (studying(p)) return view(id, `⏱ ${Math.ceil(studyLeft(p))} s`, [], `studying, ${Math.ceil(studyLeft(p))} s left`, researchFill(p, id), queued);
+    if (studying(p)) return view(id, `⏱ ${Math.ceil(studyLeft(p))} s`, [], tr("studying, {n} s left", { n: Math.ceil(studyLeft(p)) }), researchFill(p, id), queued);
     const goods = costOf(id, p.learned).goods;
     const parts = (Object.keys(goods) as CargoKind[]).map((k) => ({ icon: GOODS_ICON[k], got: Math.min(r.got[k] ?? 0, goods[k]!), need: goods[k]! }));
-    const words = (Object.keys(goods) as CargoKind[]).map((k, i) => `${parts[i].got} of ${goods[k]} ${GOODS_ICON[k]} ${goodName(k, goods[k]!)}`).join(", ");
+    const words = (Object.keys(goods) as CargoKind[]).map((k, i) => tr("{n} of {need} {icon} {good}", { n: parts[i].got, need: goods[k]!, icon: GOODS_ICON[k], good: goodName(k, goods[k]!) })).join(", ");
     return view(id, parts.map(partText).join(" "), parts, words, researchFill(p, id), queued);
   }
   if (r.next) {
@@ -351,10 +385,10 @@ export function pillView(p: Progress, hasSchool: boolean): PillView | null {
     const short = coinsShort(p);
     if (short > 0) {
       const part = { icon: COIN_ICON, got: need - short, need };
-      return view(r.next, partText(part), [part], `waiting for coins, ${need - short} of ${need} ${COIN_ICON}; then ${costWords(p, r.next)}`, (need - short) / need, queued - 1);
+      return view(r.next, partText(part), [part], tr("waiting for coins, {n} of {need} {icon}; then {cost}", { n: need - short, need, icon: COIN_ICON, cost: costWords(p, r.next) }), (need - short) / need, queued - 1);
     }
   }
-  return hasSchool || r.next ? { name: "Pick", count: "research", parts: [], words: "", fill: 0, idle: true, more: 0 } : null;
+  return hasSchool || r.next ? { name: tr("Pick||the pill's 'Pick research': its first word"), count: tr("research||the pill's 'Pick research': its second word"), parts: [], words: "", fill: 0, idle: true, more: 0 } : null;
 }
 
 /**
@@ -446,16 +480,24 @@ export function schoolCard(p: Progress): { piles: { label: string; count: number
   const r = p.research;
   if (!r.current) {
     const short = coinsShort(p);
-    if (!r.next) return { piles: [], note: "Idle: pick research", idle: true };
-    return { piles: [], note: `Next up: ${label(r.next)}${short > 0 ? ` (${coins(short)} short)` : ""}${r.later.length > 0 ? `, then ${r.later.length} more` : ""}`, idle: false };
+    if (!r.next) return { piles: [], note: tr("Idle: pick research"), idle: true };
+    const x = { research: label(r.next) };
+    const price = coins(short);
+    const n = r.later.length;
+    const note =
+      short > 0 ? (n > 0 ? tr("Next up: {research} ({price} short), then {n} more", { ...x, price, n }) : tr("Next up: {research} ({price} short)", { ...x, price }))
+      : n > 0 ? tr("Next up: {research}, then {n} more", { ...x, n })
+      : tr("Next up: {research}", x);
+    return { piles: [], note, idle: false };
   }
   const queued = queueOf(r).length;
-  const then = queued > 0 ? ` · ${queued} in queue` : "";
+  const then = queued > 0 ? ` · ${tr("{n} in queue", { n: queued })}` : "";
   const goods = costOf(r.current, p.learned).goods;
   const piles = (Object.keys(goods) as CargoKind[]).map((k) => ({ label: GOODS_ICON[k], count: r.got[k] ?? 0, cap: goods[k]! }));
   // (A college studies twice as fast: said while it matters, the goods all in.)
-  const fast = r.speed > 1 ? " (college: 2×)" : "";
-  return { piles, note: (studying(p) ? `Studying ${label(r.current)}: ${Math.ceil(studyLeft(p))} s${fast}` : `Researching ${label(r.current)}`) + then + readingAhead(p), idle: false };
+  const x = { research: label(r.current), n: Math.ceil(studyLeft(p)) };
+  const now = !studying(p) ? tr("Researching {research}", { research: x.research }) : r.speed > 1 ? tr("Studying {research}: {n} s (college: 2×)", x) : tr("Studying {research}: {n} s", x);
+  return { piles, note: now + then + readingAhead(p), idle: false };
 }
 
 /**
@@ -469,11 +511,11 @@ export function readingAhead(p: Progress): string {
   const kinds = Object.keys(goods) as CargoKind[];
   if (kinds.length === 0) return "";
   const parts = kinds.map((k) => `${GOODS_ICON[k]}${goods[k]! - aheadLacking(p, k)}/${goods[k]}`);
-  return ` · Reading ahead for ${label(r.next)}: ${parts.join(" ")}`;
+  return ` · ${tr("Reading ahead for {research}: {goods}", { research: label(r.next), goods: parts.join(" ") })}`;
 }
 
 /** The school's idle line, as a research finishes with nothing up next: "Larkfield school is idle: pick what to learn next". */
-export const idleText = (school: string): string => `${school} is idle: pick what to learn next`;
+export const idleText = (school: string): string => tr("{school} is idle: pick what to learn next", { school });
 
 /**
  * Says the school's idle (`idleText`) once per finish: a research `id` just learned with nothing under way or up next
@@ -497,13 +539,16 @@ export class IdleNotice {
  * workshop · Present: 1 Engine". `makes`: what it brings, in words (`makesLine`), "" for a feature, which says how to
  * use it (`how`, else its blurb). The toast adds the goal it opens and, when the queue moves on, what's studied next
  * (QA 2026-11-03: that was a second toast, "Learned Switches! Next: Tank engine", after "Learned switches! …").
+ * `how`, `blurb` and `tip` come as they're kept in their tables (English), and are said here: whether the tip repeats
+ * the line is asked of the English.
  */
 export function learnedText(o: { label: string; makes: string; how?: string; blurb: string; present?: string; goal?: string; tip?: string; next?: string }): { line: string; toast: string; tipped: boolean } {
-  const line = `Learned ${o.label}! ${o.makes || o.how || o.blurb}${o.present ?? ""}`;
+  const words = o.how || o.blurb;
+  const line = `${tr("Learned {research}!", { research: o.label })} ${o.makes || say(words as Msg)}${o.present ?? ""}`;
   // A feature's tip (feature-tips.ts): how to start using it, unless the line says it already (its `how`).
   // (Its first clause is enough to tell: Sidings' how "Tap an industry, then Second track" is its tip's start.)
-  const said = o.tip && (line.includes(o.tip) || line.includes(o.tip.split(":")[0]));
-  const tip = o.tip && !said ? `💡 ${o.tip}` : "";
-  const toast = [line, o.goal, tip, o.next ? `Next: ${o.next}` : ""].filter(Boolean).join(" · ");
+  const said = o.tip && (o.makes || words).includes(o.tip.split(":")[0]);
+  const tip = o.tip && !said ? `💡 ${say(o.tip as Msg)}` : "";
+  const toast = [line, o.goal, tip, o.next ? tr("Next: {research}", { research: o.next }) : ""].filter(Boolean).join(" · ");
   return { line, toast, tipped: !!tip };
 }

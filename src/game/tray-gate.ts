@@ -167,10 +167,10 @@ export class TrayGate {
     // (A signal mark: locked till Signals is learned, as its tray badge says; its note and toast open Research there.)
     if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: thingName("piece:signal") };
     // (Raise and Lower, the Track tab's Landscaping shelf: locked till Landscaping is learned.)
-    if (mode === "game" && item.kind === "tool") return this.host.canLandscape() ? null : { tech: LANDSCAPING, label: techOf(LANDSCAPING)!.label };
+    if (mode === "game" && item.kind === "tool") return this.host.canLandscape() ? null : { tech: LANDSCAPING, label: say(techOf(LANDSCAPING)!.label) };
     if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return null;
     const look = this.lockedLook(item);
-    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? say(item.label as Msg) : techOf(look)!.label };
+    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? say(item.label as Msg) : say(techOf(look)!.label) };
     for (const id of thingsFor(item as ThingItem).keys()) {
       const tech = ruleOf(id)?.tech;
       if (tech && !progress.knows(id)) return { tech, label: thingName(id) };

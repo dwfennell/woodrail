@@ -1,4 +1,5 @@
-import type { CardState, ResearchCardView } from "../game/research-text";
+import { andEach, type CardState, type ResearchCardView } from "../game/research-text";
+import { type Msg, msg, say, tr } from "../i18n";
 import { uiIcon } from "./icons";
 import { researchWikiUrl } from "./wiki-link";
 
@@ -257,17 +258,20 @@ const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
  * beyond that nothing yet. Tapping a tag opens its ticket: what it brings, its goods and study time, what it needs, and
  * one button (Research, or Next up). Rebuilt only when what it shows changed.
  */
+/** The schools a card can wait for, as its tag says them. */
+const SCHOOL_WORDS: Record<"College" | "University", Msg> = { College: msg("College"), University: msg("University") };
+
 /**
  * The small tag on a card in the web, by its state: every card not learned has one, in the same slot (its price while
  * it can be or will be researched, else where it stands).
  */
 const NODE_TAG: Partial<Record<CardState, (s: Station) => string>> = {
-  researching: () => `<span class="bp-tag now">📘 Researching</span>`,
-  next: (s) => `<span class="bp-tag next">${s.queued && s.queued > 1 ? `In line: ${s.queued}` : "Next up"}</span>`,
+  researching: () => `<span class="bp-tag now">${tr("📘 Researching")}</span>`,
+  next: (s) => `<span class="bp-tag next">${s.queued && s.queued > 1 ? tr("In line: {n}", { n: s.queued }) : tr("Next up")}</span>`,
   ready: (s) => `<span class="bp-tag price">${esc(s.price)}</span>`,
   locked: (s) =>
     s.school
-      ? `<span class="bp-tag school">${s.school === "University" ? "🏛️" : "🎓"} ${s.school}</span>`
+      ? `<span class="bp-tag school">${s.school === "University" ? "🏛️" : "🎓"} ${say(SCHOOL_WORDS[s.school])}</span>`
       : s.gate
         ? `<span class="bp-tag gate">${esc(s.gate)}</span>`
         : `<span class="bp-tag price later">${esc(s.price)}</span>`,
@@ -275,10 +279,10 @@ const NODE_TAG: Partial<Record<CardState, (s: Station) => string>> = {
 /** A card's tag in the web (empty for a learned one). */
 export const nodeTag = (s: Station): string => NODE_TAG[s.state]?.(s) ?? "";
 /** How a card stands, in words, for a screen reader (its tag and dot say it on screen). */
-const STATE_WORDS: Record<CardState, string> = { learned: "learned", researching: "researching now", next: "in the queue", ready: "can research", locked: "later" };
+const STATE_WORDS: Record<CardState, Msg> = { learned: msg("learned"), researching: msg("researching now"), next: msg("in the queue"), ready: msg("can research"), locked: msg("later") };
 
 /** A tag's tooltip (a hover on desktop; a tap opens its ticket, which says the same): "Mills. Unlocks: Mill. Costs: 6 🌾 grain, 40 🪙 coins". */
-export const tagTitle = (s: Pick<Station, "label" | "unlocks" | "cost">): string => `${s.label}.${s.unlocks ? ` Unlocks: ${s.unlocks}.` : ""} Costs: ${s.cost}`;
+export const tagTitle = (s: Pick<Station, "label" | "unlocks" | "cost">): string => s.unlocks ? tr("{research}. Unlocks: {things}. Costs: {cost}", { research: s.label, things: s.unlocks, cost: s.cost }) : tr("{research}. Costs: {cost}", { research: s.label, cost: s.cost });
 
 /**
  * A research card's foot: its goods as chips ("\uE000 6/10", the coins red while short) and its study time, a bar for the
@@ -287,7 +291,7 @@ export const tagTitle = (s: Pick<Station, "label" | "unlocks" | "cost">): string
  * under way; none while something else must happen first, its why saying what), 44 px tall.
  */
 export function researchFoot(id: string, r: ResearchCardView, goal: boolean): string {
-  const chips = r.chips.map((c) => `<span class="bp-chip${c.short ? " short" : ""}" title="${esc(c.title)}">${esc(c.text)}</span>`).join("") + `<span class="bp-chip study" title="Study time at the school, once the goods are in">⏱ ${esc(r.study)}</span>`;
+  const chips = r.chips.map((c) => `<span class="bp-chip${c.short ? " short" : ""}" title="${esc(c.title)}">${esc(c.text)}</span>`).join("") + `<span class="bp-chip study" title="${tr("Study time at the school, once the goods are in")}">⏱ ${esc(r.study)}</span>`;
   const bar = r.fill !== undefined ? `<span class="bp-gauge"><span class="bp-gauge-fill" style="width:${Math.round(r.fill * 100)}%"></span></span>` : "";
   const why = r.why ? `<span class="${r.blocked ? "bp-why" : "bp-gauge-text"}">${esc(r.why)}</span>` : "";
   // (In the queue: Remove, the tap that put it in again, and Research now, which swaps it in.)
@@ -296,8 +300,8 @@ export function researchFoot(id: string, r: ResearchCardView, goal: boolean): st
     ? `<button class="chip text${r.blocked ? "" : " primary"}${goal && !r.blocked ? " bp-goal" : ""}" data-act="${act}" data-id="${id}"${r.blocked ? ` aria-disabled="true" title="${esc(r.why ?? "")}"` : ""}>${esc(r.action)}</button>`
     : r.remove || r.fill === undefined
       ? ""
-      : `<span class="bp-now">📘 Researching</span>`;
-  const remove = r.remove ? `<button class="chip text bp-remove" data-act="pick" data-id="${id}" title="Take it out of the queue">✕ Remove</button>` : "";
+      : `<span class="bp-now">${tr("📘 Researching")}</span>`;
+  const remove = r.remove ? `<button class="chip text bp-remove" data-act="pick" data-id="${id}" title="${tr("Take it out of the queue")}">${tr("✕ Remove")}</button>` : "";
   return `<span class="bp-cost"><span class="bp-chips">${chips}</span>${bar}${why}</span>${remove}${button}`;
 }
 
@@ -333,14 +337,14 @@ export class BlueprintBoard {
     this.root.hidden = true;
     const head = document.createElement("div");
     head.className = "board-head";
-    head.innerHTML = `<h2>Research</h2><span class="board-sub">Pick one, or line up a few; trains bring the goods to your school</span><details class="bp-legend-box"><summary aria-label="What the colours mean">${uiIcon("info")}</summary></details>`;
+    head.innerHTML = `<h2>${tr("Research")}</h2><span class="board-sub">${tr("Pick one, or line up a few; trains bring the goods to your school")}</span><details class="bp-legend-box"><summary aria-label="${tr("What the colours mean")}">${uiIcon("info")}</summary></details>`;
     // What the colours mean: a strip under the head while the ⓘ is open, pushing the list down, not a pop-up over its
     // first row; each key kept with its word (QA 2026-11-03: at 390 px "Researching ◯" ended a line, "Next up" began
     // the next).
     const legend = document.createElement("div");
     legend.className = "bp-legend";
     legend.hidden = true;
-    const keys: [string, string][] = [["learned", "Learned"], ["researching", "Researching"], ["next", "Next up"], ["ready", "Can research"], ["locked", "Later"], ["hint", "Not found yet"]];
+    const keys: [string, string][] = [["learned", tr("Learned")], ["researching", tr("Researching")], ["next", tr("Next up")], ["ready", tr("Can research")], ["locked", tr("Later")], ["hint", tr("Not found yet")]];
     legend.innerHTML = keys.map(([k, w]) => `<span class="bp-legend-item"><span class="bp-key ${k}">${k === "hint" ? "?" : ""}</span>${w}</span>`).join("");
     this.legendBox = head.querySelector("details")!;
     this.legendBox.addEventListener("toggle", () => {
@@ -349,8 +353,8 @@ export class BlueprintBoard {
     const close = document.createElement("button");
     close.className = "close";
     close.textContent = "✕";
-    close.title = "Close";
-    close.setAttribute("aria-label", "Close research");
+    close.title = tr("Close");
+    close.setAttribute("aria-label", tr("Close research"));
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       handlers.close();
@@ -554,8 +558,8 @@ export class BlueprintBoard {
       const at = p ? `left:${p.x + inset.x}px;top:${p.y + inset.y}px;` : "";
       const fill = s.state === "researching" && s.research?.fill !== undefined ? `--fill:${Math.round(s.research.fill * 100)}%;` : "";
       const gauge = s.state === "researching" && !hint ? `<span class="bp-node-gauge" aria-hidden="true"></span>` : "";
-      const label = hint ? `Not found yet, in ${v.branches.find((b) => b.id === s.branch)?.label ?? "this branch"}` : `${s.label}, ${s.state === "locked" && s.school ? `needs a ${s.school}` : STATE_WORDS[s.state]}`;
-      return `<button class="${cls}" style="${at}${fill}--c:${color.get(s.branch)}" data-act="select" data-id="${s.id}" aria-label="${esc(label)}"${s.id === this.selected ? ` aria-current="true"` : ""} title="${hint ? "Not found yet" : esc(tagTitle(s))}"><span class="bp-dot">${s.state === "learned" && !hint ? "✓" : ""}</span><span class="bp-name">${hint ? "?" : esc(s.label)}</span>${tag}${gauge}</button>`;
+      const label = hint ? tr("Not found yet, in {branch}", { branch: v.branches.find((b) => b.id === s.branch)?.label ?? tr("this branch") }) : `${s.label}, ${s.state === "locked" && s.school ? (s.school === "University" ? tr("needs a University") : tr("needs a College")) : say(STATE_WORDS[s.state])}`;
+      return `<button class="${cls}" style="${at}${fill}--c:${color.get(s.branch)}" data-act="select" data-id="${s.id}" aria-label="${esc(label)}"${s.id === this.selected ? ` aria-current="true"` : ""} title="${hint ? tr("Not found yet") : esc(tagTitle(s))}"><span class="bp-dot">${s.state === "learned" && !hint ? "✓" : ""}</span><span class="bp-name">${hint ? "?" : esc(s.label)}</span>${tag}${gauge}</button>`;
     };
     let html = "";
     const narrow = this.narrow();
@@ -567,7 +571,7 @@ export class BlueprintBoard {
         const br = v.branches.find((x) => x.id === b.id)!;
         const mine = drawn.filter((s) => s.branch === b.id).sort((a, c) => web.at.get(a.id)!.x - web.at.get(c.id)!.x || web.at.get(a.id)!.y - web.at.get(c.id)!.y);
         const hints = mine.filter(hintOf);
-        const more = hints.length ? `<button class="bp-hints${hints.some((h) => h.id === this.selected) ? " selected" : ""}" data-act="select" data-id="${hints[0].id}" aria-label="${hints.length} more not found yet in ${esc(br.label)}"><span class="bp-dot" aria-hidden="true">?</span>${hints.length} more to find</button>` : "";
+        const more = hints.length ? `<button class="bp-hints${hints.some((h) => h.id === this.selected) ? " selected" : ""}" data-act="select" data-id="${hints[0].id}" aria-label="${esc(tr("{n} more not found yet in {branch}", { n: hints.length, branch: br.label }))}"><span class="bp-dot" aria-hidden="true">?</span>${tr("{n} more to find", { n: hints.length })}</button>` : "";
         html += `<div class="bp-list-band"><span class="bp-band-label" style="--c:${br.color}">${esc(br.label)}</span><div class="bp-list">${mine.filter((s) => !hintOf(s)).map((s) => node(s, null)).join("")}${more}</div></div>`;
       }
     } else html += `<div class="bp-web-scroll"><div class="bp-web" style="width:${web.width}px;height:${web.height}px">${bands}<svg class="bp-links" width="${web.width}" height="${web.height}" aria-hidden="true">${svg}</svg>${drawn.map((s) => node(s, web.at.get(s.id)!)).join("")}</div></div>`;
@@ -655,7 +659,7 @@ export class BlueprintBoard {
   private ticket(s: Station, v: BoardView, byId: Map<string, Station>): string {
     if (s.seen === "hint") {
       const known = s.needs.map((n) => byId.get(n)).filter((x): x is Station => !!x && x.seen === "shown");
-      return `<div class="bp-ticket hint"><div class="bp-ticket-head"><b>Not found yet</b><span>Something new${known.length ? ` after ${esc(known.map((k) => k.label).join(" and "))}` : ""}. Learn what leads to it to see what it is.</span></div></div>`;
+      return `<div class="bp-ticket hint"><div class="bp-ticket-head"><b>${tr("Not found yet")}</b><span>${esc(known.length ? tr("Something new after {research}. Learn what leads to it to see what it is.", { research: andEach(known.map((k) => k.label)) }) : tr("Something new. Learn what leads to it to see what it is."))}</span></div></div>`;
     }
     // Each thing as its tray picture (its model) where it's drawn; else its SVG, and the picture asked for.
     const wanted = new Set<string>();
@@ -670,28 +674,28 @@ export class BlueprintBoard {
     // What it needs and what it opens, in words (on a phone the list draws no links between them).
     const needs = s.needs.map((n) => {
       const x = byId.get(n);
-      return x ? `${x.label}${x.state === "learned" ? " ✓" : ""}` : "something not found yet";
+      return x ? `${x.label}${x.state === "learned" ? " ✓" : ""}` : tr("something not found yet");
     });
     const opens = [...byId.values()].filter((x) => x.needs.includes(s.id) && x.seen === "shown").map((x) => x.label);
     const reqs = s.requires.map((r) => `<span class="bp-req${r.met ? " met" : ""}">${r.met ? "✓ " : ""}${esc(r.text)}</span>`).join("");
     let foot = "";
-    if (s.state === "learned") foot = `<span class="bp-done">Learned</span>`;
+    if (s.state === "learned") foot = `<span class="bp-done">${tr("Learned")}</span>`;
     else if (s.research) foot = researchFoot(s.id, s.research, !!s.goal);
-    else foot = `<span class="bp-waits">${esc(s.waits ?? "Later")}</span>`;
+    else foot = `<span class="bp-waits">${esc(s.waits ?? tr("Later"))}</span>`;
     const wiki = researchWikiUrl(s.id);
-    const wikiLink = wiki ? `<a class="learn-more wiki-link" href="${wiki}" target="_blank" rel="noopener">On the wiki</a>` : "";
+    const wikiLink = wiki ? `<a class="learn-more wiki-link" href="${wiki}" target="_blank" rel="noopener">${tr("On the wiki")}</a>` : "";
     const fact = (label: string, body: string, cls: string) => `<div class="bp-fact ${cls}"><b>${label}</b><span class="bp-fact-body">${body}</span></div>`;
     const facts =
-      (makes ? `<div class="bp-fact bp-makes"><b class="bp-makes-head">Unlocks:</b><span class="bp-fact-body">${makes}</span></div>` : "") +
+      (makes ? `<div class="bp-fact bp-makes"><b class="bp-makes-head">${tr("Unlocks:")}</b><span class="bp-fact-body">${makes}</span></div>` : "") +
       // (What must be done first, besides research, sits with what it needs: "Needs: Harvesters ✓ [100 logs cut]".)
-      (needs.length || (s.state !== "learned" && reqs) ? fact("Needs:", `${needs.length ? `<span>${esc(needs.join(" + "))}</span>` : ""}${s.state !== "learned" ? reqs : ""}`, "bp-ticket-needs") : "") +
-      (opens.length ? fact("Opens:", `${esc(opens.slice(0, 2).join(", "))}${opens.length > 2 ? "…" : ""}`, "bp-opens") : "") +
-      (s.state !== "learned" ? `<div class="bp-full-cost"><b>Costs:</b> ${esc(s.cost)}</div>` : "") +
+      (needs.length || (s.state !== "learned" && reqs) ? fact(tr("Needs:"), `${needs.length ? `<span>${esc(needs.join(" + "))}</span>` : ""}${s.state !== "learned" ? reqs : ""}`, "bp-ticket-needs") : "") +
+      (opens.length ? fact(tr("Opens:||the researches this one leads to"), `${esc(opens.slice(0, 2).join(", "))}${opens.length > 2 ? "…" : ""}`, "bp-opens") : "") +
+      (s.state !== "learned" ? `<div class="bp-full-cost"><b>${tr("Costs:")}</b> ${esc(s.cost)}</div>` : "") +
       // (Last in the facts: on a phone, folded with them, so the list above keeps its room.)
       wikiLink;
     // A phone: the facts folded under one line saying what's in them (the foot, with its button, always shows).
-    const more = makes ? `Unlocks ${s.makes.length === 1 ? esc(s.makes[0].label) : `${s.makes.length} things`}` : "Details";
+    const more = makes ? esc(s.makes.length === 1 ? tr("Unlocks {thing}", { thing: s.makes[0].label }) : tr("Unlocks {n} things", { n: s.makes.length })) : tr("Details");
     const factsHtml = !facts ? "" : this.narrow() ? `<details class="bp-more"${this.detailsOpen ? ` open=""` : ""}><summary>${more}<span class="bp-more-hint" aria-hidden="true"></span></summary><div class="bp-facts">${facts}</div></details>` : `<div class="bp-facts">${facts}</div>`;
-    return `<div class="bp-ticket ${s.state}" style="--c:${v.branches.find((b) => b.id === s.branch)?.color ?? "#b8a68c"}"><div class="bp-ticket-head"><b>${esc(s.label)}</b>${s.goal ? `<span class="bp-tag goal">🎯 Goal</span>` : ""}<span>${esc(s.blurb)}</span></div>${factsHtml}<div class="bp-ticket-foot">${foot}</div></div>`;
+    return `<div class="bp-ticket ${s.state}" style="--c:${v.branches.find((b) => b.id === s.branch)?.color ?? "#b8a68c"}"><div class="bp-ticket-head"><b>${esc(s.label)}</b>${s.goal ? `<span class="bp-tag goal">${tr("🎯 Goal")}</span>` : ""}<span>${esc(s.blurb)}</span></div>${factsHtml}<div class="bp-ticket-foot">${foot}</div></div>`;
   }
 }
