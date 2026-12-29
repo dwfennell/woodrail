@@ -14,6 +14,7 @@ import type { RoomFraming } from "./room-framing";
 import { lostStopName, routeStops } from "./route-stops";
 import { postAt } from "./signal-place";
 import { SituationTracker, type Situation } from "./situation-tips";
+import { tr } from "../i18n";
 
 /** Room round the places a view frames for a goal (mm): a station and its town around it. */
 export const GOAL_MARGIN = 260;
@@ -186,7 +187,7 @@ export class TipsController {
     if (sit?.fixed && announce) hud.toast(sit.fixed.fixed, true, 3200);
     if (sit?.first && announce) {
       this.situationLoudUntil = performance.now() + 8000;
-      this.situationToast = `💡 ${sit.first.toast} · Show where ›`;
+      this.situationToast = `💡 ${sit.first.toast} · ${tr("Show where")} ›`;
       hud.toast(this.situationToast, false, 8000, () => this.showSituation());
     }
     // Paused and wondering why nothing moves: on the wall clock (paused, the game's stands still), before the rest.
@@ -196,7 +197,7 @@ export class TipsController {
         : null;
     if (paused?.first) {
       this.situationLoudUntil = performance.now() + 8000;
-      this.situationToast = `💡 ${PAUSED.toast} · Show where ›`;
+      this.situationToast = `💡 ${PAUSED.toast} · ${tr("Show where")} ›`;
       hud.toast(this.situationToast, false, 8000, () => this.showSituation());
     }
     if (first && announce && tipsOn) hud.toast(`💡 ${first.text}`, false, 6000, () => this.showTip());
@@ -270,7 +271,7 @@ export class TipsController {
     hud.openTray("track", "Signals");
     hud.pointAtTile("signal");
     // (Up longer than a goal's names: a moment to find the Signal on its shelf.)
-    const labels = goalLabels(game.camera, game.canvas, [{ x: post.x, y: post.y + 90, z: post.z, text: "Put a signal here" }], 10);
+    const labels = goalLabels(game.camera, game.canvas, [{ x: post.x, y: post.y + 90, z: post.z, text: tr("Put a signal here") }], 10);
     if (labels) game.flourishes.add(labels);
     game.invalidate();
   }

@@ -1,5 +1,5 @@
 import { statusOf } from "./town-life";
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { CARGO, GOODS_ICON, goodsName, type CargoKind } from "../economy/cargo";
 import { capOf, RECIPES } from "../economy/economy";
 import { kindsOf, total, type Bag } from "../economy/goods";
 import type { Town } from "../landscape";
@@ -15,7 +15,7 @@ import { FOODS, payFor, type TownStatus } from "./towns";
 import type { World } from "./world";
 import type { CarKind } from "../sim";
 import { trainIcon } from "../ui/icons";
-import { languageCode } from "../i18n";
+import { languageCode, mid, type Msg, say, tr, trn } from "../i18n";
 
 /**
  * What Game mode gives for what happens on the railway, in one place for the game and for headless playthroughs:
@@ -64,7 +64,7 @@ export function deliveredSoFar(world: World, kind: CargoKind): number {
  * first loads pay double, said once. A save past it (any goods received) never hears it.
  */
 export function firstLoadsNews(allBefore: number, town: string): string | null {
-  return allBefore === 0 ? `First delivery! ${town} pays double: the first ${FIRST_LOADS} of each good pay twice` : null;
+  return allBefore === 0 ? tr("First delivery! {town} pays double: the first {n} of each good pay twice", { town, n: FIRST_LOADS }) : null;
 }
 
 /** How many goods of every kind the game's towns have received in all. */
@@ -350,39 +350,45 @@ const goodsLine = (bag: Bag) =>
     .map((k) => `${bag[k]}${GOODS_ICON[k]}`)
     .join(" ");
 
+/** A research's name. */
+const researchName = (id: string): string => say(techOf(id)!.label as Msg);
+
+/** A card taken, its goods gone into research `id`: "+3\uE000 to Bridges". */
+const intoResearch = (goods: string, id: string): string => tr("+{goods} to {research}", { goods, research: researchName(id) });
+
 /** How a card reads now (what it gives depends on the yards and the research as they are now). */
 export function cardView(p: Progress, world: World, card: GrowthCard): CardView {
   switch (card.kind) {
     case "planks": {
       const n = Math.min(card.n, plankRoom(world));
-      const line = "Into your workshop's yard";
-      if (n > 0) return { kind: card.kind, icon: GOODS_ICON.planks, amount: `+${n} planks`, line, ok: true };
-      return { kind: card.kind, icon: GOODS_ICON.planks, amount: `+${card.n} planks`, line, ok: false, why: workshops(world).length === 0 ? "Place your workshop first" : "Your workshop's yard is full" };
+      const line = tr("Into your workshop's yard");
+      if (n > 0) return { kind: card.kind, icon: GOODS_ICON.planks, amount: trn(n, "+{n} planks", "+{n} planks"), line, ok: true };
+      return { kind: card.kind, icon: GOODS_ICON.planks, amount: trn(card.n, "+{n} planks", "+{n} planks"), line, ok: false, why: workshops(world).length === 0 ? tr("Place your workshop first") : tr("Your workshop's yard is full") };
     }
     case "coins":
-      return { kind: card.kind, icon: "🪙", amount: `+${card.n} coins`, line: "To spend as you like", ok: true };
+      return { kind: card.kind, icon: "🪙", amount: trn(card.n, "+{n} coins", "+{n} coins"), line: tr("To spend as you like"), ok: true };
     case "crate":
       // One kind of thing: the crate says what's in it ("A crate: 2 Turnbacks"; QA 2026-11-03: "A crate: 1 thing" over
       // "2 Turnbacks" read as a mismatch). Several: how many kinds, then the list.
-      if (card.things.length === 1) return { kind: card.kind, icon: "📦", amount: `A crate: ${describeThings(card.things)}`, line: "Into the tray", ok: true };
-      return { kind: card.kind, icon: "📦", amount: `A crate: ${card.things.length} things`, line: describeThings(card.things), ok: true };
+      if (card.things.length === 1) return { kind: card.kind, icon: "📦", amount: tr("A crate: {things}", { things: describeThings(card.things) }), line: tr("Into the tray"), ok: true };
+      return { kind: card.kind, icon: "📦", amount: tr("A crate: {n} things", { n: card.things.length }), line: describeThings(card.things), ok: true };
     case "wagon":
       // The car itself, drawn as the toy box and the tray draw it (QA: it was always 🚃).
-      return { kind: card.kind, icon: carIcon(card.id), amount: `1 ${thingName(card.id)}`, line: "Into the tray", ok: true };
+      return { kind: card.kind, icon: carIcon(card.id), amount: `1 ${thingName(card.id)}`, line: tr("Into the tray"), ok: true };
     case "boost": {
       const bag = boostGoods(p, card.share);
       const id = p.research.current;
-      const pct = `${Math.round(card.share * 100)}%`;
-      if (id && boostWorth(p, card.share)) return { kind: card.kind, icon: "📘", amount: `+${goodsLine(bag)}`, line: `${pct} of what ${techOf(id)!.label} still needs`, ok: true, taken: `+${goodsLine(bag)} to ${techOf(id)!.label}` };
-      return { kind: card.kind, icon: "📘", amount: `${pct} research boost`, line: "Goods into your research", ok: false, why: kindsOf(lacks(p)).length > 0 ? "Your research is nearly in" : "Pick a research that needs goods" };
+      const pct = Math.round(card.share * 100);
+      if (id && boostWorth(p, card.share)) return { kind: card.kind, icon: "📘", amount: `+${goodsLine(bag)}`, line: tr("{pct}% of what {research} still needs", { pct, research: researchName(id) }), ok: true, taken: intoResearch(goodsLine(bag), id) };
+      return { kind: card.kind, icon: "📘", amount: tr("{pct}% research boost", { pct }), line: tr("Goods into your research"), ok: false, why: kindsOf(lacks(p)).length > 0 ? tr("Your research is nearly in") : tr("Pick a research that needs goods") };
     }
     case "rare": {
-      const label = CARGO[card.good].label.toLowerCase();
+      const label = mid(goodsName(card.good));
       const n = Math.min(card.n, lacking(p, card.good));
-      const line = "Rare cargo for your research";
+      const line = tr("Rare cargo for your research");
       const id = p.research.current;
-      if (n > 0) return { kind: card.kind, icon: GOODS_ICON[card.good], amount: `+${n} ${label}`, line, ok: true, ...(id ? { taken: `+${n} ${label} to ${techOf(id)!.label}` } : {}) };
-      return { kind: card.kind, icon: GOODS_ICON[card.good], amount: `+${card.n} ${label}`, line, ok: false, why: `Your research needs no ${label} now` };
+      if (n > 0) return { kind: card.kind, icon: GOODS_ICON[card.good], amount: `+${n} ${label}`, line, ok: true, ...(id ? { taken: intoResearch(`${n} ${label}`, id) } : {}) };
+      return { kind: card.kind, icon: GOODS_ICON[card.good], amount: `+${card.n} ${label}`, line, ok: false, why: tr("Your research needs no {goods} now", { goods: label }) };
     }
   }
 }
