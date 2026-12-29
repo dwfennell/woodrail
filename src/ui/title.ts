@@ -85,7 +85,7 @@ export class TitleScreen {
       card.className = `title-card mode-${c.mode}`;
       card.innerHTML = `
         <span class="title-art"></span>
-        <h2>${say(c.name)}${c.beta ? ` <span class="beta">Beta</span>` : ""}</h2>
+        <h2>${say(c.name)}${c.beta ? ` <span class="beta">${tr("Beta")}</span>` : ""}</h2>
         <p>${say(c.blurb)}</p>
         <div class="title-buttons"></div>`;
       const art = card.querySelector<HTMLElement>(".title-art")!;

@@ -2877,7 +2877,7 @@ const es: Language = {
     "Research {blueprints} to unlock a goal": "Un objetivo te espera tras esta investigación: {blueprints}",
     "The game is paused": "El juego está en pausa",
     "Paused": "En pausa",
-    "Trains stand still while it's paused. Tap the play button to run them.": "Durante la pausa los trenes no se mueven. Toca el botón ▶ para que circulen.",
+    "Trains stand still while it's paused. Tap the play button to run them.": "Durante la pausa los trenes no se mueven. Toca el botón de reproducir para que circulen.",
     "First delivery! {town} pays double: the first {n} of each good pay twice": "¡Primera entrega! {town} paga el doble: las {n} primeras unidades de cada mercancía valen el doble",
     "+{goods} to {research}": "+{goods} para: {research}",
     "Into your workshop's yard": "Van a tu taller",

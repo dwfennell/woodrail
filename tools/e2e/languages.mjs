@@ -63,7 +63,8 @@ const read = (p, root, later = "") =>
         if (n.nodeType !== 3) continue;
         for (const m of n.data.matchAll(/[\p{L}\p{M}]{4,}/gu)) {
           const w = document.createRange();
-          w.setStart(n, m.index);
+          // (After a soft hyphen, from its second letter: the hyphen's own box, a line up, counts with the first.)
+          w.setStart(n, m.index + (n.data[m.index - 1] === "\u00ad" ? 1 : 0));
           w.setEnd(n, m.index + m[0].length);
           if (new Set([...w.getClientRects()].map((r) => Math.round(r.top))).size > 1) tight.push(`broken: ${m[0]}`);
         }
@@ -383,7 +384,8 @@ async function title(p, tag) {
   await p.evaluate(() => document.querySelector(".credits-sheet .credits-close").click());
   await item("Your games");
   await e2e.until(p, () => document.querySelector(".games-sheet:not([hidden]) .games-row"), null, 60000);
-  await take("your games", ".games-sheet");
+  // (A game's own name, cut short with "…" if it must be.)
+  await take("your games", ".games-sheet", ".games-name");
   await p.keyboard.press("Escape");
   await p.evaluate(async () => {
     const [{ CloudCard }, { StatsCard }] = await Promise.all([import("/src/ui/cloud-card.ts"), import("/src/ui/stats-card.ts")]);
@@ -411,7 +413,7 @@ async function late(p, tag) {
   const out = {};
   const take = taker(p, tag, "late", out);
   await learnNames(p);
-  await p.evaluate(() => { const g = window.woodrail.progress(); for (const id of ["signals", "warehouse", "cranes"]) g.learned.delete(id); });
+  await p.evaluate(() => { const g = window.woodrail.progress(); for (const id of ["routes", "warehouses", "cranes1"]) g.learned.delete(id); });
   await e2e.pass(p, { n: 2 });
   await take("hud", ".topbar");
   await p.evaluate(() => document.querySelector(".research-pill").click());

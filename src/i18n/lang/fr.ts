@@ -2879,7 +2879,7 @@ const fr: Language = {
     "Research {blueprints} to unlock a goal": "Un objectif t'attend après cette recherche : {blueprints}",
     "The game is paused": "Le jeu est en pause",
     "Paused": "En pause",
-    "Trains stand still while it's paused. Tap the play button to run them.": "Pendant la pause, les trains ne bougent pas. Touche le bouton ▶ pour les faire rouler.",
+    "Trains stand still while it's paused. Tap the play button to run them.": "Pendant la pause, les trains ne bougent pas. Touche le bouton lecture pour les faire rouler.",
     "First delivery! {town} pays double: the first {n} of each good pay twice": "Première livraison ! {town} paie double : les {n} premières unités de chaque marchandise rapportent deux fois plus",
     "+{goods} to {research}": "+{goods} pour : {research}",
     "Into your workshop's yard": "Vont dans ton atelier",
