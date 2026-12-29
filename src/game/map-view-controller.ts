@@ -10,6 +10,7 @@ import { callsAt, type LineCall } from "./line-pegs";
 import type { Economy } from "../economy";
 import type { Progress } from "./progress";
 import type { TownLife } from "./town-life";
+import { tr } from "../i18n";
 
 /** How long the map's view stays still before a toast refits to it (QA: not mid-gesture, a finger resting a moment). */
 const MAP_STILL_MS = 100;
@@ -86,7 +87,7 @@ export class MapViewController {
     this.planAfterMap = this.host.isPlanning() ? this.host.planningState() : null;
     if (this.host.isPlanning()) this.host.setPlanning(false);
     // (Planning, a place picked here is gone to; it's added with a tap there, as any stop.)
-    this.view.setHint(this.planAfterMap ? "Tap a place to go there, then tap it to add it" : null);
+    this.view.setHint(this.planAfterMap ? tr("Tap a place to go there, then tap it to add it") : null);
     this.host.closeLines();
     this.host.closeExpanding();
     this.host.closeBoard();

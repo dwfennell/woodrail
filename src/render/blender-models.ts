@@ -27,9 +27,11 @@ async function fileBytes(set: ModelSet): Promise<ArrayBuffer> {
     // A specifier in a variable: the browser build never bundles node's fs.
     const fs = "node:fs/promises";
     const { readFile } = (await import(/* @vite-ignore */ fs)) as { readFile(path: string): Promise<Uint8Array> };
+    // not shown: a path
     const b = await readFile(`public/models/${set}.glb`);
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   }
+  // not shown: a path
   const url = `${import.meta.env.BASE_URL}models/${set}.glb`;
   for (let attempt = 1; ; attempt++) {
     try {

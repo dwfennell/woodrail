@@ -13,6 +13,7 @@ import { haltOfSite, secretOfPiece } from "./secrets";
 import type { SignalHand } from "./signal-hand";
 import { streetTown } from "./street-moves";
 import type { TrainHand } from "./train-hand";
+import { tr } from "../i18n";
 
 /** What a tap reads from the interaction that owns it: its parts, the hooks main sets on it, and what it selects. */
 export interface TapHandHost {
@@ -145,7 +146,7 @@ export class TapHand {
     if (!town) return false;
     const station = g.economy.allDepots().find((d) => d.role === "town" && d.townId === townId);
     if (station) this.onPickPlace?.(station.id);
-    else this.onNoStation?.(`${town.name} needs a station first`);
+    else this.onNoStation?.(tr("{town} needs a station first", { town: town.name }));
     return true;
   }
 
@@ -156,14 +157,14 @@ export class TapHand {
     if (this.onPickPlace && (p.kind === "secret" || p.kind === "piece")) {
       const site = p.kind === "secret" ? g.landscape.secrets?.find((s) => s.id === p.secretId) : secretOfPiece(g.world, p.pieceId);
       if (p.kind === "secret" && !site) {
-        this.onNoStation?.("Add its land and lay track up to it first: its halt is laid when the track reaches it");
+        this.onNoStation?.(tr("Add its land and lay track up to it first: its halt is laid when the track reaches it"));
         return;
       }
       if (site) {
         const halt = haltOfSite(g.world, site);
         const depot = halt === -1 ? undefined : g.economy.depotAtPiece(halt);
         if (depot) this.onPickPlace(depot.id);
-        else this.onNoStation?.("Lay track up to it first: its halt is laid when the track reaches it");
+        else this.onNoStation?.(tr("Lay track up to it first: its halt is laid when the track reaches it"));
         return;
       }
     }
@@ -233,7 +234,7 @@ export class TapHand {
       }
       // An old industry's ruin: not a stop till it's restored.
       if (p.kind === "piece" && [...g.ruins.values()].includes(p.pieceId)) {
-        this.onNoStation?.("An old industry: restore it first, then it can be a stop");
+        this.onNoStation?.(tr("An old industry: restore it first, then it can be a stop"));
         return;
       }
       // Track that's a yard's or a town's ground under a model passed through: that place.
@@ -329,7 +330,7 @@ export class TapHand {
     if (!found) return;
     if (found.train.derailed) {
       const back = g.rerail(found.train.id);
-      this.hud.toast(back === -1 ? "No track nearby to put it back on" : "Back on the rails");
+      this.hud.toast(back === -1 ? tr("No track nearby to put it back on") : tr("Back on the rails"));
       this.host.changed();
       return;
     }

@@ -23,7 +23,7 @@ import type { TownCars } from "./town-cars";
 import type { Counters } from "./upgrades";
 import { STORE_NO_ROUTE } from "./warehouse-text";
 import { keptText } from "./workshop-text";
-import { say } from "../i18n";
+import { say, tr, trn } from "../i18n";
 
 export interface SecondTickHost extends AppContext {
   /** A game is being played (not the title, not switching). */
@@ -137,15 +137,15 @@ export class SecondTick {
       else if (e.kind === "gone") game.boats.remove(e.depotId);
       else if (e.kind === "bought") {
         hud.setCoins(progress.coins);
-        const why = e.short === "room" ? "the quay was full" : "too few coins";
-        const got = `A boat brought ${describeGoods(e.goods)}: −${e.coins} coins`;
+        const full = e.short === "room";
+        const got = { goods: describeGoods(e.goods), coins: e.coins };
         // An order that all went back is a refusal (a plain toast); a delivery is logged quietly.
         // (A standing order that went back again for the same reason isn't said again: the card says it.)
         if (total(e.goods) === 0) {
-          if (!e.quiet) hud.toast(`Your order went back: ${why}`, false, 3200);
+          if (!e.quiet) hud.toast(full ? tr("Your order went back: the quay was full") : tr("Your order went back: too few coins"), false, 3200);
         }
         // (A full order is routine, not news: only one cut short is, as a problem to see to.)
-        else if (e.short) h.note({ kind: "event", key: `bought:${e.depotId}`, qty: e.coins, text: "", place: h.depotPlace(e.depotId), format: () => `${got} (the rest went back: ${why})` });
+        else if (e.short) h.note({ kind: "event", key: `bought:${e.depotId}`, qty: e.coins, text: "", place: h.depotPlace(e.depotId), format: () => (full ? tr("A boat brought {goods}: −{coins} coins (the rest went back: the quay was full)", got) : tr("A boat brought {goods}: −{coins} coins (the rest went back: too few coins)", got)) });
         scheduleSave("progress");
       } else if (e.kind === "caught") {
         // (A catch is routine, as a delivery is: the fish on the quay show it.)
@@ -159,14 +159,14 @@ export class SecondTick {
     // Airships take off with their riders, and land: each rider pays the tour's fare.
     for (const t of h.airships.update(game.world, progress, game.simSeconds, h.sightsOf)) {
       hud.setCoins(progress.coins);
-      h.note({ kind: "event", key: `tour:${t.depotId}`, qty: t.paid, text: "", place: h.depotPlace(t.depotId), format: () => `An airship tour landed: ${t.riders} rider${t.riders === 1 ? "" : "s"}, +${t.paid} coins` });
+      h.note({ kind: "event", key: `tour:${t.depotId}`, qty: t.paid, text: "", place: h.depotPlace(t.depotId), format: () => trn(t.riders, "An airship tour landed: {n} rider, +{coins} coins", "An airship tour landed: {n} riders, +{coins} coins", { coins: t.paid }) });
       scheduleSave("progress");
     }
     // Planes land at airports: the lounge flies off (paying), visitors get off for the trains.
     for (const v of h.airports.update(game.world, progress, game.simSeconds)) {
       if (v.paid > 0) {
         hud.setCoins(progress.coins);
-        h.note({ kind: "event", key: `flew:${v.depotId}`, qty: v.paid, text: "", place: h.depotPlace(v.depotId), format: () => `A plane took ${v.flew} rider${v.flew === 1 ? "" : "s"}: +${v.paid} coins` });
+        h.note({ kind: "event", key: `flew:${v.depotId}`, qty: v.paid, text: "", place: h.depotPlace(v.depotId), format: () => trn(v.flew, "A plane took {n} rider: +{coins} coins", "A plane took {n} riders: +{coins} coins", { coins: v.paid }) });
       }
       if (v.paid > 0 || v.visitors > 0) scheduleSave("progress");
     }
@@ -234,7 +234,7 @@ export class SecondTick {
       const kept = game.economy.keptAt(id);
       if (!kept || kept.why !== "not-stop" || kept.depot.role !== "workshop" || this.shopsTold.has(kept.depot.id)) continue;
       this.shopsTold.add(kept.depot.id);
-      hud.toast(keptText(kept.why, kept.kind, "workshop", "the workshop"), false, 4200);
+      hud.toast(keptText(kept.why, kept.kind, "workshop", tr("the workshop")), false, 4200);
     }
   }
 

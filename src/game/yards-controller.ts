@@ -1,5 +1,5 @@
 import { goodsName } from "../economy/cargo";
-import { mid } from "../i18n";
+import { mid, tr } from "../i18n";
 import { capAt, type DepotRole, type DepotState } from "../economy";
 import { CARGO } from "../economy/cargo";
 import type { MastAt } from "../render/airship-view";
@@ -140,7 +140,7 @@ export class YardsController {
     // A phone too slow for the speed: a speed slower, said.
     game.onTooSlow = () => {
       game.timeScale = slower(game.timeScale);
-      hud.toast(`Your phone is working hard: back to ${game.timeScale}×`, false, 3600);
+      hud.toast(tr("Your phone is working hard: back to {speed}×", { speed: game.timeScale }), false, 3600);
       this.syncSpeed();
     };
     const { airports, airships } = this;

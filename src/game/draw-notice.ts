@@ -1,4 +1,5 @@
 import { DRAW_LOOKAHEAD, type DrawLine, type PieceTypeId } from "../track";
+import { msg, say, tr } from "../i18n";
 
 /** The finger this far (mm) on with the line not growing (and nothing in its way): it's stuck (see `DrawNotice`). */
 export const STALL_MM = 2 * DRAW_LOOKAHEAD + 100;
@@ -9,8 +10,9 @@ export const STALL_MM = 2 * DRAW_LOOKAHEAD + 100;
  */
 export const STALL_HOLD = 150;
 
-export const TOO_SHARP = "Too sharp: draw a wider bend";
+export const TOO_SHARP = msg("Too sharp: draw a wider bend");
 /** How "Couldn't join the station: …" starts (see `DrawNotice.unjoined`). */
+// not shown: what a test looks for
 export const UNJOINED_START = "Couldn't join ";
 
 /**
@@ -91,7 +93,8 @@ export class DrawNotice {
       if (why) return why;
       // (Held back mid-stroke: said now, as it would have been, with why it didn't go under.)
       if (this.quiet(line.refused) && !this.told) return this.outOf(line.refused);
-      return `No ${this.name(line.refused)} left${placed > 0 ? ": the line used other pieces" : ""}`;
+      const pieces = this.name(line.refused);
+      return placed > 0 ? tr("No {pieces} left: the line used other pieces", { pieces }) : tr("No {pieces} left", { pieces });
     }
     // Left behind, and not said yet (QA: a tight U-turn laid nothing and said nothing).
     if (!this.told && line.leftBehind) return this.stuckWhy(line);
@@ -103,10 +106,10 @@ export class DrawNotice {
    * nor bending the line within the joints' play, closes that gap.
    */
   unjoined(what: string): string {
-    return `${UNJOINED_START}${what}: no pieces fit the gap. Draw in from a little further back`;
+    return tr("Couldn't join {track}: no pieces fit the gap. Draw in from a little further back", { track: what });
   }
 
   private stuckWhy(line: DrawLine): string {
-    return line.refused ? this.outOf(line.refused) : TOO_SHARP;
+    return line.refused ? this.outOf(line.refused) : say(TOO_SHARP);
   }
 }

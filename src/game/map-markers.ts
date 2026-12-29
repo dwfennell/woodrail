@@ -4,10 +4,10 @@ import { isStore, pilesOf, RECIPES } from "../economy/economy";
 import type { TownStatus } from "./towns";
 import type { DepotRole } from "../economy";
 import { DEPOT_NAMES, type World } from "./world";
-import { say, mid } from "../i18n";
+import { mid, say, tr, type Msg } from "../i18n";
 import { placeName } from "./route-stops";
 import { SITE_ROLES, type MapSite, type SiteRole } from "../landscape";
-import { SITE_NAMES, siteBlueprint } from "./map-sites";
+import { OLD_SITES, siteBlueprint } from "./map-sites";
 import type { LineCall } from "./line-pegs";
 
 /** One thing the map view points out: where it is, what it's called, and a line about it. */
@@ -57,8 +57,8 @@ export function stockLine(role: DepotRole, piles: ArrayLike<number>): string {
   const owed = RECIPES[role].owed ?? [];
   const keepsAll = isStore(role) || role === "harbour";
   const shown = kinds.filter((k) => (piles[CARGO[k].index] ?? 0) > 0 || (!keepsAll && !owed.includes(k)));
-  if (keepsAll && shown.length === 0) return "Empty";
-  return shown.map((k) => `${GOODS_ICON[k]} ${CARGO[k].label} ${piles[CARGO[k].index]}`).join(" · ");
+  if (keepsAll && shown.length === 0) return tr("Empty");
+  return shown.map((k) => `${GOODS_ICON[k]} ${goodsName(k)} ${piles[CARGO[k].index]}`).join(" · ");
 }
 
 /**
@@ -79,7 +79,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
       .join(", ");
     const station = world.stations.get(t.id);
     const stationDepot = station === undefined ? undefined : world.economy.depotAtPiece(station)?.id;
-    out.push({ key: `town:${t.id}`, kind: "town", x: t.centre.x, z: t.centre.z, title: t.name, detail: `${s.name} · wants ${wants}`, fill: s.fill, ...linesAt(stationDepot) });
+    out.push({ key: `town:${t.id}`, kind: "town", x: t.centre.x, z: t.centre.z, title: t.name, detail: tr("{level} · wants {goods}", { level: say(s.name as Msg), goods: wants }), fill: s.fill, ...linesAt(stationDepot) });
   }
   for (const d of world.landscape.depots) {
     const pieceId = world.depots.get(d.id);
@@ -105,7 +105,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
     if (!piece) continue;
     const town = world.landscape.towns.find((t) => t.id === d.townId);
     const { x, z } = piece.pose;
-    out.push({ key: `halt:${d.id}`, kind: "halt", x: x + 108 * Math.cos(piece.pose.heading), z: z + 108 * Math.sin(piece.pose.heading), title: d.name, detail: town ? `A stop of ${town.name}` : "", ...linesAt(d.id) });
+    out.push({ key: `halt:${d.id}`, kind: "halt", x: x + 108 * Math.cos(piece.pose.heading), z: z + 108 * Math.sin(piece.pose.heading), title: d.name, detail: town ? tr("A stop of {town}", { town: town.name }) : "", ...linesAt(d.id) });
   }
   return out;
 }
@@ -150,7 +150,7 @@ export function ruinMarkers(ruins: readonly RuinOnMap[], learned: (id: string) =
       kind: "ruin",
       x: site.centre.x,
       z: site.centre.z,
-      title: `Old ${SITE_NAMES[site.role]}`,
+      title: say(OLD_SITES[site.role]),
       detail: "",
       icon: RUIN_ICON[site.role],
       locked,

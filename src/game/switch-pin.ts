@@ -1,11 +1,12 @@
 import { hintSeen, markHintSeen, unmarkHintSeen } from "../ui/prefs";
+import { msg, say } from "../i18n";
 
 /** What a pin does, said the first time a switch is pinned. */
-export const PIN_HINT = "Pinned: trains on a route won't change this switch. Hold again to unpin.";
+export const PIN_HINT = msg("Pinned: trains on a route won't change this switch. Hold again to unpin.");
 /** How to pin, said once before the first pin: the first time a lever is tapped, or a train throws a switch in view. */
-export const PIN_HOW_HINT = "Hold a switch's lever to pin it: trains on a route then leave it as it is";
+export const PIN_HOW_HINT = msg("Hold a switch's lever to pin it: trains on a route then leave it as it is");
 /** Said each time a switch is unpinned (its peg goes, its burned chevrons turn from red back to brown). */
-export const UNPINNED = "Unpinned";
+export const UNPINNED = msg("Unpinned");
 
 /** Which pin hints have been said (see `PinHint.state`). */
 export interface PinHintState {
@@ -26,20 +27,20 @@ export class PinHint {
 
   /** A switch was pinned (`on`) or unpinned: the words to say, or null. */
   next(on: boolean): string | null {
-    if (!on) return UNPINNED;
+    if (!on) return say(UNPINNED);
     // (Pinned already: how to pin goes without saying from now on.)
     this.markHow();
     if (this.seen) return null;
     this.seen = true;
     markHintSeen("pin-switch");
-    return PIN_HINT;
+    return say(PIN_HINT);
   }
 
   /** A lever was tapped, or a train threw a switch in view: how to pin, the first time (before any pin), else null. */
   how(): string | null {
     if (this.howSeen || this.seen) return null;
     this.markHow();
-    return PIN_HOW_HINT;
+    return say(PIN_HOW_HINT);
   }
 
   /** Which hints have been said, to put back with `restore`. */

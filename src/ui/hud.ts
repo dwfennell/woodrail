@@ -271,7 +271,7 @@ export class Hud {
   private readonly tipsItem: HTMLButtonElement;
   /** ☰ Train dispatcher (beta): on/off, this game's; its words in `dispatcherWords`, a line of help under them. */
   private readonly dispatcherItem: HTMLButtonElement;
-  private readonly dispatcherWords = el("span", "", "Train dispatcher (beta): off");
+  private readonly dispatcherWords = el("span", "", tr("Train dispatcher (beta): off"));
   /** The toasts (toasts.ts): their element goes beside the HUD's root. Held while the help card or the coach is up. */
   readonly toasts = new Toasts({ root: this.root, tray: this.tray, held: () => !this.help.hidden || this.coach.shown });
   private readonly menu = el("div", "menu");
@@ -301,7 +301,7 @@ export class Hud {
   /** The menu's Lines item (see `setLinesAvailable`). */
   private linesItem!: HTMLButtonElement;
   /** Menu items for each mode's maps. */
-  private readonly reportItem = button("Send to Claude…", "Send what you see, your railway and a note to Claude, for debugging", () => {
+  private readonly reportItem = button(tr("Send to Claude…"), tr("Send what you see, your railway and a note to Claude, for debugging"), () => {
     this.menu.hidden = true;
     this.openReport();
   }, "menu-item");
@@ -372,18 +372,19 @@ export class Hud {
 
     const top = el("header", "topbar");
     const brand = el("div", "brand");
+    // not shown: the game's name, the same in every language
     brand.append(blockWord("W", "brand-block"), el("span", "brand-name", "Woodrail"));
     brand.appendChild(this.modeTag);
     this.coinTag.hidden = true;
-    this.coinTag.title = "Coins: towns pay them for deliveries; they buy land";
+    this.coinTag.title = tr("Coins: towns pay them for deliveries; they buy land");
     brand.appendChild(this.coinTag);
     this.dateTag.hidden = true;
-    this.dateTag.title = "The date on your railway: a month every two minutes of play";
+    this.dateTag.title = tr("The date on your railway: a month every two minutes of play");
     brand.appendChild(this.dateTag);
     // Tapped: back to my railway (after a pinch or a pan out over empty land, the way home).
     brand.setAttribute("role", "button");
     brand.tabIndex = 0;
-    brand.title = "Back to my railway";
+    brand.title = tr("Back to my railway");
     brand.addEventListener("click", () => h.home());
     brand.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
@@ -399,7 +400,7 @@ export class Hud {
     top.appendChild(this.sparkBtn);
     this.sparkSheet.hidden = true;
     this.sparkSheet.setAttribute("role", "dialog");
-    this.sparkSheet.setAttribute("aria-label", "Sparks");
+    this.sparkSheet.setAttribute("aria-label", tr("Sparks"));
     this.researchPill.type = "button";
     this.researchPill.hidden = true;
     this.researchPill.innerHTML = `<span class="rp-text"><span class="rp-line"><span class="rp-icon" aria-hidden="true">📘</span><span class="rp-name"></span></span><span class="rp-count"></span></span><span class="rp-bar"></span>`;
@@ -414,24 +415,24 @@ export class Hud {
     new ResizeObserver(fitPill).observe(this.researchPill);
     addEventListener("resize", fitPill);
     const actions = el("div", "actions");
-    this.undoBtn = button(uiIcon("undo"), "Undo (Ctrl+Z)", h.undo);
-    this.redoBtn = button(uiIcon("redo"), "Redo (Ctrl+Shift+Z)", h.redo);
-    this.pauseBtn = button(uiIcon("pause"), "Pause (Space)", h.togglePause);
-    this.speedBtn = button("1×", "Run faster", h.toggleSpeed, "chip speed");
+    this.undoBtn = button(uiIcon("undo"), tr("Undo (Ctrl+Z)"), h.undo);
+    this.redoBtn = button(uiIcon("redo"), tr("Redo (Ctrl+Shift+Z)"), h.redo);
+    this.pauseBtn = button(uiIcon("pause"), tr("Pause (Space)"), h.togglePause);
+    this.speedBtn = button("1×", tr("Run faster"), h.toggleSpeed, "chip speed");
     this.speedBtn.hidden = true;
-    this.rerailBtn = button("Re-rail", "Put derailed trains back on the track", h.rerailAll, "chip text attention");
+    this.rerailBtn = button(tr("Re-rail"), tr("Put derailed trains back on the track"), h.rerailAll, "chip text attention");
     this.rerailBtn.hidden = true;
-    this.updateBtn = button("Update", "A newer version of Woodrail is ready: saves, then reloads", () => this.onUpdate?.(), "chip text update-chip");
+    this.updateBtn = button(tr("Update"), tr("A newer version of Woodrail is ready: saves, then reloads"), () => this.onUpdate?.(), "chip text update-chip");
     this.updateBtn.hidden = true;
-    this.soundBtn = button(uiIcon(opts.muted ? "mute" : "sound"), opts.muted ? "Sound on" : "Sound off", h.toggleSound);
-    this.landBtn = button(uiIcon("land"), "Add land", h.toggleExpand);
-    this.mapBtn = button(uiIcon("map"), "Map: what's where", h.toggleMap);
+    this.soundBtn = button(uiIcon(opts.muted ? "mute" : "sound"), opts.muted ? tr("Sound on") : tr("Sound off"), h.toggleSound);
+    this.landBtn = button(uiIcon("land"), tr("Add land"), h.toggleExpand);
+    this.mapBtn = button(uiIcon("map"), tr("Map: what's where"), h.toggleMap);
     this.mapBtn.hidden = true;
-    this.boardBtn = button(uiIcon("blueprint"), "Research: learn new things", () => h.toggleBoard(), "chip research-btn");
+    this.boardBtn = button(uiIcon("blueprint"), tr("Research: learn new things"), () => h.toggleBoard(), "chip research-btn");
     this.boardBtn.hidden = true;
     // On a phone the bar can't hold them all: these move into the menu (see `.narrow-menu`).
     // Fullscreen, where the page may go fullscreen (not on an iPhone, nor in an iframe not allowed it): no button else.
-    this.fullBtn = button(uiIcon("fullscreen"), "Fullscreen", toggleFullscreen, "chip fullscreen-btn");
+    this.fullBtn = button(uiIcon("fullscreen"), tr("Fullscreen"), toggleFullscreen, "chip fullscreen-btn");
     this.fullBtn.hidden = !fullscreenAvailable();
     for (const b of [this.landBtn, this.redoBtn, this.soundBtn, this.fullBtn]) b.classList.add("wide-only");
     actions.append(this.updateBtn, this.rerailBtn, this.boardBtn, this.mapBtn, this.landBtn, this.undoBtn, this.redoBtn, this.speedBtn, this.pauseBtn, this.soundBtn, this.fullBtn);
@@ -444,9 +445,9 @@ export class Hud {
     // paused by accident and reported the stopped trains as a bug). Both static: shown by a class, nothing drawn.
     this.pausedSign.type = "button";
     this.pausedSign.hidden = true;
-    this.pausedSign.setAttribute("aria-label", "Paused. Tap to play");
-    this.pausedSign.title = "Play (Space)";
-    this.pausedSign.innerHTML = `<span class="ps-bars" aria-hidden="true"></span><span class="ps-word">Paused</span><span class="ps-play">${uiIcon("play")}Play</span>`;
+    this.pausedSign.setAttribute("aria-label", tr("Paused. Tap to play"));
+    this.pausedSign.title = tr("Play (Space)");
+    this.pausedSign.innerHTML = `<span class="ps-bars" aria-hidden="true"></span><span class="ps-word">${tr("Paused")}</span><span class="ps-play">${uiIcon("play")}${tr("Play||go on, from paused")}</span>`;
     this.pausedSign.addEventListener("click", (e) => {
       e.stopPropagation();
       h.togglePause();
@@ -632,11 +633,11 @@ export class Hud {
 
     // An old industry's ruin: what's around it, what opens it, and clearing it away.
     this.ruinCard.hidden = true;
-    this.ruinRestoreBtn = button("Restore", "Make it work again", () => h.restoreRuin?.(), "chip text primary ruin-restore");
-    this.ruinClearBtn = button("Clear the ruin", "Take the ruin and its track away", () => h.clearRuin?.(), "chip text ruin-clear");
+    this.ruinRestoreBtn = button(tr("Restore"), tr("Make it work again"), () => h.restoreRuin?.(), "chip text primary ruin-restore");
+    this.ruinClearBtn = button(tr("Clear the ruin"), tr("Take the ruin and its track away"), () => h.clearRuin?.(), "chip text ruin-clear");
     const ruinRow = el("div", "card-row");
     ruinRow.append(this.ruinRestoreBtn, this.ruinClearBtn);
-    this.ruinCard.append(this.ruinTitle, this.ruinResource, this.ruinStatus, this.ruinReach, this.ruinOwn, ruinRow, button("✕", "Close", h.closeCards, "close"));
+    this.ruinCard.append(this.ruinTitle, this.ruinResource, this.ruinStatus, this.ruinReach, this.ruinOwn, ruinRow, button("✕", tr("Close"), h.closeCards, "close"));
     this.root.appendChild(this.ruinCard);
 
     // Tray with tabs
@@ -787,7 +788,7 @@ export class Hud {
         b.classList.add("tray-tool");
         b.dataset.tool = tool;
         b.classList.toggle("active", this.landTool === tool);
-        b.title = "Tap the land";
+        b.title = tr("Tap the land");
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           this.trayPress(e, scroller, {
@@ -846,7 +847,7 @@ export class Hud {
           const on = this.favourites.includes(key);
           star.textContent = on ? "★" : "☆";
           star.classList.toggle("on", on);
-          star.title = on ? "Take off favourites" : "Add to favourites";
+          star.title = on ? tr("Take off favourites") : tr("Add to favourites");
         };
         mark();
         star.addEventListener("pointerdown", (e) => {
@@ -906,7 +907,7 @@ export class Hud {
           });
           if (groups.length === 0) {
             this.trayGlide++;
-            scroller.innerHTML = `<div class="tray-loading">Unpacking…</div>`;
+            scroller.innerHTML = `<div class="tray-loading">${tr("Unpacking…")}</div>`;
             return;
           }
         }
@@ -930,7 +931,7 @@ export class Hud {
      * and a › button past the last one shown scrolls on (QA 2026-11-03: half of them were out of sight, no hint they
      * were there). Measured on a scroll, a tab opening and a change of the row's room, never per frame.
      */
-    const tabsMore = button("›", "More tabs", () => {
+    const tabsMore = button("›", tr("More tabs"), () => {
       // (At the strip's end it turns to ‹ and goes back.)
       // A page on: the first tab cut off (or under the fade) at the right comes in whole at the left, so none is ever
       // skipped half shown; back, the last one cut off at the left comes in whole at the right.
@@ -962,7 +963,7 @@ export class Hud {
       const arrow = right ? "›" : "‹";
       if (shown && tabsMore.textContent !== arrow) {
         tabsMore.textContent = arrow;
-        tabsMore.title = right ? "More tabs" : "Back to the first tabs";
+        tabsMore.title = right ? tr("More tabs") : tr("Back to the first tabs");
         tabsMore.setAttribute("aria-label", tabsMore.title);
       }
     };
@@ -1040,10 +1041,10 @@ export class Hud {
     // Turn and flip, for track pieces: set how the next piece comes out, or turn the one in hand (with another finger).
     const orient = el("div", "tray-orient");
     // (On a phone they sit in the tray's tab row as icons: their words go.)
-    this.flipTrayBtn = button(`⇋<span class="chip-word"> Flip</span>`, "Mirror the next piece (or the one you're holding)", () => this.handlers.trayFlip(), "chip text tray-flip");
+    this.flipTrayBtn = button(`⇋<span class="chip-word"> ${tr("Flip")}</span>`, tr("Mirror the next piece (or the one you're holding)"), () => this.handlers.trayFlip(), "chip text tray-flip");
     const turnBtn = button(
-      `↻<span class="chip-word"> Turn</span><span class="turn-arrow">↑</span>`,
-      "Turn the next piece (or the one you're holding) an eighth of a turn (Shift: 15°; or twist a held piece with two fingers)",
+      `↻<span class="chip-word"> ${tr("Turn")}</span><span class="turn-arrow">↑</span>`,
+      tr("Turn the next piece (or the one you're holding) an eighth of a turn (Shift: 15°; or twist a held piece with two fingers)"),
       () => this.handlers.trayTurn(shiftClick),
       "chip text",
     );
@@ -1057,13 +1058,13 @@ export class Hud {
     secondFinger(this.flipTrayBtn, () => this.handlers.trayFlip());
     orient.append(turnBtn, this.flipTrayBtn);
     // Draw: a drag on the map lays a line of track behind the finger (see DrawHand).
-    this.drawBtn = button(`✎<span class="draw-word"> Draw</span>`, "Draw track: drag from the end of a track, or across the ground", () => this.handlers.trayDraw(!this.drawing), "chip text tray-draw");
+    this.drawBtn = button(`✎<span class="draw-word"> ${tr("Draw||track, with a finger")}</span>`, tr("Draw track: drag from the end of a track, or across the ground"), () => this.handlers.trayDraw(!this.drawing), "chip text tray-draw");
     // The tab row and the tools (Draw, Turn, Flip): on a big screen the tools float above the tray (the row is just the
     // tabs); on a phone they share the tab row, at its right, the tabs scrolling in what's left (they never cover a tab,
     // nor the track being laid). First in the page, as they were, for a keyboard and a screen reader; on a phone the
     // row shows them after the tabs.
     // Clear: a tap takes away what's under it, a sweep all it passes over (any tab).
-    this.eraseBtn = button(`🧽<span class="chip-word"> Clear</span>`, "Clear: tap or sweep over track and things to take them away", () => this.handlers.trayErase(!this.erasing), "chip text tray-erase");
+    this.eraseBtn = button(`🧽<span class="chip-word"> ${tr("Clear||take track and things away")}</span>`, tr("Clear: tap or sweep over track and things to take them away"), () => this.handlers.trayErase(!this.erasing), "chip text tray-erase");
     const pens = el("div", "tray-pens");
     pens.append(this.drawBtn, this.eraseBtn);
     const tools = el("div", "tray-tools");
@@ -1100,23 +1101,23 @@ export class Hud {
     this.help.hidden = true;
     this.help.innerHTML = `
       <div class="help-card">
-        <h2>Welcome to Woodrail</h2>
+        <h2>${tr("Welcome to Woodrail")}</h2>
         <div class="tips">
-          <div class="tip"><span class="tip-art art-build"></span><b>Build</b><span>Tap a shelf in the tray, then drag a piece out. Or tap ✎ Draw and draw a line of track with a finger.</span></div>
-          <div class="tip"><span class="tip-art art-run"></span><b>Run</b><span>Drop a train on the track and tap the engine to set it going.</span></div>
-          <div class="tip"><span class="tip-art art-look"></span><b>Look around</b><span>Drag to pan, pinch or scroll to zoom, double-tap to take a closer look.</span></div>
+          <div class="tip"><span class="tip-art art-build"></span><b>${tr("Build")}</b><span>${tr("Tap a shelf in the tray, then drag a piece out. Or tap ✎ Draw and draw a line of track with a finger.")}</span></div>
+          <div class="tip"><span class="tip-art art-run"></span><b>${tr("Run")}</b><span>${tr("Drop a train on the track and tap the engine to set it going.")}</span></div>
+          <div class="tip"><span class="tip-art art-look"></span><b>${tr("Look around")}</b><span>${tr("Drag to pan, pinch or scroll to zoom, double-tap to take a closer look.")}</span></div>
         </div>
-        <p class="help-goals"><b>Goals</b> at the top say what to do next: tap <b>Show me</b> to see where.</p>
+        <p class="help-goals">${tr("<b>Goals</b> at the top say what to do next: tap <b>Show me</b> to see where.")}</p>
         <details class="more-help">
-          <summary>More help</summary>
+          <summary>${tr("More help")}</summary>
           <ul>
-            <li><b>Pegs</b> click into holes when they're close.</li>
-            <li><b>Edit:</b> tap a piece to rotate, flip or delete it. Drag it to move it; drop it on the tray to put it away.</li>
-            <li><b>Switches:</b> tap the yellow lever to change the points.</li>
-            <li><b>Towns:</b> join two stations with track to connect their towns.</li>
-            <li><b>Camera:</b> right-drag or two-finger twist to orbit.</li>
+            <li>${tr("<b>Pegs</b> click into holes when they're close.")}</li>
+            <li>${tr("<b>Edit:</b> tap a piece to rotate, flip or delete it. Drag it to move it; drop it on the tray to put it away.")}</li>
+            <li>${tr("<b>Switches:</b> tap the yellow lever to change the points.")}</li>
+            <li>${tr("<b>Towns:</b> join two stations with track to connect their towns.")}</li>
+            <li>${tr("<b>Camera:</b> right-drag or two-finger twist to orbit.")}</li>
           </ul>
-          <p class="help-keys">Keys: WASD or arrows pan · Q E turn · R F tilt (Shift: faster) · R rotate, F (or tap Cmd/Ctrl) flip what’s selected · Del delete · Ctrl+Z undo · Space pause · \` performance</p>
+          <p class="help-keys">${tr("Keys: WASD or arrows pan · Q E turn · R F tilt (Shift: faster) · R rotate, F (or tap Cmd/Ctrl) flip what’s selected · Del delete · Ctrl+Z undo · Space pause · ` performance")}</p>
         </details>
       </div>`;
     // Illustrate the tips with the same rendered pictures as the tray (or, on a first visit, once they're drawn).
@@ -1126,17 +1127,17 @@ export class Hud {
     }
     const look = this.help.querySelector<HTMLElement>(".art-look");
     if (look) look.innerHTML = `<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="#6a4a2c" stroke-width="3" stroke-linecap="round"><circle cx="21" cy="21" r="11"/><path d="m29.5 29.5 9 9"/><path d="M21 16v10M16 21h10"/></svg>`;
-    const ok = button("Let's play", "Close help", () => this.closeHelp(), "chip text primary");
+    const ok = button(tr("Let's play"), tr("Close help"), () => this.closeHelp(), "chip text primary");
     this.help.querySelector(".help-card")!.appendChild(ok);
     this.root.appendChild(this.help);
     this.coach = new ControlsTutorial(
       () => h.cameraView(),
       (touch) =>
         this.trayMode === "game"
-          ? `Your goals are at the top: ${touch ? "tap" : "click"} Show me to see where.`
+          ? touch ? tr("Your goals are at the top: tap Show me to see where.") : tr("Your goals are at the top: click Show me to see where.")
           : touch
-            ? "Now build: drag a piece out of the tray."
-            : "Now build: drag a piece out of the tray, or click one and then the map.",
+            ? tr("Now build: drag a piece out of the tray.")
+            : tr("Now build: drag a piece out of the tray, or click one and then the map."),
       () => h.cameraGliding?.() ?? false,
     );
     this.coach.onDone = (skipped) => {
@@ -1266,7 +1267,7 @@ export class Hud {
     this.trayFolded = on;
     this.tray.classList.toggle("folded", on);
     this.root.classList.toggle("tray-folded", on);
-    const title = on ? "Open the tray" : "Fold the tray away, for more of the map";
+    const title = on ? tr("Open the tray") : tr("Fold the tray away, for more of the map");
     this.trayFoldBtn.title = title;
     this.trayFoldBtn.setAttribute("aria-label", title);
     this.trayFoldBtn.setAttribute("aria-expanded", String(!on));
@@ -1383,7 +1384,7 @@ export class Hud {
       this.trayMode = mode;
       this.showTabs(mode);
     }
-    this.modeTag.innerHTML = mode === "game" ? `Game <span class="beta">Beta</span>` : "Sandbox";
+    this.modeTag.innerHTML = mode === "game" ? `${tr("Game")} <span class="beta">${tr("Beta")}</span>` : tr("Sandbox");
     this.modeTag.className = `mode-tag mode-${mode}`;
     for (const b of this.sandboxItems) b.hidden = mode !== "sandbox";
     this.chainItem.hidden = mode !== "sandbox";
@@ -1415,9 +1416,9 @@ export class Hud {
     this.researchPill.classList.toggle("idle", v.idle);
     // (How many more wait in the queue, #14: a small "+2" in its corner, drawn by CSS from this.)
     this.researchPill.setAttribute("data-more", v.more > 0 ? `+${v.more}` : "");
-    const queue = v.more > 0 ? ` (${v.more} more in the queue)` : "";
-    this.researchPill.title = v.idle ? "Pick research" : `${v.name}: ${v.words}${queue}. Tap for Research`;
-    this.researchPill.setAttribute("aria-label", v.idle ? "Pick research" : `Research: ${v.name}, ${v.words}${queue}`);
+    const { name, words, more: n } = v;
+    this.researchPill.title = v.idle ? tr("Pick research") : n > 0 ? tr("{name}: {words} ({n} more in the queue). Tap for Research", { name, words, n }) : tr("{name}: {words}. Tap for Research", { name, words });
+    this.researchPill.setAttribute("aria-label", v.idle ? tr("Pick research") : n > 0 ? tr("Research: {name}, {words} ({n} more in the queue)", { name, words, n }) : tr("Research: {name}, {words}", { name, words }));
     this.fitPill();
   }
 
@@ -1458,7 +1459,7 @@ export class Hud {
       p.classList.add("rp-goods");
       c.textContent = pillCount(v, 1);
       // ("+2 more" on its own line where it fits: not to be read as the queue's "+1" in the corner.)
-      if (over(c)) c.textContent = `${pillCount(v, 2)} more`;
+      if (over(c)) c.textContent = tr("{goods} more||still to bring, on the research button", { goods: pillCount(v, 2) });
       if (over(c)) c.textContent = pillCount(v, 2);
       return;
     }
@@ -1490,7 +1491,7 @@ export class Hud {
     this.coinTag.dataset.n = text;
     // (A short count on a phone's top bar: 12k, not 12345.)
     this.coinTag.innerHTML = `<i></i>${n >= 10000 ? `${Math.floor(n / 1000)}k` : text}`;
-    this.coinTag.title = `${n} coins: towns pay them for deliveries; they buy land`;
+    this.coinTag.title = tr("{n} coins: towns pay them for deliveries; they buy land", { n });
     // (The land card's coins against its price, kept as they come in.)
     if (this.landView?.coins != null && this.landView.coins !== n) this.setLandCard({ ...this.landView, coins: n });
     if (n > was) {
@@ -1534,8 +1535,8 @@ export class Hud {
     const sh = this.sparkSheet;
     sh.innerHTML = "";
     const head = el("div", "sparks-head");
-    head.append(el("span", "sparks-title", "Sparks"), el("span", `sparks-stamp${v.short > 0 ? " short" : ""}`, v.short > 0 ? `${v.short} short` : `${v.spare} spare`));
-    const x = button("✕", "Close", () => this.closeSparkSheet(), "close");
+    head.append(el("span", "sparks-title", tr("Sparks")), el("span", `sparks-stamp${v.short > 0 ? " short" : ""}`, v.short > 0 ? tr("{n} short||sparks of power", { n: v.short }) : tr("{n} spare||sparks of power", { n: v.spare })));
+    const x = button("✕", tr("Close"), () => this.closeSparkSheet(), "close");
     head.append(x);
     sh.append(head);
     for (const l of v.lines) {
@@ -1604,7 +1605,7 @@ export class Hud {
     this.menu.prepend(item);
     this.updateBtn.hidden = false;
     this.watchChips();
-    this.toast("A new version of Woodrail is ready: tap Update", false, 6000);
+    this.toast(tr("A new version of Woodrail is ready: tap Update"), false, 6000);
   }
 
   /** The map view is open: its button lit, the goals and tray put away. */
@@ -1686,7 +1687,7 @@ export class Hud {
     }
     const label = `${speed}×`;
     if (this.speedBtn.textContent !== label) this.speedBtn.textContent = label;
-    const title = next === 1 ? "Back to normal speed" : `Run at ${next}×`;
+    const title = next === 1 ? tr("Back to normal speed") : tr("Run at {speed}×", { speed: next });
     // (Asked four times a second: written only when it changes, or every ask was two DOM writes.)
     if (this.speedBtn.title !== title) {
       this.speedBtn.title = title;
@@ -1697,7 +1698,7 @@ export class Hud {
 
   setPaused(paused: boolean): void {
     this.pauseBtn.innerHTML = uiIcon(paused ? "play" : "pause");
-    this.pauseBtn.title = paused ? "Resume (Space)" : "Pause (Space)";
+    this.pauseBtn.title = paused ? tr("Resume (Space)") : tr("Pause (Space)");
     this.pauseBtn.setAttribute("aria-label", this.pauseBtn.title);
     this.pauseBtn.classList.toggle("active", paused);
     this.pausedSign.hidden = !paused;
@@ -1717,7 +1718,7 @@ export class Hud {
   /** The fullscreen button's icon and words follow the page (the button, Esc, the browser's own controls). */
   private setFullscreen(on: boolean): void {
     this.fullBtn.innerHTML = uiIcon(on ? "exit-fullscreen" : "fullscreen");
-    this.fullBtn.title = on ? "Leave fullscreen" : "Fullscreen";
+    this.fullBtn.title = on ? tr("Leave fullscreen") : tr("Fullscreen");
     this.fullBtn.setAttribute("aria-label", this.fullBtn.title);
     this.fullBtn.classList.toggle("active", on);
     this.fullItem.textContent = on ? tr("Leave fullscreen") : tr("Fullscreen");
@@ -1725,7 +1726,7 @@ export class Hud {
 
   setMuted(muted: boolean): void {
     this.soundBtn.innerHTML = uiIcon(muted ? "mute" : "sound");
-    this.soundBtn.title = muted ? "Sound on" : "Sound off";
+    this.soundBtn.title = muted ? tr("Sound on") : tr("Sound off");
     this.soundBtn.setAttribute("aria-label", this.soundBtn.title);
     this.soundItem.textContent = soundWords(muted);
   }
@@ -1989,7 +1990,7 @@ export class Hud {
 
 
   /** The card for a selected track piece, or (with a title, and no Flip) a prop, or (no Rotate either) scenery. */
-  showPieceCard(flippable: boolean, title = "Track piece", canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
+  showPieceCard(flippable: boolean, title = tr("Track piece"), canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
     this.piece.showPieceCard(flippable, title, canFlip, canRotate, canGroup, detail);
   }
 
@@ -2228,34 +2229,34 @@ export class Hud {
     const c = this.reportCard;
     c.hidden = true;
     this.reportNote.rows = 3;
-    this.reportNote.placeholder = "What were you trying to do, and what went wrong?";
+    this.reportNote.placeholder = tr("What were you trying to do, and what went wrong?");
     this.reportNote.className = "report-note";
     const status = el("div", "report-status");
-    const send = button("Send", "Send the report", async () => {
+    const send = button(tr("Send"), tr("Send the report"), async () => {
       send.disabled = true;
-      status.textContent = "Sending…";
+      status.textContent = tr("Sending…");
       try {
         await this.handlers.sendReport(this.reportNote.value.trim());
         c.hidden = true;
         this.reportNote.value = "";
-        this.toast("Sent to Claude, with a picture of this view");
+        this.toast(tr("Sent to Claude, with a picture of this view"));
       } catch (e) {
-        status.textContent = `Couldn't send: ${(e as { code?: string; message?: string }).code ?? (e as Error).message ?? e}`;
+        status.textContent = tr("Couldn't send: {why}", { why: String((e as { code?: string; message?: string }).code ?? (e as Error).message ?? e) });
       } finally {
         send.disabled = false;
       }
     }, "chip text");
-    const cancel = button("Cancel", "Close", () => {
+    const cancel = button(tr("Cancel"), tr("Close"), () => {
       c.hidden = true;
     }, "chip text");
     const row = el("div", "card-row");
     row.append(cancel, send);
-    c.append(el("div", "card-title", "Send to Claude"), this.reportNote, status, row);
+    c.append(el("div", "card-title", tr("Send to Claude")), this.reportNote, status, row);
     this.root.appendChild(c);
   }
 
   private openReport(): void {
-    this.reportCard.querySelector(".report-status")!.textContent = "The picture is taken as you send, so the view stays as it is now.";
+    this.reportCard.querySelector(".report-status")!.textContent = tr("The picture is taken as you send, so the view stays as it is now.");
     this.reportCard.hidden = false;
     this.reportNote.focus();
   }

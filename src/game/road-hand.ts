@@ -12,6 +12,7 @@ import { autoReshapes, autoShape, distinctTurns, encodeRoad, groundUnder, isAuto
 import type { Hud } from "../ui/hud";
 import type { Game } from "./game";
 import { roadsAdded } from "./road-box";
+import { say, tr } from "../i18n";
 
 /** A road piece in the hand: new from the tray, or picked up off its square (`from`). */
 export interface RoadDrag {
@@ -169,7 +170,7 @@ export class RoadHand {
         blocked = null;
       }
     }
-    if (blocked && blocked !== d.blocked && moved) this.hud.toast(ROAD_MESSAGES[blocked]);
+    if (blocked && blocked !== d.blocked && moved) this.hud.toast(say(ROAD_MESSAGES[blocked]));
     d.blocked = blocked;
     this.showGhost(d);
     this.showSquare(cell, blocked ? NO : OK);
@@ -300,7 +301,7 @@ export class RoadHand {
     this.selected = cell;
     this.showSquare(cell, "#fff2d8");
     const road = this.grid.road[cell];
-    if (card) this.hud.showPieceCard(false, isAutoRoad(road) ? "Road (auto)" : pieceOf(road)!.name, false);
+    if (card) this.hud.showPieceCard(false, isAutoRoad(road) ? tr("Road (auto)") : say(pieceOf(road)!.name), false);
     else this.hud.hideCards();
     this.game.invalidate();
   }
@@ -323,7 +324,7 @@ export class RoadHand {
     // Turned, it must still let any track over it cross straight over.
     const why = this.placer().check(i, next);
     if (why) {
-      this.hud.toast(ROAD_MESSAGES[why]);
+      this.hud.toast(say(ROAD_MESSAGES[why]));
       this.onRefused();
       return;
     }

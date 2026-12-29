@@ -965,6 +965,7 @@ export class RoutesController {
     const g = this.host.game;
     const line = g.economy.lines.get(this._sheetLine);
     const scale = ribbonScale(g.camera.position.distanceTo(g.controls.target), g.canvas.clientHeight || 1, g.camera.fov);
+    // not shown: a key
     const key = `alone|${scale}|${this._sheetLine}|${g.trackVersion}|${g.layout.switchesVersion}.${g.layout.signalsVersion}|${line ? `${line.colour}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${this._planning}|${this.insertAt}|${this.viaAsked}`;
     if (key === this.ribbonKey) return true;
     this.ribbonKey = key;
