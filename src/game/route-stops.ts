@@ -136,15 +136,15 @@ export function nextStop(stops: readonly RouteStop[], depotId: number): number {
  */
 export function lostStopName(w: Pick<World, "landscape" | "economy">, depotId: number): string {
   const d = w.economy.depot(depotId);
-  return (d && (d.name ?? depotName(w, d))) || "A stop";
+  return (d && (d.name ?? depotName(w, d))) || tr("A stop");
 }
 
 /** What the engine card says of a stop taken up: the train runs on past it till it's back (undo) or taken off. */
 export function lostStopWords(name: string): string {
-  return `${name} was taken up, so it's off the route`;
+  return tr("{place} was taken up, so it's off the route", { place: name });
 }
 
 /** A dock's name for a boat's card: its place's name, as everywhere ("Foxley landing"), or "a dock". */
 export function depotLabel(w: Places, depotId: number): string {
-  return w.economy.depot(depotId) ? placeName(w, depotId) : "a dock";
+  return w.economy.depot(depotId) ? placeName(w, depotId) : tr("a dock");
 }

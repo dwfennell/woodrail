@@ -7,6 +7,7 @@
  * Pure: the controller (`LinesViewController.showPlaceRoutes`) reads the game into these inputs when the card's key
  * changes, never per frame.
  */
+import { lineLabel } from "./line-name";
 import { goodsName, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { carName, carriesAny, type StripCar } from "./train-strip";
 import { RIDER_ICON } from "./train-summary";
@@ -67,7 +68,7 @@ export function linesHere(depotId: number, lines: Iterable<HereLineIn>): HereRow
   const none: HereRow[] = [];
   for (const l of lines) {
     if (!l.stops.some((s) => s.depotId === depotId)) continue;
-    const row: HereRow = { id: l.id, name: l.name, colour: l.colour, stops: stopsWords(l.stops.length), trains: l.trains.map(hereTrain) };
+    const row: HereRow = { id: l.id, name: lineLabel(l.name), colour: l.colour, stops: stopsWords(l.stops.length), trains: l.trains.map(hereTrain) };
     (row.trains.length > 0 ? withTrains : none).push(row);
   }
   return [...withTrains, ...none];

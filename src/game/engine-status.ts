@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import { STUCK_S } from "../economy/stalls";
 import { canCarry, RECIPES, type Economy } from "../economy";
 import { SIM_DT, type Sim, type Train, type TurnCause } from "../sim";
@@ -440,7 +441,7 @@ function facingName(sim: Sim, economy: Economy, car: number, placeOf: (carId: nu
  * 2026-11-18).
  */
 export function lineTrain(line: string): string {
-  return /\bline$/i.test(line.trim()) ? tr("the train on the {line}", { line }) : tr("the {line} line's train", { line });
+  return /\bline$/i.test(line.trim()) ? tr("the train on the {line}", { line: lineLabel(line) }) : tr("the {line} line's train", { line: lineLabel(line) });
 }
 
 /**
@@ -736,12 +737,12 @@ export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: T
     }
     case "spacing":
       // (A countdown, in whole seconds, where it's known: behind another train it waits for that one to go.)
-      return s.left !== null && s.left >= 1 ? tr("Spacing out from the other {line} trains · {n} s", { line: s.line, n: Math.ceil(s.left) }) : tr("Spacing out from the other {line} trains", { line: s.line });
+      return s.left !== null && s.left >= 1 ? tr("Spacing out from the other {line} trains · {n} s", { line: lineLabel(s.line), n: Math.ceil(s.left) }) : tr("Spacing out from the other {line} trains", { line: lineLabel(s.line) });
     case "aside":
-      if (s.line) return tr("Letting the {line} train by", { line: s.line });
+      if (s.line) return tr("Letting the {line} train by", { line: lineLabel(s.line) });
       return who && who.car >= 0 ? tr("Letting {train} by", { train: blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) }) : tr("Letting another train by");
     case "line-wait":
-      if (s.line) return tr("Waiting for the {line} train", { line: s.line });
+      if (s.line) return tr("Waiting for the {line} train", { line: lineLabel(s.line) });
       if (who && who.car >= 0) return waiting(inTheWay(who, place));
       // (Not parked: running, or another line's train, it'll go; the card says only that it's in the way, meanwhile.)
       if (s.other) return tr("Waiting: another train is in the way");

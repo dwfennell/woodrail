@@ -181,7 +181,7 @@ coordinator come on top. The counts are strings, as in §1.
 | 1 | *Done here:* the layer, ☰, an industry's card, status lines, `npm run i18n`, the pseudo-language | 360 | – |
 | 2 | *Done:* names every other text uses: pieces and toy box (`piece-info`, `tray-catalogue`, `things`, `kits`), the icons' titles, numbers and dates | 700 | 1–1.5 h |
 | 3 | *Done:* cards for trains, pieces, land, boats, signals; the warehouse, harbour, workshop and power parts of a place's card | 550 | 1.5–2 h |
-| 4 | Lines and routes: line sheet, lines list, planning, history | 250 | 1–1.5 h |
+| 4 | *Done:* lines and routes: line sheet, lines list, planning, history | 250 | 1–1.5 h |
 | 5 | Towns and big projects: town card, growth, grand projects, wonders, secrets. *After the city specialties branch lands* | 350 | 1–1.5 h |
 | 6 | Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
 | 7 | Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |

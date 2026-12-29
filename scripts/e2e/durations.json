@@ -52,7 +52,7 @@
   "gl-lost": 133,
   "gl-lost-desktop": 79,
   "leftovers": 435,
-  "languages": 700,
+  "languages": 980,
   "sandbox-chains": 255,
   "airport": 235,
   "airship": 185,
@@ -335,7 +335,11 @@
    "cards-de": 130,
    "cards-fr": 130,
    "cards-es": 130,
-   "cards-xx": 130
+   "cards-xx": 130,
+   "lines-de": 70,
+   "lines-fr": 70,
+   "lines-es": 70,
+   "lines-xx": 70
   },
   "flip": {
    "touch": 211,

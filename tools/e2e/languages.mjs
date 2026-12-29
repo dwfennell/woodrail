@@ -11,6 +11,7 @@
 //             ☰ says the words are a machine's, and a report of a mistake from there says the language.
 //   cards-…   the cards (an engine's, a wagon's, a signal's, land, a warehouse's, the workshop's, a boat's, …) in each
 //             language and the pseudo-language (xx): the same checks.
+//   lines-…   lines and routes: the line sheet, the Lines list, an engine's route, History: the same.
 //
 // Harness shortcuts (named, none of them what's tested): a new Sandbox by its map's link, the cards opened by the game's
 // own calls (a tap on the map is other suites'), and the train put down by the sim.
@@ -51,6 +52,8 @@ const read = (p, root, later = "") =>
       const why = t.right > r.right + 1 || t.left < r.left - 1 ? "out of its box" : (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(e) ? "off the screen" : e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" ? "cut off" : "";
       if (why) tight.push(`${why}: ${own}`);
     }
+    // (Figures side by side: a word wider than its own column runs into the next.)
+    for (const e of box.querySelectorAll(".ls-tile")) if (e.scrollWidth > e.clientWidth + 1) tight.push(`into the next: ${e.textContent}`);
     if (box.scrollWidth > box.clientWidth + 1) tight.push(`wider than its card: ${box.scrollWidth} in ${box.clientWidth}`);
     return { said, words, tight };
   }, { root, later });
@@ -223,6 +226,78 @@ async function cards(p, tag) {
   return out;
 }
 
+/**
+ * Lines and routes, on a Sandbox's own places: the line sheet (its summary, an open stop, an open train, its menu), a
+ * line no train runs, a new one, the Lines list, the route on an engine's card, and History (a made-up log: a harness
+ * shortcut, as the lines and the train are, put on by the game's own calls).
+ */
+async function lines(p, tag) {
+  const out = {};
+  const take = async (name, root, later) => {
+    await e2e.frames(p);
+    await e2e.sleep(400);
+    await e2e.settle(p);
+    await e2e.calm(p);
+    out[name] = await read(p, root, later);
+    await e2e.shot(p, `${tag}-lines-${name.replaceAll(" ", "-")}`);
+  };
+  const ids = await p.evaluate(async () => {
+    const w = window.woodrail;
+    const { createLine, joinLine } = await import("/src/game/lines.ts");
+    const e = w.economy;
+    const at = (role) => e.allDepots().find((d) => d.role === role).id;
+    const r = w.sim.addTrain(["engine", "timber"], { pieceId: e.depot(at("forest")).pieceId, pathIndex: 0, reversed: false, s: 180 });
+    if (r.kind !== "placed") throw new Error(`no train: ${r.kind}`);
+    const engine = w.sim.getTrain(r.trainId).cars[0].id;
+    const stops = [at("forest"), at("sawmill"), at("town")].map((depotId) => ({ depotId, action: "auto" }));
+    stops[1].waitFill = true;
+    const run = createLine(e, stops);
+    const empty = createLine(e, stops.slice(0, 2));
+    joinLine(e, engine, run.id);
+    return { engine, run: run.id, empty: empty.id };
+  });
+  for (const n of await p.evaluate(() => [...window.woodrail.landscape.towns.map((x) => x.name), ...[...window.woodrail.sim.trains()].map((x) => window.woodrail.sim.nameOf(x.cars[0].id))])) if (n) PROPER.add(n);
+  await p.evaluate((id) => window.woodrail.lines.open(id), ids.run);
+  await e2e.until(p, () => document.querySelector(".line-sheet:not([hidden]) .ls-stop"));
+  await take("line", ".line-sheet");
+  await e2e.tap(p, ".line-sheet .ls-more");
+  await e2e.until(p, () => document.querySelector(".line-sheet .ls-menu"));
+  await take("menu", ".line-sheet .ls-menu");
+  await e2e.tap(p, ".line-sheet .ls-more");
+  await p.evaluate(() => document.querySelectorAll(".line-sheet .ls-stop-main")[1].click());
+  await e2e.until(p, () => document.querySelector(".line-sheet .ls-opts"));
+  await take("stop", ".line-sheet");
+  await p.evaluate(() => document.querySelector(".line-sheet .ls-chip-train").click());
+  await e2e.until(p, () => document.querySelector(".line-sheet .ls-train.open"));
+  await take("train", ".line-sheet");
+  await p.evaluate((id) => window.woodrail.lines.open(id), ids.empty);
+  await e2e.until(p, () => document.querySelector(".line-sheet .ls-empty"));
+  await take("no trains", ".line-sheet");
+  await e2e.tap(p, ".line-sheet .ls-done");
+  await p.evaluate(() => window.woodrail.hud.linesItem.click());
+  await e2e.until(p, () => document.querySelector(".lines-view:not([hidden]) .lines-row"));
+  await take("list", ".lines-view");
+  await e2e.tap(p, ".lines-view .lines-close");
+  await p.evaluate((id) => window.woodrail.interaction.openEngineCard(id), ids.engine);
+  await e2e.until(p, () => document.querySelector(".engine-card .route-where"));
+  await take("route", ".engine-card .engine-extra");
+  await p.evaluate(async () => {
+    window.woodrail.hud.hideCards();
+    const { historyView } = await import("/src/ui/history-text.ts");
+    const { goodsName } = await import("/src/economy/cargo.ts");
+    const { RIDERS } = await import("/src/economy/history.ts");
+    const ring = [{ depotId: 1, at: 100, lines: [{ good: 0, n: 3, drop: true, place: 1, rode: 90, coins: 12 }, { good: RIDERS, n: 2, drop: false, place: -1, rode: 0, coins: 0 }] }, { depotId: -1, at: 20, lines: [{ good: 1, n: 1, drop: true, place: -1, rode: 0, coins: 0 }] }];
+    const view = historyView({ ring, visits: () => ring }, 400, () => goodsName("coal"));
+    window.__history = [view.summary, ...view.visits.flatMap((v) => [v.name, v.ago, ...v.lines.map((l) => l.text)])];
+  });
+  const said = await p.evaluate(() => window.__history);
+  out.history = { said, words: said, tight: [] };
+  return out;
+}
+
+/** Towns' and trains' own names, which no language changes. */
+const PROPER = new Set();
+
 /** ☰'s one item that's for us, not players: only in a page that can take our own debugging reports. */
 const OURS = /^Send (to Claude…|what you see, your railway and a note to Claude, for debugging)$/;
 /** The same three screens in a language's draft: nothing cut off, nor a sentence with a gap left open. */
@@ -274,6 +349,7 @@ suite.add("english", async () => {
 // (What isn't a sentence: numbers, pictures, ✕, and Language, said in English too for a player who can't read the rest.)
 const plain = (s) => {
   if (NAMES.includes(s)) return "";
+  for (const n of [...PROPER].sort((a, b) => b.length - a.length)) s = s.replaceAll(n, "");
   let bare = s.replace("(Language)", "");
   for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
   // (A sentence cut in two, over a card's title and the line under it: each half has one of its brackets.)
@@ -282,11 +358,11 @@ const plain = (s) => {
 /** The English left in a screen's words, in the pseudo-language. */
 const englishLeft = (screen) => screen.said.filter((s) => /[A-Za-z]{2}/.test(plain(s)) && !OURS.test(s));
 
-/** The cards, in each language and the pseudo-language. */
-for (const lang of ["de", "fr", "es", "xx"])
-  suite.add(`cards-${lang}`, async () => {
+/** The cards, and lines and routes, in each language and the pseudo-language. */
+for (const [group, screensOf] of Object.entries({ cards, lines })) for (const lang of ["de", "fr", "es", "xx"])
+  suite.add(`${group}-${lang}`, async () => {
     const p = await open(`?lang=${lang}`);
-    for (const [name, screen] of Object.entries(await cards(p, lang))) {
+    for (const [name, screen] of Object.entries(await screensOf(p, lang))) {
       check(`${lang}, ${name}: nothing cut off or pushed out at 360 px`, screen.said.length > 0 && screen.tight.length === 0, screen.tight.join(" | "));
       check(`${lang}, ${name}: every {name} filled in`, !screen.said.some((x) => /[{}]/.test(x)), screen.said.filter((x) => /[{}]/.test(x)).join(" | "));
       if (lang === "xx") check(`${name}: no English left`, englishLeft(screen).length === 0, englishLeft(screen).join(" | "));

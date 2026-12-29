@@ -12,14 +12,14 @@ import { legFromCursor, runsLength, viaLegs, type LegStop, type PathRun } from "
 
 /** The lines' colours, in the order new lines take them: bright toy paints, apart from track, grass and roofs. */
 export const LINE_COLOURS: readonly { colour: string; name: string }[] = [
-  { colour: "#e0533d", name: "Red" },
-  { colour: "#2f6db5", name: "Blue" },
-  { colour: "#e6b52c", name: "Yellow" },
-  { colour: "#3c9a5f", name: "Green" },
-  { colour: "#8a4fb5", name: "Purple" },
-  { colour: "#e07b2e", name: "Orange" },
-  { colour: "#2fa3b5", name: "Teal" },
-  { colour: "#c2457a", name: "Pink" },
+  { colour: "#e0533d", name: "Red" }, // not shown: line-name.ts says it
+  { colour: "#2f6db5", name: "Blue" }, // not shown: line-name.ts says it
+  { colour: "#e6b52c", name: "Yellow" }, // not shown: line-name.ts says it
+  { colour: "#3c9a5f", name: "Green" }, // not shown: line-name.ts says it
+  { colour: "#8a4fb5", name: "Purple" }, // not shown: line-name.ts says it
+  { colour: "#e07b2e", name: "Orange" }, // not shown: line-name.ts says it
+  { colour: "#2fa3b5", name: "Teal" }, // not shown: line-name.ts says it
+  { colour: "#c2457a", name: "Pink" }, // not shown: line-name.ts says it
 ];
 
 /** The line this engine runs, if any. */

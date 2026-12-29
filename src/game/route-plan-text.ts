@@ -1,4 +1,5 @@
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy";
+import { mid, tr } from "../i18n";
+import { goodsName, GOODS_ICON, type CargoKind } from "../economy";
 
 /** One stop's plan (`Economy.routePlan`): what a train on the line picks up and drops there. */
 export interface StopPlan {
@@ -14,7 +15,7 @@ export function planIcons(p: StopPlan): string {
 
 /** A stop tapped, in words: "Picks up planks · Drops logs", or that it does neither. */
 export function planWords(p: StopPlan): string {
-  const list = (ks: readonly CargoKind[]) => ks.map((k) => CARGO[k].label.toLowerCase()).join(", ");
-  const parts = [p.picks.length ? `Picks up ${list(p.picks)}` : "", p.drops.length ? `Drops ${list(p.drops)}` : ""].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "Picks up and drops nothing here";
+  const list = (ks: readonly CargoKind[]) => ks.map((k) => mid(goodsName(k))).join(", ");
+  const parts = [p.picks.length ? tr("Picks up {goods}", { goods: list(p.picks) }) : "", p.drops.length ? tr("Drops {goods}", { goods: list(p.drops) }) : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : tr("Picks up and drops nothing here");
 }

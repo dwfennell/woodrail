@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import { CARGO, goodsName, CARGO_KINDS, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { isStore, pilesOf, RECIPES } from "../economy/economy";
 import type { TownStatus } from "./towns";
@@ -69,7 +70,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
   // (The lines calling at a depot, as pegs on its label.)
   const linesAt = (depotId: number | undefined): Pick<MapMarker, "lines" | "lineNames"> => {
     const c = depotId === undefined ? undefined : calls.get(depotId);
-    return c && c.length > 0 ? { lines: c.map((l) => l.colour), lineNames: c.map((l) => l.name) } : {};
+    return c && c.length > 0 ? { lines: c.map((l) => l.colour), lineNames: c.map((l) => lineLabel(l.name)) } : {};
   };
   for (const t of world.landscape.towns) {
     const s = statusOf(t.id);
