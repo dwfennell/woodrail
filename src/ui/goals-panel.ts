@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { say, tr } from "../i18n";
 import { dateText } from "../game/calendar";
 import { EXPLAINER_TITLES, type ExplainerId } from "./explainer-keys";
 import { GOALS, type Goal, type GoalProgress } from "../game/goals";
@@ -496,7 +496,7 @@ export class GoalsPanel {
                 .map((k) => `<span title="${escapeHtml(CARGO[k as CargoKind].label)}">${st.goods[k]} ${GOODS_ICON[k as CargoKind]}</span>`)
                 .join(" ") + (st.riders ? ` <span>🧑 ${ridersWords(st.riders)}</span>` : "");
               const cls = i < v.done ? "done" : i === v.done && v.town ? "now" : "";
-              return `<li class="${cls}"><b>${i < v.done ? "✓ " : ""}${escapeHtml(st.name)}</b> <span class="ach-goods">${goods}</span></li>`;
+              return `<li class="${cls}"><b>${i < v.done ? "✓ " : ""}${escapeHtml(say(st.name))}</b> <span class="ach-goods">${goods}</span></li>`;
             })
             .join("")}</ol>${v.town ? `<button class="chip text ach-show" data-id="${v.id}">Show me the site</button>` : cityList(v)}`
         : "";

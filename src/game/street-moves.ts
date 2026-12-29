@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { FEAT_BUILDING, FEAT_NONE, FEAT_STATION, SURF_GRASS, SURF_ROAD, SURF_TOWN, type Building, type Landscape, type Town } from "../landscape";
 import { pieceForEdges } from "../roads/pieces";
 import { MAX_REACH } from "./town-growth";
@@ -168,28 +169,28 @@ export function streetMoveMessage(reason: StreetMoveBlock): string {
   switch (reason) {
     case "other-town":
     case "not-town":
-      return "A street stays in its own town";
+      return tr("A street stays in its own town");
     case "no-join":
-      return "A street joins onto the town's streets";
+      return tr("A street joins onto the town's streets");
     case "faces":
-      return "A house faces this street: move the house first";
+      return tr("A house faces this street: move the house first");
     case "station":
-      return "That's the station";
+      return tr("That's the station");
     case "building":
-      return "There's a house there";
+      return tr("There's a house there");
     case "street":
-      return "There's a street there already";
+      return tr("There's a street there already");
     case "track":
-      return "There's track in the way";
+      return tr("There's track in the way");
     case "prop":
-      return "Something's standing there";
+      return tr("Something's standing there");
     case "uneven":
-      return "The ground isn't level there";
+      return tr("The ground isn't level there");
     case "station-way":
-      return "That's the way into the station";
+      return tr("That's the way into the station");
     case "cut-off":
-      return "That would shut something in";
+      return tr("That would shut something in");
     default:
-      return "A street goes on one of its town's greens";
+      return tr("A street goes on one of its town's greens");
   }
 }

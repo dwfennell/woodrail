@@ -260,7 +260,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       audio.refuse();
     };
     // (Nor does an undo or redo put track back through what a town has built since.)
-    ed.refusePiece = (p) => (townOnTrack(game.landscape, p.type, p.flipped, p.pose, p.y) ? TOWN_MOVED_ON : null);
+    ed.refusePiece = (p) => (townOnTrack(game.landscape, p.type, p.flipped, p.pose, p.y) ? say(TOWN_MOVED_ON) : null);
     // An undo or redo refused: it would take up or move track a train is on (and derail it).
     ed.onTrainOn = () => {
       hud.toast(TRAIN_ON_TRACK);

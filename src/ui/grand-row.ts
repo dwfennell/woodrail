@@ -1,6 +1,7 @@
 import { goodsName, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
 import { grandOf, ridersWords, type GrandTile } from "../game/grand";
+import { say, tr } from "../i18n";
 import { el } from "./dom";
 
 /** What the Projects pane's buttons do. */
@@ -33,14 +34,14 @@ function pegs(t: GrandTile): HTMLElement {
   const done = doneOf(t);
   const s = el("span", "grand-pips");
   for (let i = 0; i < g.stages.length; i++) s.append(el("i", i < done ? "done" : i === done && t.state === "building" ? "now" : ""));
-  s.title = `${done} of ${g.stages.length} stages done`;
+  s.title = tr("{done} of {of} stages done", { done, of: g.stages.length });
   return s;
 }
 
 /** The mark on a project's row: its price stamped, or what stands in its way. */
 function rowMark(t: GrandTile): HTMLElement {
   if (t.state === "build" || t.state === "short") return el("span", `grand-price${t.state === "short" ? " short" : ""}`, `${t.coins} 🪙`);
-  return el("span", `grand-mark ${t.state}`, t.state === "earned" ? "🥇 Earned" : t.state === "building" ? "Under way" : t.state === "elsewhere" ? "In another town" : t.note);
+  return el("span", `grand-mark ${t.state}`, t.state === "earned" ? tr("🥇 Earned") : t.state === "building" ? tr("Under way") : t.state === "elsewhere" ? tr("In another town") : t.note);
 }
 
 /** A project's ticket: its reward first, each stage with its goods (the one under way, what's come), and its button. */
@@ -56,7 +57,7 @@ function ticket(t: GrandTile, ring: boolean, on: GrandActions): HTMLElement {
   g.stages.forEach((st, i) => {
     const now = i === done && t.state === "building";
     const li = el("li", i < done ? "done" : now ? "now" : "");
-    li.append(el("i", "grand-stage-mark"), el("span", "grand-stage-name", `${i + 1}. ${st.name.replace(/^The /, "the ").replace(/^./, (c) => c.toUpperCase())}`));
+    li.append(el("i", "grand-stage-mark"), el("span", "grand-stage-name", `${i + 1}. ${say(st.name)}`));
     if (now && t.stage) {
       const got = goodsSpan(t.stage.goods, t.stage.got);
       // (Grand Central's last: riders by train getting on or off at the city's station, a count, not goods.)
@@ -76,8 +77,8 @@ function ticket(t: GrandTile, ring: boolean, on: GrandActions): HTMLElement {
   box.append(list);
   const foot = el("div", "grand-foot");
   if (t.state === "build") {
-    foot.append(el("span", "grand-foot-note", "Trains bring each stage's goods to this city's station"));
-    const b = el("button", `place-btn grand-start${ring ? " ringed" : ""}`, `Start · ${t.coins} 🪙`);
+    foot.append(el("span", "grand-foot-note", tr("Trains bring each stage's goods to this city's station")));
+    const b = el("button", `place-btn grand-start${ring ? " ringed" : ""}`, tr("Start · {coins} 🪙", { coins: t.coins }));
     b.type = "button";
     b.dataset.grand = t.id;
     b.addEventListener("click", (e) => {
@@ -86,8 +87,8 @@ function ticket(t: GrandTile, ring: boolean, on: GrandActions): HTMLElement {
     });
     foot.append(b);
   } else if (t.state === "building" || t.state === "earned") {
-    foot.append(el("span", `grand-foot-note${t.next ? " grand-next" : ""}`, t.state === "earned" ? "🥇 Earned: its reward holds for good" : (t.next ?? "Trains bring this stage's goods to the station")));
-    const b = el("button", "chip text grand-show", "Show the site");
+    foot.append(el("span", `grand-foot-note${t.next ? " grand-next" : ""}`, t.state === "earned" ? tr("🥇 Earned: its reward holds for good") : (t.next ?? tr("Trains bring this stage's goods to the station"))));
+    const b = el("button", "chip text grand-show", tr("Show the site"));
     b.type = "button";
     b.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -122,7 +123,7 @@ function rowOf(t: GrandTile, on: GrandActions): HTMLElement {
 export function drawGrandRow(box: HTMLElement, tiles: readonly GrandTile[], picked: string, ring: boolean, on: GrandActions): void {
   const sec = el("div", "places-sec grand-sec");
   sec.dataset.section = "grand";
-  sec.append(el("p", "places-sub", "Big builds for a City ★, one of each on the map. Pick one: trains bring its goods in stages, and finishing it gives a reward that lasts."));
+  sec.append(el("p", "places-sub", tr("Big builds for a City ★, one of each on the map. Pick one: trains bring its goods in stages, and finishing it gives a reward that lasts.")));
   const shown = tiles.find((t) => t.id === picked) ?? tiles[0];
   if (shown) sec.append(ticket(shown, ring, on));
   const rows = el("div", "grand-rows");

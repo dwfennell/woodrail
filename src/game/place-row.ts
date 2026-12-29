@@ -1,3 +1,4 @@
+import { mid, say, tr } from "../i18n";
 import { kindsOf, type Bag } from "../economy/goods";
 import type { Town } from "../landscape";
 import { canResearch, coinsShort } from "./research";
@@ -72,14 +73,14 @@ export interface PlaceRowView {
  */
 export function smileLine(town: Town, smiles: number, cap = smileCap(town)): string {
   const each = Math.round(SMILE_CUT * 100);
-  if (smiles === 0) return `Each 😊 place means ${town.name} grows on ${each}% fewer goods. Room for ${cap}.`;
+  if (smiles === 0) return tr("Each 😊 place means {town} grows on {n}% fewer goods. Room for {cap}.", { town: town.name, n: each, cap });
   const cut = Math.round(SMILE_CUT * smiles * 100);
-  const room = smiles < cap ? ` Room for ${cap - smiles} more.` : cap < MOST_SMILES ? " Full: a hospital or clock tower makes room." : " The most a town can have.";
-  return `${smiles} 😊: ${town.name} grows on ${cut}% fewer goods.${room}`;
+  const room = smiles < cap ? tr("Room for {n} more.", { n: cap - smiles }) : cap < MOST_SMILES ? tr("Full: a hospital or clock tower makes room.") : tr("The most a town can have.");
+  return `${tr("{smiles} 😊: {town} grows on {n}% fewer goods.", { smiles, town: town.name, n: cut })} ${room}`;
 }
 
 /** The town level's name for a "when it's a city" note. */
-const levelName = (n: number): string => townLevel(n).name.toLowerCase();
+const levelName = (n: number): string => mid(say(townLevel(n).name));
 
 /** One tile's state for a building place (not a treat). */
 function placeState(world: World, p: Progress, town: Town, level: number, place: Place, have: Set<string>, onMap: Map<string, number>): PlaceState | null {
@@ -108,26 +109,26 @@ const visitorTop = (place: Place): number => {
  * more than a visitor place already standing says so: build it in another town (tech tree audit 2026-12-04, #6).
  */
 export function visitorBlurb(place: Place, have: ReadonlySet<string>): string {
-  if (!place.visitors || have.has(place.id)) return place.blurb;
+  if (!place.visitors || have.has(place.id)) return say(place.blurb);
   let best: Place | undefined;
   for (const id of have) {
     const other = placeOf(id);
     if (other?.visitors && visitorTop(other) >= visitorTop(place) && (!best || visitorTop(other) > visitorTop(best))) best = other;
   }
-  return best ? `${place.blurb} Only a town's best counts: its ${best.name} pays as much.` : place.blurb;
+  return best ? `${say(place.blurb)} ${tr("Only a town's best counts: its {place} pays as much.", { place: say(best.name) })}` : say(place.blurb);
 }
 
 const NOTES: Record<PlaceState, (place: Place) => string> = {
-  built: () => "✓ Built",
-  building: () => "On its way",
-  "waiting-room": () => "Waiting for room",
-  build: (pl) => `Build · ${pl.coins} 🪙`,
-  short: (pl) => `Needs ${pl.coins} 🪙`,
-  saving: () => "Research first",
-  busy: () => "After the one being built",
-  elsewhere: () => "One per map: built",
-  level: (pl) => `When it's a ${levelName(pl.level)}`,
-  research: () => "🔒 Research it at the school",
+  built: () => tr("✓ Built"),
+  building: () => tr("On its way"),
+  "waiting-room": () => tr("Waiting for room"),
+  build: (pl) => tr("Build · {coins} 🪙", { coins: pl.coins }),
+  short: (pl) => tr("Needs {coins} 🪙", { coins: pl.coins }),
+  saving: () => tr("Research first"),
+  busy: () => tr("After the one being built"),
+  elsewhere: () => tr("One per map: built"),
+  level: (pl) => tr("When it's a {level}||a town's level: a village, a town, a city ★", { level: levelName(pl.level) }),
+  research: () => tr("🔒 Research it at the school"),
 };
 
 /**
@@ -149,15 +150,15 @@ export function placeRow(world: World, p: Progress, town: Town, level: number): 
     if (needsHall && place.id !== TOWN_HALL) continue;
     const state = placeState(world, p, town, level, place, have, onMap);
     if (state === null) continue;
-    tiles.push({ id: place.id, name: place.name, icon: place.icon, blurb: visitorBlurb(place, have), state, coins: place.coins, goods: place.goods, note: NOTES[state](place) });
+    tiles.push({ id: place.id, name: say(place.name), icon: place.icon, blurb: visitorBlurb(place, have), state, coins: place.coins, goods: place.goods, note: NOTES[state](place) });
   }
   let treats: PlaceTile[] | null = null;
   const price = treatPrice(treatsOnMap(world.landscape));
   if (p.bestLevel >= TREATS_OPEN_LEVEL) {
     treats = TREATS.map((t) => {
       const state: PlaceState = have.has(t.id) ? "built" : level < t.level ? "level" : coinsShort(p) > 0 ? "saving" : p.coins < price ? "short" : "build";
-      const note = state === "built" ? "✓ Bought" : state === "build" ? `Buy · ${price} 🪙` : state === "short" ? `Needs ${price} 🪙` : NOTES[state](t);
-      return { id: t.id, name: t.name, icon: t.icon, blurb: t.blurb, state, coins: price, goods: {}, note };
+      const note = state === "built" ? tr("✓ Bought") : state === "build" ? tr("Buy · {coins} 🪙", { coins: price }) : state === "short" ? tr("Needs {coins} 🪙", { coins: price }) : NOTES[state](t);
+      return { id: t.id, name: say(t.name), icon: t.icon, blurb: say(t.blurb), state, coins: price, goods: {}, note };
     });
   }
   return {
@@ -165,7 +166,7 @@ export function placeRow(world: World, p: Progress, town: Town, level: number): 
     cap,
     smileLine: smileLine(town, smiles, cap),
     needsHall,
-    plan: planned && planPlace ? { id: planned.id, name: planPlace.name, icon: planPlace.icon, goods: planPlace.goods, got: { ...planned.got }, stuck: planDone(planned) } : null,
+    plan: planned && planPlace ? { id: planned.id, name: say(planPlace.name), icon: planPlace.icon, goods: planPlace.goods, got: { ...planned.got }, stuck: planDone(planned) } : null,
     tiles,
     treats,
     treatPrice: price,

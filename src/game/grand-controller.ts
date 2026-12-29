@@ -17,6 +17,7 @@ import {
   giveExhibition,
   planIn,
   plansOf,
+  stageInside,
   type GrandEvent,
   GRAND_LEVEL,
   earned as isEarned, grandOf,
@@ -254,7 +255,7 @@ export class GrandController {
       });
       if (r !== "started") return audio.refuse();
       this.grandStarted(town, id);
-      hud.toast(`🚉 Grand Central is in the tray, Industries tab, Stations: place it by ${town.name}'s line and put it on a line. Tap to see it`, true, 8000, () => hud.openTray("industries", "Stations"));
+      hud.toast(tr("🚉 Grand Central is in the tray, Industries tab, Stations: place it by {town}'s line and put it on a line. Tap to see it", { town: town.name }), true, 8000, () => hud.openTray("industries", "Stations"));
       return;
     }
     if (this.siting) this.endSiting(true);
@@ -264,7 +265,7 @@ export class GrandController {
       await this.grandModels(id);
     } catch {
       if (tapped !== this.startsTapped) return;
-      hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
+      hud.toast(tr("Couldn't load the plans just now. Try again in a moment"), false, 3200);
       return;
     }
     if (tapped !== this.startsTapped) return;
@@ -273,7 +274,7 @@ export class GrandController {
     const fp = this.siteFootprint(id);
     const pose = fp ? siteSpot(game.world, town, fp, game.propLibrary.footprint) : null;
     if (!pose || !fp) {
-      hud.toast(`No room by ${town.name} for the ${g.name}: it needs a big clear, level space near the station`, false, 4200);
+      hud.toast(tr("No room by {town} for the {project}: it needs a big clear, level space near the station", { town: town.name, project: say(g.name) }), false, 4200);
       audio.refuse();
       return;
     }
@@ -285,7 +286,7 @@ export class GrandController {
     interaction.sitePending = prop.id;
     game.propsChanged();
     hud.hideCards();
-    this.siteBar.show(g.icon, g.name, town.name, g.coins);
+    this.siteBar.show(g.icon, say(g.name), town.name, g.coins);
     this.frameSite(prop.id, fp);
     audio.tap();
   }
@@ -298,7 +299,7 @@ export class GrandController {
       await Promise.all([0, g.stages.length].flatMap((k) => [siteAsset(g, k), `${BRIDGE_SPAN}-${k}`]).map((a) => game.propLibrary.load(a)));
     } catch {
       if (tapped !== this.startsTapped) return;
-      hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
+      hud.toast(tr("Couldn't load the plans just now. Try again in a moment"), false, 3200);
       return;
     }
     if (tapped !== this.startsTapped) return;
@@ -326,7 +327,7 @@ export class GrandController {
     interaction.sitePending = prop.id;
     this.layParts(at);
     hud.hideCards();
-    this.siteBar.show(g.icon, g.name, town.name, g.coins, true);
+    this.siteBar.show(g.icon, say(g.name), town.name, g.coins, true);
     this.frameSite(prop.id, bridgeFootprint(at.spans));
     audio.tap();
   }
@@ -392,7 +393,7 @@ export class GrandController {
     });
     if (r !== "started") {
       const coins = g.coins;
-      hud.toast(progress.coins < coins ? `The ${g.name} needs ${coins} 🪙` : `The ${g.name} can't be started just now`, false, 3200);
+      hud.toast(progress.coins < coins ? tr("The {project} needs {coins} 🪙", { project: say(g.name), coins }) : tr("The {project} can't be started just now", { project: say(g.name) }), false, 3200);
       audio.refuse();
       return;
     }
@@ -415,8 +416,8 @@ export class GrandController {
     const { game, hud, audio } = this.host;
     const g = grandOf(id)!;
     hud.setCoins(this.host.progress().coins);
-    hud.toast(`${g.icon} The ${g.name} is planned for ${town.name}! Trains bring each stage's goods to its station`, true, 4200, () => this.showSite(id, town.id));
-    this.host.note({ kind: "milestone", text: `${g.icon} ${town.name} starts the ${g.name}`, place: this.grandPlace(id, town.id) ?? undefined }, 4200, true);
+    hud.toast(`${g.icon} ${tr("The {project} is planned for {town}! Trains bring each stage's goods to its station", { project: say(g.name), town: town.name })}`, true, 4200, () => this.showSite(id, town.id));
+    this.host.note({ kind: "milestone", text: `${g.icon} ${tr("{town} starts the {project}", { town: town.name, project: say(g.name) })}`, place: this.grandPlace(id, town.id) ?? undefined }, 4200, true);
     audio.tap();
     this.host.checkGoals(false);
     this.host.scheduleSave();
@@ -454,7 +455,7 @@ export class GrandController {
     }
     if (!best) return;
     this.host.flyTo({ x: best.centre.x, z: best.centre.z });
-    if (bestLevel < GRAND_LEVEL) hud.toast(`${best.name} is a ${statusOf(game.world, best.id).name}: grow a town into a City ★ to start a grand project`, false, 4200);
+    if (bestLevel < GRAND_LEVEL) hud.toast(tr("{town} is a {level}: grow a town into a City ★ to start a grand project", { town: best.name, level: say(statusOf(game.world, best.id).name) }), false, 4200);
     else {
       const station = game.economy.depotAtPiece(game.stations.get(best.id) ?? -1);
       if (station) interaction.openDepotCard(station.id);
@@ -524,7 +525,7 @@ export class GrandController {
       const at = this.grandPlace(e.id, e.townId) ?? undefined;
       if (e.kind === "stage") {
         const next = g.stages[e.stage];
-        this.host.note({ kind: "milestone", text: `${g.icon} ${g.name}: ${g.stages[e.stage - 1].name.replace(/^The /, "the ")} done! Next, ${next.name.replace(/^The /, "the ")}`, place: at }, 4200);
+        this.host.note({ kind: "milestone", text: `${g.icon} ${tr("{project}: {stage} done! Next, {next}", { project: say(g.name), stage: stageInside(g.stages[e.stage - 1].name), next: stageInside(next.name) })}`, place: at }, 4200);
         game.flourishes.add(game.landscapeView.flash(town ? [town.id] : []));
         audio.news("goal");
       } else this.grandEarned(e, at);
@@ -558,7 +559,7 @@ export class GrandController {
       if (e.local) for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
       else {
         grantRoyal(game.world, progress, ROYAL_GIFT);
-        hud.toast("👑 The Royal shed is in the tray, Industries tab, Stations: lay it by a line and the Royal Train stands inside, coupled. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
+        hud.toast(tr("👑 The Royal shed is in the tray, Industries tab, Stations: lay it by a line and the Royal Train stands inside, coupled. Tap to see it"), true, 6000, () => hud.openTray("industries", "Stations"));
       }
       // (Gifts' tiles show once they're owned: the tray's shown items worked out again.)
       hud.trayLearned();
@@ -566,7 +567,7 @@ export class GrandController {
     // The Flyer the same way: its engine and carriages into the toy box, and a tap to where they are.
     if (id === "flyer") {
       for (const [thing, n] of FLYER_GIFT) progress.add(thing, n);
-      hud.toast("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it", true, 6000, () => hud.openTray("trains"));
+      hud.toast(tr("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it"), true, 6000, () => hud.openTray("trains"));
       hud.trayLearned();
     }
     // The bridge is open: the plot it lands on is the map's, its track laid over the sea.
@@ -585,9 +586,9 @@ export class GrandController {
       hud.toast(trn(n, "🦕 Your sticker brings {coins} coins a month. Tap to see your sticker book", "🦕 Your {n} stickers bring {coins} coins a month. Tap to see your sticker book", { coins: n * MUSEUM_COINS }), true, 6000, () => goalsPanel.openStickers());
     }
     const town = game.landscape.towns.find((t) => t.id === e.townId);
-    const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
+    const day = e.local ? `${tr("{town}'s {project} is finished!", { town: town?.name ?? tr("The city"), project: say(g.name) })} ${say(g.local)}` : say(g.day);
     this.host.note({ kind: "milestone", text: `🥇 ${day}`, place: at }, 6000, true);
-    hud.toast(`🥇 ${day}! (Achievements)`, true, 6000, () => goalsPanel.openAchievements(id));
+    hud.toast(tr("🥇 {day}! (Achievements)||the sentence said on its day, and where it's listed", { day }), true, 6000, () => goalsPanel.openAchievements(id));
     game.flourishes.add(game.landscapeView.flash(e.local ? [e.townId] : game.landscape.towns.map((t) => t.id)));
     if (at) this.host.flyTo(at);
     audio.news("grew");
@@ -603,7 +604,7 @@ export class GrandController {
     if (t.coins > 0) {
       progress.coins += t.coins;
       hud.setCoins(progress.coins);
-      this.host.note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: this.grandPlace("ferris-wheel") ?? undefined, format: (n) => `🎡 The wheel's tickets: +${n} coins` });
+      this.host.note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: this.grandPlace("ferris-wheel") ?? undefined, format: (n) => tr("🎡 The wheel's tickets: +{n} coins", { n }) });
       this.host.scheduleSave("progress");
     }
     const m = museumVisitors(game.world, this.host.stickers(), this.museumPaidTo, months);
@@ -631,7 +632,7 @@ export class GrandController {
       this.fairTold = months;
       for (const fair of fairs) {
         const town = game.landscape.towns.find((x) => x.id === fair);
-        if (town) this.host.note({ kind: "milestone", text: `🎡 Fair week in ${town.name}! Crowds come by train all July`, place: { x: town.centre.x, z: town.centre.z } }, 4200);
+        if (town) this.host.note({ kind: "milestone", text: tr("🎡 Fair week in {town}! Crowds come by train all July", { town: town.name }), place: { x: town.centre.x, z: town.centre.z } }, 4200);
       }
     }
   }

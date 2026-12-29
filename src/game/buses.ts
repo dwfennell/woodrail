@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { DepotState } from "../economy";
 import { SURF_ROAD } from "../landscape";
 import { roadAt } from "../roads/graph";
@@ -227,11 +228,12 @@ export class Buses {
     if (run && this.busOf(d.id)) {
       const bus = this.busOf(d.id)!;
       const riders = (bus.data as BusTrip).riders;
-      return `Bus from ${name(run.townId)}: brings people to your trains${riders > 0 ? ` (${riders} on board)` : ""}`;
+      const town = name(run.townId);
+      return riders > 0 ? tr("Bus from {town}: brings people to your trains ({n} on board)", { town, n: riders }) : tr("Bus from {town}: brings people to your trains", { town });
     }
     if (d.role === "town") {
       const to = this.runFrom(d.townId);
-      if (to) return `Bus to ${name(w.economy.depot(to.depotId)?.townId ?? -1)} station`;
+      if (to) return tr("Bus to {town} station", { town: name(w.economy.depot(to.depotId)?.townId ?? -1) });
     }
     return null;
   }

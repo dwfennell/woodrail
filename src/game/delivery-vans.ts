@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { GOODS_ICON, type CargoKind, type DepotState } from "../economy";
 import { kindsOf, total, type Bag } from "../economy/goods";
 import { SURF_ROAD } from "../landscape";
@@ -278,13 +279,17 @@ export class DeliveryVans {
       const words = (bag: Bag) => kindsOf(bag).filter((k) => bag[k]! > 0).map((k) => `${bag[k]} ${GOODS_ICON[k]}`).join(" ");
       const waiting: Bag = {};
       for (const k of kindsOf(yard)) waiting[k] = yard[k]! - (aboard[k] ?? 0);
-      const on = total(aboard) > 0 ? `: on its way with ${words(aboard)}` : "";
-      const wait = total(waiting) > 0 ? `${on ? "," : ":"} ${words(waiting)} waiting` : "";
-      return `Van to ${name(run.townId)} (off the line)${on}${wait}`;
+      const town = name(run.townId);
+      if (total(aboard) > 0) {
+        return total(waiting) > 0
+          ? tr("Van to {town} (off the line): on its way with {goods}, {more} waiting", { town, goods: words(aboard), more: words(waiting) })
+          : tr("Van to {town} (off the line): on its way with {goods}", { town, goods: words(aboard) });
+      }
+      return total(waiting) > 0 ? tr("Van to {town} (off the line): {goods} waiting", { town, goods: words(waiting) }) : tr("Van to {town} (off the line)", { town });
     }
     if (d.role === "town") {
       const to = this.runTo(d.townId);
-      if (to) return `Goods by van from ${name(this.host.world.economy.depot(to.depotId)?.townId ?? -1)}`;
+      if (to) return tr("Goods by van from {town}", { town: name(this.host.world.economy.depot(to.depotId)?.townId ?? -1) });
     }
     return null;
   }

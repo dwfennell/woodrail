@@ -1,3 +1,4 @@
+import { type Msg, msg } from "../i18n";
 import type { CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
 import type { Landscape, Town } from "../landscape";
@@ -30,7 +31,7 @@ export interface Visitors {
 
 export interface Place {
   readonly id: string;
-  readonly name: string;
+  readonly name: Msg;
   readonly icon: string;
   readonly kind: PlaceKind;
   /** The blueprint that unlocks it (none: a treat, unlocked by the town's level). */
@@ -38,7 +39,7 @@ export interface Place {
   /** The town's level it needs (0 a hamlet, 1 a village, 2 a town, 3 a city, 4 City ★…). */
   readonly level: number;
   /** What it does, in a line, for its tile. */
-  readonly blurb: string;
+  readonly blurb: Msg;
   /** Coins, paid as it's chosen. */
   readonly coins: number;
   /** Goods it's built from, brought by train to the town (none: it goes up at once). */
@@ -73,30 +74,30 @@ export const treatPrice = (onMap: number): number => 100 + 50 * onMap;
 
 export const PLACES: readonly Place[] = [
   // Town life
-  { id: "town-hall", name: "Town hall", icon: "🏛️", kind: "civic", tech: "town-hall", level: 2, blurb: "Plan this town's places.", coins: 60, goods: { planks: 6 }, opensFree: "bldg-town-hall", models: { four: ["bldg-town-hall"], two: ["bldg-town-hall"], one: [] } },
-  { id: "fire-station", name: "Fire station", icon: "🔥", kind: "civic", tech: "fire-station", level: 2, blurb: "Keeps the town safe. +1 😊", coins: 120, goods: { planks: 5, stone: 3 }, smile: true, opensFree: "bldg-fire-station", models: { two: ["bldg-fire-station"], one: ["bldg-fire-station"] } },
-  { id: "police", name: "Police station", icon: "🌟", kind: "civic", tech: "police", level: 2, blurb: "Friendly faces on the corner. +1 😊", coins: 120, goods: { planks: 5, stone: 3 }, smile: true, opensFree: "bldg-police-station", models: { two: ["bldg-police-station"], one: ["bldg-police-station"] } },
-  { id: "hospital", name: "Hospital", icon: "🏥", kind: "civic", tech: "hospital", level: 3, blurb: "Doctors for the whole town. +1 😊, and room for one more.", coins: 200, goods: { stone: 5, planks: 4 }, smile: true, raisesCap: true, opensFree: "bldg-hospital", models: { four: ["bldg-hospital"], two: ["bldg-hospital"], one: ["bldg-hospital"] } },
-  { id: "bank", name: "Bank", icon: "🪙", kind: "civic", tech: "bank", level: 3, blurb: "Land and lowering hills cost a quarter less.", coins: 300, goods: { stone: 8 }, onePerMap: true, models: { two: ["bldg-post-office"], one: [] } },
-  { id: "museum", name: "Museum", icon: "🖼️", kind: "civic", tech: "museum", level: 3, blurb: "Visitors all year: riders pay ×1.5.", coins: 300, goods: { stone: 6, planks: 4 }, onePerMap: true, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-library"], one: ["bldg-library"] } },
-  { id: "clock-tower", name: "Clock tower", icon: "⏱️", kind: "civic", tech: "clock-tower", level: 3, blurb: "The whole town keeps time. +1 😊, and room for one more.", coins: 200, goods: { stone: 4, iron: 3 }, smile: true, raisesCap: true, models: { two: ["bldg-station-clock"], one: ["bldg-station-clock"] } },
+  { id: "town-hall", name: msg("Town hall"), icon: "🏛️", kind: "civic", tech: "town-hall", level: 2, blurb: msg("Plan this town's places."), coins: 60, goods: { planks: 6 }, opensFree: "bldg-town-hall", models: { four: ["bldg-town-hall"], two: ["bldg-town-hall"], one: [] } },
+  { id: "fire-station", name: msg("Fire station"), icon: "🔥", kind: "civic", tech: "fire-station", level: 2, blurb: msg("Keeps the town safe. +1 😊"), coins: 120, goods: { planks: 5, stone: 3 }, smile: true, opensFree: "bldg-fire-station", models: { two: ["bldg-fire-station"], one: ["bldg-fire-station"] } },
+  { id: "police", name: msg("Police station"), icon: "🌟", kind: "civic", tech: "police", level: 2, blurb: msg("Friendly faces on the corner. +1 😊"), coins: 120, goods: { planks: 5, stone: 3 }, smile: true, opensFree: "bldg-police-station", models: { two: ["bldg-police-station"], one: ["bldg-police-station"] } },
+  { id: "hospital", name: msg("Hospital"), icon: "🏥", kind: "civic", tech: "hospital", level: 3, blurb: msg("Doctors for the whole town. +1 😊, and room for one more."), coins: 200, goods: { stone: 5, planks: 4 }, smile: true, raisesCap: true, opensFree: "bldg-hospital", models: { four: ["bldg-hospital"], two: ["bldg-hospital"], one: ["bldg-hospital"] } },
+  { id: "bank", name: msg("Bank"), icon: "🪙", kind: "civic", tech: "bank", level: 3, blurb: msg("Land and lowering hills cost a quarter less."), coins: 300, goods: { stone: 8 }, onePerMap: true, models: { two: ["bldg-post-office"], one: [] } },
+  { id: "museum", name: msg("Museum"), icon: "🖼️", kind: "civic", tech: "museum", level: 3, blurb: msg("Visitors all year: riders pay ×1.5."), coins: 300, goods: { stone: 6, planks: 4 }, onePerMap: true, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-library"], one: ["bldg-library"] } },
+  { id: "clock-tower", name: msg("Clock tower"), icon: "⏱️", kind: "civic", tech: "clock-tower", level: 3, blurb: msg("The whole town keeps time. +1 😊, and room for one more."), coins: 200, goods: { stone: 4, iron: 3 }, smile: true, raisesCap: true, models: { two: ["bldg-station-clock"], one: ["bldg-station-clock"] } },
   // Leisure and sports
-  { id: "park", name: "Park", icon: "🌳", kind: "leisure", tech: "park", level: 2, blurb: "A bandstand and trees. +1 😊", coins: 80, goods: { planks: 4 }, smile: true, models: { two: ["scene-bandstand"], one: [] } },
-  { id: "sports-field", name: "Sports field", icon: "⚽", kind: "leisure", tech: "sports-field", level: 2, blurb: "Matches in spring and autumn. +1 😊", coins: 120, goods: { planks: 5 }, smile: true, visitors: { factor: 1, season: "spring-autumn", peak: 1.5 }, models: { two: ["scene-bunting"], one: ["scene-flagpole"] } },
-  { id: "swimming", name: "Swimming baths", icon: "🌊", kind: "leisure", tech: "swimming", level: 2, blurb: "Visitors all year. +1 😊", coins: 240, goods: { stone: 5, planks: 3 }, smile: true, visitors: { factor: 1.5, season: "all" }, models: { two: ["scene-lily-pond"], one: ["scene-lily-pond"] } },
-  { id: "cinema", name: "Cinema", icon: "🎬", kind: "leisure", tech: "cinema", level: 2, blurb: "Visitors, most in winter (×2).", coins: 200, goods: { planks: 5, stone: 3 }, visitors: { factor: 1.5, season: "winter", peak: 2 }, models: { two: ["bldg-toy-shop"], one: ["bldg-toy-shop"] } },
-  { id: "theatre", name: "Theatre", icon: "🎭", kind: "leisure", tech: "theatre", level: 3, blurb: "Visitors all year: riders pay ×2.", coins: 260, goods: { planks: 6, stone: 4 }, visitors: { factor: 2, season: "all" }, models: { four: ["bldg-castle-gate"], two: ["bldg-cafe"], one: [] } },
-  { id: "beach", name: "Beach and pier", icon: "🏖️", kind: "leisure", tech: "beach", level: 2, blurb: "Day trippers in summer (×2).", coins: 160, goods: { planks: 6 }, visitors: { factor: 1, season: "summer", peak: 2 }, models: { two: ["scene-beach"], one: [] } },
-  { id: "sailing", name: "Sailing club", icon: "⛵", kind: "leisure", tech: "sailing", level: 2, blurb: "Regattas in summer (×2).", coins: 180, goods: { planks: 6 }, visitors: { factor: 1, season: "summer", peak: 2 }, models: { two: ["bldg-lighthouse"], one: ["bldg-lighthouse"] } },
-  { id: "golf", name: "Golf course", icon: "⛳", kind: "leisure", tech: "golf", level: 3, blurb: "Visitors who pay first-class fares (×2).", coins: 300, goods: { planks: 5, stone: 3 }, visitors: { factor: 2, season: "all" }, models: { two: ["scene-flagpole"], one: ["scene-flagpole"] } },
-  { id: "funfair", name: "Funfair", icon: "🎠", kind: "leisure", tech: "funfair", level: 2, blurb: "Visitors all year (×1.5); food sells for more.", coins: 240, goods: { planks: 9 }, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-ice-cream-kiosk"], one: ["scene-market-stall"] } },
-  { id: "stadium", name: "Football stadium", icon: "🏟️", kind: "leisure", tech: "stadium", level: 3, blurb: "Crowds all year: riders pay ×2.5.", coins: 500, goods: { stone: 14 }, onePerMap: true, visitors: { factor: 2.5, season: "all" }, models: { four: ["bldg-castle-gate"], two: [], one: [] } },
+  { id: "park", name: msg("Park"), icon: "🌳", kind: "leisure", tech: "park", level: 2, blurb: msg("A bandstand and trees. +1 😊"), coins: 80, goods: { planks: 4 }, smile: true, models: { two: ["scene-bandstand"], one: [] } },
+  { id: "sports-field", name: msg("Sports field"), icon: "⚽", kind: "leisure", tech: "sports-field", level: 2, blurb: msg("Matches in spring and autumn. +1 😊"), coins: 120, goods: { planks: 5 }, smile: true, visitors: { factor: 1, season: "spring-autumn", peak: 1.5 }, models: { two: ["scene-bunting"], one: ["scene-flagpole"] } },
+  { id: "swimming", name: msg("Swimming baths"), icon: "🌊", kind: "leisure", tech: "swimming", level: 2, blurb: msg("Visitors all year. +1 😊"), coins: 240, goods: { stone: 5, planks: 3 }, smile: true, visitors: { factor: 1.5, season: "all" }, models: { two: ["scene-lily-pond"], one: ["scene-lily-pond"] } },
+  { id: "cinema", name: msg("Cinema"), icon: "🎬", kind: "leisure", tech: "cinema", level: 2, blurb: msg("Visitors, most in winter (×2)."), coins: 200, goods: { planks: 5, stone: 3 }, visitors: { factor: 1.5, season: "winter", peak: 2 }, models: { two: ["bldg-toy-shop"], one: ["bldg-toy-shop"] } },
+  { id: "theatre", name: msg("Theatre"), icon: "🎭", kind: "leisure", tech: "theatre", level: 3, blurb: msg("Visitors all year: riders pay ×2."), coins: 260, goods: { planks: 6, stone: 4 }, visitors: { factor: 2, season: "all" }, models: { four: ["bldg-castle-gate"], two: ["bldg-cafe"], one: [] } },
+  { id: "beach", name: msg("Beach and pier"), icon: "🏖️", kind: "leisure", tech: "beach", level: 2, blurb: msg("Day trippers in summer (×2)."), coins: 160, goods: { planks: 6 }, visitors: { factor: 1, season: "summer", peak: 2 }, models: { two: ["scene-beach"], one: [] } },
+  { id: "sailing", name: msg("Sailing club"), icon: "⛵", kind: "leisure", tech: "sailing", level: 2, blurb: msg("Regattas in summer (×2)."), coins: 180, goods: { planks: 6 }, visitors: { factor: 1, season: "summer", peak: 2 }, models: { two: ["bldg-lighthouse"], one: ["bldg-lighthouse"] } },
+  { id: "golf", name: msg("Golf course"), icon: "⛳", kind: "leisure", tech: "golf", level: 3, blurb: msg("Visitors who pay first-class fares (×2)."), coins: 300, goods: { planks: 5, stone: 3 }, visitors: { factor: 2, season: "all" }, models: { two: ["scene-flagpole"], one: ["scene-flagpole"] } },
+  { id: "funfair", name: msg("Funfair"), icon: "🎠", kind: "leisure", tech: "funfair", level: 2, blurb: msg("Visitors all year (×1.5); food sells for more."), coins: 240, goods: { planks: 9 }, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-ice-cream-kiosk"], one: ["scene-market-stall"] } },
+  { id: "stadium", name: msg("Football stadium"), icon: "🏟️", kind: "leisure", tech: "stadium", level: 3, blurb: msg("Crowds all year: riders pay ×2.5."), coins: 500, goods: { stone: 14 }, onePerMap: true, visitors: { factor: 2.5, season: "all" }, models: { four: ["bldg-castle-gate"], two: [], one: [] } },
   // Treats: looks only, by the town's level (no blueprint)
-  { id: "playground", name: "Playground", icon: "🛝", kind: "treat", level: 1, blurb: "Village treat", coins: 0, goods: {}, models: { two: ["scene-playground"], one: [] } },
-  { id: "fountain", name: "Fountain", icon: "⛲", kind: "treat", level: 2, blurb: "Town treat", coins: 0, goods: {}, models: { two: ["scene-fountain"], one: ["scene-fountain"] } },
-  { id: "flower-clock", name: "Flower clock", icon: "🌼", kind: "treat", level: 3, blurb: "City treat", coins: 0, goods: {}, models: { two: ["scene-clock-post"], one: ["scene-clock-post"] } },
-  { id: "statue", name: "Engine statue", icon: "🚂", kind: "treat", level: 4, blurb: "City ★ treat", coins: 0, goods: {}, models: { two: ["scene-statue"], one: ["scene-statue"] } },
-  { id: "street-party", name: "Street party", icon: "✨", kind: "treat", level: 5, blurb: "City ★★ treat", coins: 0, goods: {}, models: { two: ["scene-picnic"], one: ["scene-picnic"] } },
+  { id: "playground", name: msg("Playground"), icon: "🛝", kind: "treat", level: 1, blurb: msg("Village treat"), coins: 0, goods: {}, models: { two: ["scene-playground"], one: [] } },
+  { id: "fountain", name: msg("Fountain"), icon: "⛲", kind: "treat", level: 2, blurb: msg("Town treat"), coins: 0, goods: {}, models: { two: ["scene-fountain"], one: ["scene-fountain"] } },
+  { id: "flower-clock", name: msg("Flower clock"), icon: "🌼", kind: "treat", level: 3, blurb: msg("City treat"), coins: 0, goods: {}, models: { two: ["scene-clock-post"], one: ["scene-clock-post"] } },
+  { id: "statue", name: msg("Engine statue"), icon: "🚂", kind: "treat", level: 4, blurb: msg("City ★ treat"), coins: 0, goods: {}, models: { two: ["scene-statue"], one: ["scene-statue"] } },
+  { id: "street-party", name: msg("Street party"), icon: "✨", kind: "treat", level: 5, blurb: msg("City ★★ treat"), coins: 0, goods: {}, models: { two: ["scene-picnic"], one: ["scene-picnic"] } },
 ];
 
 const BY_ID = new Map(PLACES.map((p) => [p.id, p]));

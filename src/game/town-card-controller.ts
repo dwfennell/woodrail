@@ -27,7 +27,7 @@ import { ledgerKey, townLedger, type LedgerContext, type TownLedger } from "./to
 import { specialise, SPECIALTY_LEVEL, SPECIALTIES, specialtyOf, specialtyWhy, type SpecialtyId } from "./specialty";
 import { statusOf, type TownLife } from "./town-life";
 import { nextUp, type NextUp } from "./town-next";
-import { tr } from "../i18n";
+import { mid, say, tr, trn } from "../i18n";
 
 export interface TownCardHost extends AppContext {
   readonly deliveryVans: DeliveryVans;
@@ -127,10 +127,10 @@ export class TownCardController {
     });
     const hasBuild = !!places && (places.tiles.length > 0 || !!places.plan || !!places.treats || !!places.fair);
     const tabs: TownTabView[] = [
-      { id: "grow", label: "Grow", ready: false },
-      ...(hasBuild ? [{ id: "build" as const, label: "Build", ready: !!places!.tiles.some((t) => t.state === "build") }] : []),
-      ...(tiles ? [{ id: "projects" as const, label: "Projects", ready: canSpecialise || tiles.some((t) => t.state === "build") }] : []),
-      { id: "station", label: "Station", ready: false },
+      { id: "grow", label: tr("Grow"), ready: false },
+      ...(hasBuild ? [{ id: "build" as const, label: tr("Build"), ready: !!places!.tiles.some((t) => t.state === "build") }] : []),
+      ...(tiles ? [{ id: "projects" as const, label: tr("Projects"), ready: canSpecialise || tiles.some((t) => t.state === "build") }] : []),
+      { id: "station", label: tr("Station"), ready: false },
     ];
     if (fresh) {
       const want = townView.want?.depot === d.id ? townView.want : null;
@@ -178,8 +178,8 @@ export class TownCardController {
     if (progress.learned.has("routes") && n.kind !== "route") {
       const add = document.createElement("button");
       add.className = "chip text route-new-here";
-      add.textContent = "New route from here";
-      add.title = "The nearest train with no line plans a route, starting here";
+      add.textContent = tr("New route from here");
+      add.title = tr("The nearest train with no line plans a route, starting here");
       add.addEventListener("click", (e) => {
         e.stopPropagation();
         this.host.newRouteFrom(d.id);
@@ -196,26 +196,29 @@ export class TownCardController {
   private nextView(n: NextUp, v: TownLedger, d: DepotState, tiles: readonly GrandTile[] | null): NextUpView | null {
     const m = v.missing;
     const good = m ? v.goods.find((g) => g.kind === m.kind) : undefined;
+    const goods = m ? `${m.icon} ${mid(m.label)}` : "";
+    const maker = m ? mid(m.makerName) : "";
+    const research = m?.techName ?? "";
     switch (n.kind) {
       case "underway": {
         const t = tiles?.find((x) => x.state === "building");
         if (!t?.stage) return null;
-        return { leads: "projects", title: `${t.icon} ${t.name}: stage ${t.stage.n} of ${t.stage.of}`, sub: `${t.stage.name}. Trains bring its goods to the station` };
+        return { leads: "projects", title: `${t.icon} ${tr("{project}: stage {n} of {of}", { project: t.name, n: t.stage.n, of: t.stage.of })}`, sub: `${t.stage.name}. ${tr("Trains bring its goods to the station")}` };
       }
       case "grand": {
         const ready = tiles?.filter((x) => x.state === "build").length ?? 0;
         return { leads: "projects", title: tr("{town} can start a grand project", { town: v.name }), sub: ready > 1 ? tr("{n} to choose from, each with a lasting reward", { n: ready }) : tr("It gives a lasting reward") };
       }
       case "specialty":
-        return { leads: "projects", title: `Pick what ${v.name} is known for`, sub: "A market, a resort, a port…: each does something for your railway" };
+        return { leads: "projects", title: tr("Pick what {town} is known for", { town: v.name }), sub: tr("A market, a resort, a port…: each does something for your railway") };
       case "route":
-        return { title: `No trains call at ${v.name} yet`, sub: "A line brings it the goods it needs to grow", button: { label: "New route from here", paint: "go", cls: "town-next-route route-new-here", act: () => this.host.newRouteFrom(d.id) } };
+        return { title: tr("No trains call at {town} yet", { town: v.name }), sub: tr("A line brings it the goods it needs to grow"), button: { label: tr("New route from here"), paint: "go", cls: "town-next-route route-new-here", act: () => this.host.newRouteFrom(d.id) } };
       case "maker":
-        return m ? { title: `Bring ${m.icon} ${m.label.toLowerCase()}: nothing makes it yet`, sub: `A ${m.makerName.toLowerCase()} does${good ? ` (${good.have} of ${good.need} here)` : ""}. Build one and join it to the line`, button: { label: `Find a ${m.makerName.toLowerCase()}\u00a0›`, paint: "blue", cls: "town-next-need town-next-find", act: () => this.findOnTray(m.maker) } } : null;
+        return m ? { title: tr("Bring {goods}: nothing makes it yet", { goods }), sub: good ? tr("A {maker} does ({have} of {need} here). Build one and join it to the line", { maker, have: good.have, need: good.need }) : tr("A {maker} does. Build one and join it to the line", { maker }), button: { label: tr("Find a {maker}\u00a0›", { maker }), paint: "blue", cls: "town-next-need town-next-find", act: () => this.findOnTray(m.maker) } } : null;
       case "research":
-        return m && m.tech ? { title: `Bring ${m.icon} ${m.label.toLowerCase()}: learn ${m.techName} first`, sub: m.maker === "piece:depot-harbour" ? "Then boats land it at a harbour. Learn it at a school" : `A ${m.makerName.toLowerCase()} makes it. Learn it at a school`, button: { label: `Learn ${m.techName}\u00a0›`, paint: "blue", cls: "town-next-need town-next-learn", act: () => this.host.setBoardOpen(true, m.tech!) } } : null;
+        return m && m.tech ? { title: tr("Bring {goods}: learn {research} first", { goods, research }), sub: m.maker === "piece:depot-harbour" ? tr("Then boats land it at a harbour. Learn it at a school") : tr("A {maker} makes it. Learn it at a school", { maker }), button: { label: tr("Learn {research}\u00a0›", { research }), paint: "blue", cls: "town-next-need town-next-learn", act: () => this.host.setBoardOpen(true, m.tech!) } } : null;
       case "hall":
-        return { leads: "build", title: "A town hall plans this town's places", sub: "Parks and more: each one helps it grow on fewer goods" };
+        return { leads: "build", title: tr("A town hall plans this town's places"), sub: tr("Parks and more: each one helps it grow on fewer goods") };
       default:
         return null;
     }
@@ -227,7 +230,7 @@ export class TownCardController {
     if (!specialise(game.world, town, level, id)) return audio.refuse();
     const s = specialtyOf(id)!;
     townLife.rewardsChanged();
-    this.host.note({ kind: "milestone", text: `${s.icon} ${town.name} is a ${s.name} city now! ${s.perk}`, place: { x: town.centre.x, z: town.centre.z } }, 5000, true);
+    this.host.note({ kind: "milestone", text: `${s.icon} ${tr("{town} is {city} now!||a kind of city", { town: town.name, city: say(s.aCity) })} ${say(s.perk)}`, place: { x: town.centre.x, z: town.centre.z } }, 5000, true);
     game.flourishes.add(game.landscapeView.flash([town.id]));
     audio.news("grew");
     hud.refreshTrayBadges();
@@ -267,13 +270,13 @@ export class TownCardController {
         const r = startPlace(game.world, townLife, progress(), town, level, id);
         const place = PLACES.find((p) => p.id === id)!;
         if (r === "no-room") {
-          hud.toast(`No room in ${town.name} for a ${place.name.toLowerCase()} just now`, false, 3600);
+          hud.toast(tr("No room in {town} for a {place} just now", { town: town.name, place: mid(say(place.name)) }), false, 3600);
           audio.refuse();
           return;
         }
         if (r === "not-now") return audio.refuse();
         hud.setCoins(progress().coins);
-        if (r === "started") hud.toast(`${place.icon} ${place.name} for ${town.name}: trains bring its goods to the station`, false, 4200);
+        if (r === "started") hud.toast(`${place.icon} ${tr("{place} for {town}: trains bring its goods to the station", { place: say(place.name), town: town.name })}`, false, 4200);
         audio.tap();
         scheduleSave();
         scheduleSave("progress");
@@ -282,7 +285,7 @@ export class TownCardController {
         const place = stopPlace(game.world, progress(), town);
         if (!place) return;
         hud.setCoins(progress().coins);
-        hud.toast(`Stopped the ${place.name.toLowerCase()}: ${place.coins} 🪙 back`, false, 3200);
+        hud.toast(tr("Stopped the {place}: {coins} 🪙 back", { place: mid(say(place.name)), coins: place.coins }), false, 3200);
         scheduleSave();
         scheduleSave("progress");
       },
@@ -291,7 +294,7 @@ export class TownCardController {
         const r = buyTreat(game.world, townLife, progress(), town, level, id);
         const treat = PLACES.find((p) => p.id === id)!;
         if (r === "no-room") {
-          hud.toast(`No room in ${town.name} for a ${treat.name.toLowerCase()} just now`, false, 3600);
+          hud.toast(tr("No room in {town} for a {place} just now", { town: town.name, place: mid(say(treat.name)) }), false, 3600);
           audio.refuse();
           return;
         }
@@ -336,7 +339,7 @@ export class TownCardController {
     hud.setCoins(progress.coins);
     // (Its smile for the year: towns' wants looked at again.)
     townLife.rewardsChanged();
-    this.host.note({ kind: "milestone", text: `🎠 A fair in ${town.name}! Riders there pay ${FAIR_FARE}× for a month, and it keeps a 😊 for the year`, place: { x: town.centre.x, z: town.centre.z } }, 4200, true);
+    this.host.note({ kind: "milestone", text: tr("🎠 A fair in {town}! Riders there pay {times}× for a month, and it keeps a 😊 for the year", { town: town.name, times: FAIR_FARE }), place: { x: town.centre.x, z: town.centre.z } }, 4200, true);
     audio.news("goal");
     this.host.checkGoals(false);
     interaction.redrawDepotCard();
@@ -355,7 +358,7 @@ export class TownCardController {
     });
     for (const id of closed) {
       const t = game.landscape.towns.find((x) => x.id === id);
-      if (t) hud.toast(`The fair in ${t.name} is over. Its 😊 stays for the year`, false, 3600);
+      if (t) hud.toast(tr("The fair in {town} is over. Its 😊 stays for the year", { town: t.name }), false, 3600);
     }
     if (yearUp.length > 0) townLife.rewardsChanged();
     if (closed.length > 0 || yearUp.length > 0) {
@@ -368,8 +371,13 @@ export class TownCardController {
   /** A place stands in a town now: the News, a chime, the goals, and saved. */
   placeUp(town: Town, place: Place, at: { x: number; z: number }): void {
     const { game, audio } = this.host;
-    const what = place.kind === "treat" ? "" : place.smile ? " +1 😊: it needs fewer goods to grow" : place.visitors ? ": visitors come by coach" : `: ${place.blurb}`;
-    this.host.note({ kind: "milestone", text: `${place.icon} ${town.name} has a new ${place.name.toLowerCase()}!${what}`, place: at }, 4200);
+    const at_ = { town: town.name, place: mid(say(place.name)) };
+    const text =
+      place.kind === "treat" ? tr("{town} has a new {place}!", at_)
+      : place.smile ? tr("{town} has a new {place}! +1 😊: it needs fewer goods to grow", at_)
+      : place.visitors ? tr("{town} has a new {place}!: visitors come by coach", at_)
+      : tr("{town} has a new {place}!: {does}", { ...at_, does: say(place.blurb) });
+    this.host.note({ kind: "milestone", text: `${place.icon} ${text}`, place: at }, 4200);
     game.flourishes.add(game.landscapeView.flash([town.id]));
     game.touchLevelsVersion++;
     audio.news("done");
@@ -385,7 +393,7 @@ export class TownCardController {
     for (const place of PLACES) {
       if (place.tech !== id) continue;
       const towns = this.host.townLife.openFree(place);
-      if (towns.length > 0) this.host.note({ kind: "milestone", text: `${place.icon} ${towns.map((t) => t.name).join(" and ")}: the ${place.name.toLowerCase()} opens!${place.smile ? " +1 😊" : ""}` }, 4200);
+      if (towns.length > 0) this.host.note({ kind: "milestone", text: `${place.icon} ${tr("{towns}: the {place} opens!", { towns: towns.map((t) => t.name).reduce((list, last) => tr("{list} and {last}", { list, last })), place: mid(say(place.name)) })}${place.smile ? " +1 😊" : ""}` }, 4200);
     }
     this.syncPlaceStyles();
     if (this.host.game.landscape.towns.length > 0) this.host.scheduleSave();
@@ -412,11 +420,11 @@ export class TownCardController {
     box.className = "station-upgrade";
     const title = document.createElement("div");
     title.className = "station-waiting";
-    title.textContent = "Upgrade the station";
+    title.textContent = tr("Upgrade the station");
     box.append(title);
     for (const type of STATION_UPGRADES) {
       const plan = planUpgrade(game.world, d.townId, type, interaction.landEditor(), (t, pose, y, ignore) => interaction.placeWhy(t, pose, y, ignore));
-      const name = UPGRADE_NAMES[type];
+      const name = say(UPGRADE_NAMES[type]);
       if (typeof plan === "string") {
         const why = document.createElement("div");
         why.className = "station-waiting";
@@ -429,8 +437,8 @@ export class TownCardController {
       const b = document.createElement("button");
       b.className = "chip text station-upgrade-btn";
       b.dataset.upgrade = type;
-      b.textContent = `⬆ ${name} · ${costText(rule)}${moves ? ` (moves ${moves} house${moves === 1 ? "" : "s"})` : ""}`;
-      b.title = `Upgrade to a ${name.toLowerCase()} on the same spot: its trains, routes and lines stay`;
+      b.textContent = `⬆ ${name} · ${costText(rule)}${moves ? ` ${trn(moves, "(moves {n} house)", "(moves {n} houses)")}` : ""}`;
+      b.title = tr("Upgrade to a {station} on the same spot: its trains, routes and lines stay", { station: mid(name) });
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         this.upgradeStation(d, type);
@@ -445,7 +453,7 @@ export class TownCardController {
     const { game, hud, audio, interaction } = this.host;
     const progress = this.host.progress();
     const plan = planUpgrade(game.world, d.townId, type, interaction.landEditor(), (t, pose, y, ignore) => interaction.placeWhy(t, pose, y, ignore));
-    const name = UPGRADE_NAMES[type];
+    const name = say(UPGRADE_NAMES[type]);
     if (typeof plan === "string") {
       hud.toast(plan, false, 3600);
       audio.refuse();
@@ -456,12 +464,12 @@ export class TownCardController {
     if (lack.size > 0) {
       const why = craftNow(game.world, progress, lack);
       if (why === "no-workshop") {
-        hud.toast(`${name}: place your workshop (Industries tab) to make one`, false, 3600);
+        hud.toast(tr("{thing}: place your workshop (Industries tab) to make one", { thing: name }), false, 3600);
         audio.refuse();
         return;
       }
       if (why) {
-        hud.toast(`${name}: needs ${costTag(why.goods, why.coins)} more at the workshop`, false, 3600);
+        hud.toast(tr("{thing}: needs {cost} more at the workshop", { thing: name, cost: costTag(why.goods, why.coins) }), false, 3600);
         audio.refuse();
         return;
       }
@@ -469,17 +477,17 @@ export class TownCardController {
     }
     const land = upgradeLand(game.world, plan);
     land.do();
-    if (!this.host.editor().retype(plan.stationId, type, land, UPGRADE_UNDO_REFUSED)) {
+    if (!this.host.editor().retype(plan.stationId, type, land, say(UPGRADE_UNDO_REFUSED))) {
       land.undo();
-      hud.toast("The station can't be upgraded just now", false, 3600);
+      hud.toast(tr("The station can't be upgraded just now"), false, 3600);
       audio.refuse();
       return;
     }
     game.editLand(land.slots());
     void game.kitView.load(type).then(() => game.syncKits(true));
     this.host.industriesChanged();
-    const town = game.landscape.towns.find((t) => t.id === d.townId)?.name ?? "The town";
-    hud.toast(`${town} has a ${name.toLowerCase()} now${plan.moves.length ? `: ${plan.moves.length} house${plan.moves.length === 1 ? "" : "s"} moved along` : ""}`, false, 3600);
+    const town = game.landscape.towns.find((t) => t.id === d.townId)?.name ?? tr("The town");
+    hud.toast(plan.moves.length ? trn(plan.moves.length, "{town} has a {station} now: {n} house moved along", "{town} has a {station} now: {n} houses moved along", { town, station: mid(name) }) : tr("{town} has a {station} now", { town, station: mid(name) }), false, 3600);
     audio.news("done");
     // (Opened afresh, still on Station, where the upgrade was tapped.)
     this.view.want = { depot: d.id, tab: "station" };

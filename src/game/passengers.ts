@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { say, tr } from "../i18n";
 import { ANYWHERE, type DepotState } from "../economy";
 import type { CarLook } from "../sim";
 import { VISITOR_BONUS } from "./airports";
@@ -346,7 +346,7 @@ export function drawsWords(town: Town): string | null {
   const names: string[] = [];
   for (const id of townPlaces(town)) {
     const place = placeOf(id);
-    if (place && place.kind !== "treat") names.push(`${place.icon} ${place.name}`);
+    if (place && place.kind !== "treat") names.push(`${place.icon} ${say(place.name)}`);
   }
   return names.length > 0 ? names.join(", ") : null;
 }
