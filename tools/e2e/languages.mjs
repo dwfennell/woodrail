@@ -56,9 +56,23 @@ const read = (p, root, later = "") =>
       const why = t.right > r.right + 1 || t.left < r.left - 1 ? "out of its box" : (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(e) ? "off the screen" : e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" ? "cut off" : "";
       if (why) tight.push(`${why}: ${own}`);
     }
+    // (A word broken in two with no hyphen: a box too narrow for it.)
+    for (const e of box.querySelectorAll("*")) {
+      if (e.getBoundingClientRect().width === 0 || (later && e.closest(later))) continue;
+      for (const n of e.childNodes) {
+        if (n.nodeType !== 3) continue;
+        for (const m of n.data.matchAll(/[\p{L}\p{M}]{4,}/gu)) {
+          const w = document.createRange();
+          w.setStart(n, m.index);
+          w.setEnd(n, m.index + m[0].length);
+          if (new Set([...w.getClientRects()].map((r) => Math.round(r.top))).size > 1) tight.push(`broken: ${m[0]}`);
+        }
+      }
+    }
     // (Figures side by side: a word wider than its own column runs into the next.)
     for (const e of box.querySelectorAll(".ls-tile")) if (e.scrollWidth > e.clientWidth + 1) tight.push(`into the next: ${e.textContent}`);
-    if (box.scrollWidth > box.clientWidth + 1) tight.push(`wider than its card: ${box.scrollWidth} in ${box.clientWidth}`);
+    // (A town's card: its panes reach past its padding by design, in English too.)
+    if (box.scrollWidth > box.clientWidth + 1 && !box.matches(".town-card")) tight.push(`wider than its card: ${box.scrollWidth} in ${box.clientWidth}`);
     return { said, words, tight };
   }, { root, later });
 
@@ -374,7 +388,7 @@ async function title(p, tag) {
   await p.evaluate(async () => {
     const [{ CloudCard }, { StatsCard }] = await Promise.all([import("/src/ui/cloud-card.ts"), import("/src/ui/stats-card.ts")]);
     const at = window.woodrail.hud.root;
-    const cloud = { code: null, onStatus: () => {}, status: { kind: "off" }, earlier: () => Promise.resolve({ savedAt: Date.now() - 7200000 }), backup: () => null };
+    const cloud = { code: null, onStatus: () => {}, status: { kind: "off" }, earlier: () => Promise.resolve({ savedAt: Date.now() - 7200000 }), backupOf: () => null };
     window.__cloud = cloud;
     window.__cards = [new CloudCard(at, cloud, { mode: () => "game", reload() {}, toast() {}, elsewhere: () => false, where: { itch: true, mayForget: true } }), new StatsCard(at, { consent: "yes", shareMaps: true, asksAboutMaps: false }, () => {})];
     window.__cards[0].show();
@@ -404,17 +418,18 @@ async function late(p, tag) {
   await e2e.until(p, () => document.querySelector(".board-body .bp-node"));
   await take("research", ".board-panel");
   for (const [i, k] of [[0, "learned"], [1, "to learn"]]) {
-    await p.evaluate((i) => [...document.querySelectorAll(".board-body .bp-node")].filter((n) => /can|open|next|ready/.test(n.className) === !!i)[0]?.click(), i);
+    await p.evaluate((i) => [...document.querySelectorAll(".board-body .bp-node")].filter((n) => !n.classList.contains("learned") === !!i)[0].click(), i);
     await take(`research ${k}`, ".board-sheet");
   }
   await p.keyboard.press("Escape");
   await p.evaluate(() => document.querySelector(".goals-head")?.click());
   for (let i = 0; i < 4; i++) {
     if (!(await p.evaluate((i) => { const t = [...document.querySelectorAll(".goals-tab")].filter((x) => !x.hidden)[i]; t?.click(); return !!t; }, i))) break;
-    await take(`journal ${i + 1}`, ".goals");
+    // (The news in a prepared map is as its save has it, in English.)
+    await take(`journal ${i + 1}`, ".goals", ".news-pane");
   }
   await p.evaluate(() => document.querySelector(".ach-row:not(.wonder-row)")?.click());
-  await take("achievement", ".goals");
+  await take("achievement", ".goals", ".news-pane");
   await p.evaluate(() => document.querySelector(".goals-close")?.click());
   await p.evaluate(() => {
     const w = window.woodrail;
@@ -450,8 +465,9 @@ async function late(p, tag) {
   await take("growth 2", ".e2e-growth .growth-sheet");
   await p.evaluate(() => document.querySelector(".e2e-growth").remove());
   await p.evaluate(() => window.woodrail.hud.closeMenu());
-  await e2e.tap(p, ".map-btn, [data-act=map]");
-  if (await e2e.until(p, () => document.querySelector(".map-view:not([hidden])"), null, 3000)) await take("map", ".map-view");
+  await p.evaluate(() => window.woodrail.hud.mapBtn.click());
+  await e2e.until(p, () => document.querySelector(".map-view:not([hidden])"));
+  await take("map", ".map-view");
   return out;
 }
 
@@ -510,7 +526,8 @@ suite.add("english", async () => {
 const plain = (s) => {
   if (NAMES.includes(s)) return "";
   for (const n of [...PROPER].sort((a, b) => b.length - a.length)) s = s.replaceAll(n, "");
-  let bare = s.replace("(Language)", "");
+  // (The game's name, and a month's in the pseudo-language's calendar, which is English's.)
+  let bare = s.replace("(Language)", "").replace(/^(Woodrail|[A-Z][a-z]{2} \d{4})$/, "");
   for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
   // (A sentence cut in two, over a card's title and the line under it: each half has one of its brackets.)
   return bare.replace(/^[^⟦⟧]*⟧|⟦[^⟦⟧]*$/g, "");

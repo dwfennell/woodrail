@@ -306,14 +306,18 @@ const TREE = /(^|-)(tree|fir|birch|palm|willow|oak|pine)(-|$)/;
 
 /**
  * A prop as a phrase for a message: "a tree", else its model's id in words ("a red barn", "an apartment block",
- * "swans"); in another language what its kind has a word for ("a tree"), else "something". Only worked out once
+ * "swans"); in another language the model's name as the tray says it, if it has one so named, else "something". Only worked out once
  * something's found in the way.
  */
 export function propPhrase(prop: Pick<Prop, "asset">): string {
   const id = prop.asset;
   if (TREE.test(id)) return tr("a tree");
-  if (languageCode() !== "en") return tr("something");
   const words = id.slice(id.indexOf("-") + 1).replace(/-/g, " ");
+  if (languageCode() !== "en") {
+    const name = words[0].toUpperCase() + words.slice(1);
+    const said = say(name as Msg);
+    return said === name ? tr("something") : said;
+  }
   if (/[^s]s$/.test(words) && !/(us|terminus)$/.test(words)) return words;
   return `${/^[aeiou]/.test(words) ? "an" : "a"} ${words}`;
 }

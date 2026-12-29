@@ -88,6 +88,9 @@ export function addressFor(code: string, href: string, all: readonly LanguageInf
   return url.href;
 }
 
+/** A sentence whose marks keep to their words: French's " :", " !" and « », and every language's " %", never start a line. */
+export const keepMarks = (s: string): string => s.replace(/ (?=[:;!?»%](?!\p{L}))/gu, "\u00a0").replace(/« /g, "«\u00a0");
+
 /**
  * Work out the language and fetch it, before anything is said. Never fails: one that can't be fetched leaves the game
  * in English (and says so in the console).
@@ -97,7 +100,8 @@ export async function startLanguage(): Promise<void> {
   if (!want.load) return;
   try {
     const words = await want.load();
-    setLanguage(words);
+    const text = Object.entries(words.text).map(([en, said]) => [en, typeof said === "string" ? keepMarks(said) : Object.fromEntries(Object.entries(said).map(([form, s]) => [form, keepMarks(s as string)]))]);
+    setLanguage({ ...words, text: Object.fromEntries(text) as typeof words.text });
     playing = want;
     machine = words.draft;
     document.documentElement.lang = words.code;
