@@ -167,10 +167,10 @@ describe("the languages", () => {
 describe("which language", () => {
   const load = async () => GERMAN;
   const all: LanguageInfo[] = [
-    { code: "en", name: "English", offered: true, load: null },
-    { code: "de", name: "Deutsch", offered: true, load },
-    { code: "pt-BR", name: "Português (Brasil)", offered: true, load },
-    { code: "xx", name: "Pseudo", offered: false, load },
+    { code: "en", name: "English", offered: true, byBrowser: true, load: null },
+    { code: "de", name: "Deutsch", offered: true, byBrowser: true, load },
+    { code: "pt-BR", name: "Português (Brasil)", offered: true, byBrowser: true, load },
+    { code: "xx", name: "Pseudo", offered: false, byBrowser: false, load },
   ];
   const pick = (link: string | null, saved: string | null, ...browser: string[]) => pickLanguage(link, saved, browser, all).code;
 
@@ -181,6 +181,13 @@ describe("which language", () => {
     expect(pick(null, null, "pt-BR")).toBe("pt-BR");
     expect(pick(null, null, "fr")).toBe("en");
     expect(pick(null, null)).toBe("en");
+  });
+
+  it("one only for who picks it isn't taken from the browser", () => {
+    const only = all.map((l) => (l.code === "de" ? { ...l, byBrowser: false } : l));
+    expect(pickLanguage(null, null, ["de-AT", "pt-BR"], only).code).toBe("pt-BR");
+    expect(pickLanguage(null, null, ["de"], only).code).toBe("en");
+    expect(pickLanguage(null, "de", ["en"], only).code).toBe("de");
   });
 
   it("is never the testing one unless the link asks", () => {

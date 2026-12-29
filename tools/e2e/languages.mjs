@@ -1,12 +1,14 @@
 // End-to-end languages (`npm run e2e:languages [-- <out dir>]`; docs/superpowers/specs/2026-12-24-localization-design.md)
 // at 360×740, the narrowest phone, by touch:
 //
-//   english   a browser asking for a language the game hasn't got is played to in English, with no Language in ☰; the
+//   english   in English unless another language is picked, a browser in German too; ☰ has Language, in English; the
 //             words of ☰, a sawmill's card and an engine's card are written to <out>/english.json (to set beside
 //             another build's: that's how the move to `tr` was shown to change nothing).
 //   pseudo    in the pseudo-language (`?lang=xx`: ⟦brackets⟧, accents, 40% longer) the same three screens have no English
 //             left, and nothing is cut off or pushed out of its card or the screen; ☰ Language goes back to English,
 //             and that's kept over a reload.
+//   choose    a player's way to their own language: ☰ Language, Deutsch, and the game's in German, kept over a reload,
+//             ☰ saying the words are a machine's.
 //   de fr es  each language's draft on the same three screens: nothing cut off, no sentence with a gap left open;
 //             ☰ says the words are a machine's, and a report of a mistake from there says the language.
 //   cards-…   the cards (an engine's, a wagon's, a signal's, land, a warehouse's, the workshop's, a boat's, …) in each
@@ -78,8 +80,8 @@ const read = (p, root, later = "") =>
   }, { root, later });
 
 /** A new Sandbox, its map's sawmill joined to nothing, and a train of the wrong wagons at the forest yard. */
-async function open(query) {
-  const p = await e2e.page({ ...PHONE, query });
+async function open(query, more = {}) {
+  const p = await e2e.page({ ...PHONE, ...more, query });
   await e2e.inPlay(p, "sandbox", 240000);
   await e2e.settle(p);
   await p.keyboard.press("Escape");
@@ -513,14 +515,42 @@ for (const lang of ["de", "fr", "es"])
 const NAMES = ["English", "Deutsch", "Français", "Español"];
 const languageItem = (p) => p.evaluate(() => document.querySelector(".language-item")?.textContent ?? null);
 
+/** A browser set to German (the page's own list of languages). */
+const GERMAN_BROWSER = { init: () => Object.defineProperty(navigator, "languages", { get: () => ["de-AT", "de", "en"] }) };
+
 suite.add("english", async () => {
-  const p = await open("");
-  check("in English for a browser in English, the page saying so", (await p.evaluate(() => document.documentElement.lang)) === "en");
-  check("no Language in ☰: there's one to choose from", (await languageItem(p)) === null);
+  const p = await open("", GERMAN_BROWSER);
+  check("in English till another is picked, for a browser in German too, the page saying so", (await p.evaluate(() => document.documentElement.lang)) === "en");
+  check("☰ has Language, saying English", (await languageItem(p)) === "Language: English", await languageItem(p));
+  check("and nothing about a machine's words: they're ours", (await p.evaluate(() => document.querySelector(".translation-item"))) === null);
   const out = await screens(p, "english");
   check("the engine's status says what it needs", out.status.words.join() === "Needs a flatbed for logs: add one to this train", out.status.words.join());
   check("the ☰ menu has its heading", out.menu.heading === '"Menu"', out.menu.heading);
   writeFileSync(`${OUT}/english.json`, `${JSON.stringify({ menu: [...out.menu.said, out.menu.heading], ...Object.fromEntries(Object.entries(out).filter(([k]) => k !== "menu").map(([k, v]) => [k, v.said])) }, null, 1)}\n`);
+  await e2e.close(p);
+});
+
+suite.add("choose", async () => {
+  const p = await open("");
+  const inLanguage = (code) => e2e.until(p, (code) => document.documentElement.lang === code && window.woodrail?.mode, code, 240000);
+  await e2e.tap(p, `button[aria-expanded], .actions .chip:last-child`);
+  await e2e.until(p, () => !document.querySelector(".menu").hidden);
+  await e2e.calm(p);
+  await e2e.tap(p, ".language-item");
+  await e2e.calm(p);
+  const names = await p.evaluate(() => [...document.querySelectorAll(".language-choice")].map((b) => b.textContent));
+  check("the list has the languages offered, by their own names, and not the testing one", names.join() === NAMES.join(), names.join());
+  const menu = await read(p, ".menu");
+  check("the list fits at 360 px", menu.tight.length === 0, menu.tight.join(" | "));
+  await e2e.shot(p, "choose-list");
+  await e2e.tap(p, ".language-choice", "Deutsch");
+  check("Deutsch picked: the game starts again in German, back in the railway", await inLanguage("de"));
+  check("with nothing about it in the address", !(await p.evaluate(() => location.search)).includes("lang"));
+  await p.reload();
+  check("a reload is in German too", await inLanguage("de"));
+  await e2e.inPlay(p, "sandbox", 240000);
+  await e2e.settle(p);
+  check("☰ names it, and says the words are a machine's", (await languageItem(p)) === "Sprache (Language): Deutsch" && (await p.evaluate(() => !!document.querySelector(".translation-item"))), await languageItem(p));
   await e2e.close(p);
 });
 
