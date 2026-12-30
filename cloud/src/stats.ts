@@ -22,11 +22,16 @@ export interface StatsEnv {
 const ID = /^[0-9a-f]{16}$/;
 /** Plain counts' index: every one shares it, so none can be told apart. */
 export const ANON = "anon";
+/** The languages kept: those the game is offered in (scripts/stats-languages.test.mjs holds the two together). */
+export const STATS_LANGUAGES: readonly string[] = ["en", "de", "fr", "es"];
+/** A batch's language: one of those, "other" for anything else, "" from a build that sends none. */
+const language = (v: unknown): string => (v === undefined ? "" : typeof v === "string" && STATS_LANGUAGES.includes(v) ? v : "other");
 const word = (v: unknown, max = 24): string => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /**
- * One data point per event. blobs: [event, mode, detail (goal or step id, or error), build, host, device]; doubles:
+ * One data point per event. blobs: [event, mode, detail (goal or step id, or error), build, host, device,
+ * language played in, the browser's language]; doubles:
  * [value (goal count, minutes), fresh (1/0) on a start, goals done on an end, active minutes on an end, 1 when an end
  * carries active minutes (builds before them send none)]; index: the device's random id (so players can be counted, and sampled
  * together), or "anon" for plain counts.
@@ -38,7 +43,7 @@ export function points(batch: unknown): AnalyticsEngineDataPoint[] | null {
   if (anon && b.id !== undefined) return null; // (counts carry no id)
   if ((!anon && (typeof b.id !== "string" || !ID.test(b.id))) || !Array.isArray(b.events) || b.events.length > MAX_STATS_EVENTS) return null;
   const index = anon ? ANON : (b.id as string);
-  const common = [word(b.build), word(b.host), word(b.device)];
+  const common = [word(b.build), word(b.host), word(b.device), language(b.lang), language(b.browser)];
   const out: AnalyticsEngineDataPoint[] = [];
   for (const raw of b.events) {
     if (typeof raw !== "object" || raw === null) continue;

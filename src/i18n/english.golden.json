@@ -49,7 +49,7 @@
  "at stop 9": "Calling at the stop",
  "lift false": "Waiting for the train lift",
  "lift true": "Riding the train lift",
- "lift-bridge": "Waiting: the lift bridge is up for a boat",
+ "lift-bridge": "Waiting: the lift bridge is up",
  "too-heavy": "Too heavy for its engine: take a car off, or add an engine",
  "no-power": "No power: a power station needs coal",
  "slowing": "Slowing to a stop",

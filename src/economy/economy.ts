@@ -1694,6 +1694,14 @@ export class Economy {
     return (this.takesNow(d, kind) || r.gives.includes(kind)) && d.piles[CARGO[kind].index] < capAt(d);
   }
 
+  /**
+   * May the player lift this cargo off a pile by hand? In Game mode a town has bought what's on its platform, so it
+   * stays (put back down, it would be sold again); only what a town gives, its mail, comes up. Sandbox: anything.
+   */
+  givesByHand(d: DepotState, kind: CargoKind): boolean {
+    return d.role !== "town" || !this.accepts || RECIPES.town.gives.includes(kind);
+  }
+
   /** Can this car take one more unit of `kind`? */
   carAccepts(carId: number, kind: CargoKind): boolean {
     const found = this.sim.findCar(carId);
@@ -1710,7 +1718,7 @@ export class Economy {
   tapTarget(from: CargoSlot): CargoSlot | null {
     if (from.kind === "pile") {
       const d = this.depots[from.depotId];
-      if (!d || d.piles[CARGO[from.cargo].index] <= 0) return null;
+      if (!d || d.piles[CARGO[from.cargo].index] <= 0 || !this.givesByHand(d, from.cargo)) return null;
       const kind = from.cargo;
       let best: { carId: number; score: number } | null = null;
       for (const train of this.sim.trains()) {
@@ -1750,7 +1758,7 @@ export class Economy {
     let kind: CargoKind;
     if (from.kind === "pile") {
       const d = this.depots[from.depotId];
-      if (!d || d.piles[CARGO[from.cargo].index] <= 0) return false;
+      if (!d || d.piles[CARGO[from.cargo].index] <= 0 || !this.givesByHand(d, from.cargo)) return false;
       kind = from.cargo;
     } else {
       const c = this.cargoOf(from.carId);
@@ -1829,7 +1837,8 @@ export class Economy {
       d.piles[CARGO[kind].index] = Math.min(capAt(d), d.piles[CARGO[kind].index] + 1);
       // Less is owed now: what routed lines plan to bring here may have changed.
       if (RECIPES[d.role].owed?.includes(kind)) this.wantsStamp++;
-      if (d.role !== "town") return false;
+      // (Its own mail put back isn't a delivery.)
+      if (d.role !== "town" || !RECIPES.town.takes.includes(kind)) return false;
       this.receive(d.townId, kind);
       return true;
     }

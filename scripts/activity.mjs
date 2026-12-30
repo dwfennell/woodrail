@@ -11,6 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { languageTotals } from "./activity-languages.mjs";
 import { compare, EVERYONE_SINCE, weekly } from "./activity-weeks.mjs";
 
 const DAYS = Number(process.argv[2] ?? 90);
@@ -64,6 +65,16 @@ const [totalsAll] = num(await sql(`SELECT SUM(_sample_interval) AS games, SUM(_s
 const [errors] = num(await sql(`SELECT SUM(_sample_interval) AS times FROM woodrail_stats WHERE blob1 = 'error' AND ${SINCE}`), "times");
 const [played] = num(await sql(`SELECT ROUND(SUM(_sample_interval * double1)) AS minutes FROM woodrail_stats WHERE blob1 = 'end' AND ${SHARED} AND ${SINCE}`), "minutes");
 const [playedAll] = num(await sql(`SELECT ROUND(SUM(_sample_interval * double1)) AS minutes FROM woodrail_stats WHERE blob1 = 'end' AND ${SINCE}`), "minutes");
+// Languages (activity-languages.mjs), everyone's, only from builds that send them (blob7: played in, blob8: the browser's).
+const PAIR = `blob7 AS playing, blob8 AS browser`;
+const LANGS = `blob7 != '' AND ${SINCE} GROUP BY playing, browser`;
+const [langGames, langMinutes, langDeliveries] = await Promise.all([
+  sql(`SELECT ${PAIR}, SUM(_sample_interval) AS games, SUM(_sample_interval * double2) AS new_games FROM woodrail_stats WHERE blob1 = 'start' AND ${LANGS}`),
+  sql(`SELECT ${PAIR}, SUM(_sample_interval * double1) AS minutes FROM woodrail_stats WHERE blob1 = 'end' AND ${LANGS}`),
+  sql(`SELECT ${PAIR}, SUM(_sample_interval) AS first_deliveries FROM woodrail_stats WHERE blob1 = 'goal' AND blob3 = 'deliver-planks' AND ${LANGS}`),
+]);
+const ofPair = (rows, g, key) => Number(rows.find((r) => r.playing === g.playing && r.browser === g.browser)?.[key] ?? 0);
+write("languages", languageTotals(num(langGames, "games", "new_games").map((g) => ({ ...g, minutes: ofPair(langMinutes, g, "minutes"), first_deliveries: ofPair(langDeliveries, g, "first_deliveries") }))));
 // Goals in the game's order (src/game/goals.ts), so the chart reads as how far players get. `players` ticked that goal;
 // `got_this_far` reached it or a later one. A goal ticked before a player said yes to sharing isn't sent, so a player
 // counts as having passed every goal before their furthest. `ticks_all`: times the goal ticked, plain counts too (a

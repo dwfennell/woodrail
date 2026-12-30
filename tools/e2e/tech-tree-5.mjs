@@ -443,7 +443,7 @@ suite.add("river", async () => {
       const tapped = await p.evaluate((id) => window.woodrail.sim.bridgeRaised(id), lb.id);
       if (!tapped) await p.evaluate((id) => window.woodrail.sim.toggleSwitch(id), lb.id);
       const words = await said();
-      check("a tap on the lift bridge raises its span, saying so", tapped && words.includes("Up goes the lift bridge, for a boat"), JSON.stringify(words));
+      check("a tap on the lift bridge raises its span, saying so", tapped && words.includes("Up goes the lift bridge"), JSON.stringify(words));
       const held = await p.evaluate(({ ids, lb }) => {
         const w = window.woodrail;
         const r = w.sim.addTrain(["engine", "passenger"], { pieceId: ids[1], pathIndex: 0, s: 205, reversed: false });
@@ -472,9 +472,9 @@ suite.add("river", async () => {
       const tapE = await screen(...enginePos);
       await p.mouse.click(tapE[0], tapE[1]);
       // (The engine's card up and saying why: at most 20 s. Its status may be written on the HUD's next pass.)
-      await e2e.until(p, () => document.querySelector(".engine-card:not([hidden]) .engine-status")?.textContent === "Waiting: the lift bridge is up for a boat", null, 20000);
+      await e2e.until(p, () => document.querySelector(".engine-card:not([hidden]) .engine-status")?.textContent === "Waiting: the lift bridge is up", null, 20000);
       const status = await p.evaluate(() => document.querySelector(".engine-card:not([hidden]) .engine-status")?.textContent ?? null);
-      check("…its card says why", status === "Waiting: the lift bridge is up for a boat", `${status}`);
+      check("…its card says why", status === "Waiting: the lift bridge is up", `${status}`);
       await snap("lift-bridge-card.jpg");
       await p.keyboard.press("Escape");
       const on = await p.evaluate(({ engine, lb, ux, uz }) => {
