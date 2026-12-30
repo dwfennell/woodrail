@@ -2,7 +2,7 @@
  * Play stats (docs/stats.md), in two kinds:
  *
  * - Plain counts, on unless the player turns them off in ☰: a game started, a goal ticked, how long a stretch of play
- *   lasted, with the build, host and device. No id of any kind and nothing kept on the device (only an "off", if they
+ *   lasted, with the build, host, device and language. No id of any kind and nothing kept on the device (only an "off", if they
  *   choose it), so nothing tells one player's counts from another's. A player who said no to sharing before counts
  *   existed (when the question said "anonymous play stats") is counted as off.
  * - "Help improve Woodrail": the same events and errors under a random id, so one player's progress can be followed,
@@ -11,7 +11,8 @@
  *
  * What goes: a random id made on this device when the player says yes (not tied to them, and dropped if they say no
  * later), the build, the kind of device (phone, tablet or desktop) and where the game is played (itch, the GitHub site,
- * elsewhere), with a few events: a mode started, a goal ticked, how long a session lasted, and errors. No railway, no
+ * elsewhere), the language it's played in and the one the browser asks for (only as one the game has, or "other"), with
+ * a few events: a mode started, a goal ticked, how long a session lasted, and errors. No railway, no
  * names, no codes.
  *
  * Events wait in memory and go up in one small POST when the page hides or a minute after the first one waiting, so
@@ -43,6 +44,10 @@ export interface StatBatch {
   build: string;
   host: string;
   device: string;
+  /** The language played in. */
+  lang: string;
+  /** The language the browser asks for: one the game has, or "other" (i18n/choose.ts). */
+  browser: string;
   events: (StatEvent & { t: number })[];
 }
 
@@ -58,6 +63,8 @@ export interface StatsDeps {
   later(fn: () => void, ms: number): unknown;
   host: string;
   device: string;
+  /** Read as a batch goes: the game's language is fetched after the stats are made. */
+  languages(): Pick<StatBatch, "lang" | "browser">;
   randomId(): string;
 }
 
@@ -231,14 +238,14 @@ export class Stats {
     const id = this.deviceId();
     let batch: StatBatch;
     if (id !== null) {
-      batch = { id, build: this.d.build, host: this.d.host, device: this.d.device, events: this.queue };
+      batch = { id, build: this.d.build, host: this.d.host, device: this.d.device, ...this.d.languages(), events: this.queue };
       this.queue = [];
     } else if (this.counting) {
       // Plain counts: no id; errors (held for a yes) stay held.
       const counts = this.queue.filter((e) => e.e !== "error");
       this.queue = this.queue.filter((e) => e.e === "error");
       if (counts.length === 0) return;
-      batch = { anon: true, build: this.d.build, host: this.d.host, device: this.d.device, events: counts };
+      batch = { anon: true, build: this.d.build, host: this.d.host, device: this.d.device, ...this.d.languages(), events: counts };
     } else return;
     try {
       this.d.send(`${this.url}/v1/stats`, JSON.stringify(batch), leaving);
@@ -263,7 +270,7 @@ export function deviceOf(coarse: boolean, shortSide: number): string {
 }
 
 /** The game's stats, set up for this page. */
-export function pageStats(url: string, build: string): Stats {
+export function pageStats(url: string, build: string, languages: StatsDeps["languages"]): Stats {
   let storage: Storage | null = null;
   try {
     storage = localStorage;
@@ -284,6 +291,7 @@ export function pageStats(url: string, build: string): Stats {
     // (The apps' page is localhost too, so they're named by their build, not their host.)
     host: __NATIVE__ ? (/android/i.test(navigator.userAgent) ? "android" : "ios") : hostOf(location.hostname),
     device: deviceOf(matchMedia("(pointer: coarse)").matches, Math.min(screen.width, screen.height)),
+    languages,
     randomId: () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(""),
   });
 }

@@ -30,7 +30,7 @@ describe("stats", () => {
     expect(res.status).toBe(204);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(f.written.map((p) => p.blobs![0])).toEqual(["start", "goal", "end", "error"]);
-    expect(f.written[0]).toEqual({ indexes: ["0123456789abcdef"], blobs: ["start", "game", "", "b1", "itch", "phone"], doubles: [0, 1] });
+    expect(f.written[0]).toEqual({ indexes: ["0123456789abcdef"], blobs: ["start", "game", "", "b1", "itch", "phone", "", ""], doubles: [0, 1] });
     expect(f.written[1].blobs![2]).toBe("first-loop");
     expect(f.written[2].doubles![0]).toBe(12.5);
     expect((f.written[3].blobs![2] as string).length).toBe(200);
@@ -39,7 +39,7 @@ describe("stats", () => {
   it("takes steps (a goal-like moment the player doesn't see) and an end's goals done", async () => {
     const f = fake();
     await post(batch([{ e: "step", id: "learn:switches", t: 1 }, { e: "end", mode: "game", minutes: 3, goals: 7, t: 2 }, { e: "step", id: 5, t: 3 }], { id: undefined, anon: true }), f.env);
-    expect(f.written[0]).toEqual({ indexes: ["anon"], blobs: ["step", "game", "learn:switches", "b1", "itch", "phone"], doubles: [0, 0] });
+    expect(f.written[0]).toEqual({ indexes: ["anon"], blobs: ["step", "game", "learn:switches", "b1", "itch", "phone", "", ""], doubles: [0, 0] });
     // (An older build's end: no active minutes, marked as not sent.)
     expect(f.written[1].doubles).toEqual([3, 7, 0, 0]);
     // (A step with no id is skipped.)
@@ -55,6 +55,19 @@ describe("stats", () => {
       [1, 0, 1, 1],
       [5, 0, 0, 0],
     ]);
+  });
+
+  it("keeps the language played in and the browser's: only ones the game has, anything else as other, none from an older build", async () => {
+    const languages = async (over: Record<string, unknown>) => {
+      const f = fake();
+      await post(batch([{ e: "start", mode: "game", fresh: true, t: 1 }], over), f.env);
+      return f.written[0].blobs!.slice(6);
+    };
+    expect(await languages({ lang: "de", browser: "de" })).toEqual(["de", "de"]);
+    expect(await languages({ lang: "en", browser: "other" })).toEqual(["en", "other"]);
+    expect(await languages({ lang: "xx", browser: "gsw-CH" })).toEqual(["other", "other"]);
+    expect(await languages({ lang: "en", browser: 5 })).toEqual(["en", "other"]);
+    expect(await languages({})).toEqual(["", ""]);
   });
 
   it("takes plain counts with no id, under one shared index, and no errors", async () => {

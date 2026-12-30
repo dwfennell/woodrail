@@ -2,9 +2,9 @@ import { msg, say, tr } from "../i18n";
 import type { Stats } from "../stats/stats";
 import { chip, el } from "./dom";
 
-const WHAT = msg("Share your play stats under a random number made on this device, so we can see how a player gets on (which goals, how long, any errors), and now and then a copy of your railway, to see what people build. No names, nothing that says who you are.");
+const WHAT = msg("Share your play stats under a random number made on this device, so we can see how a player gets on (which goals, how long, in which language, any errors), and now and then a copy of your railway, to see what people build. No names, nothing that says who you are.");
 /** Plain counts (on unless turned off), said in the menu's card. */
-const COUNTS = msg("Either way, Woodrail counts how many games start, which goals are reached, a few moments between them (like a second engine, a research learned or a help page opened) and how long play lasts, with no number or anything kept on your device: nothing tells one player from another.");
+const COUNTS = msg("Either way, Woodrail counts how many games start, which goals are reached, a few moments between them (like a second engine, a research learned or a help page opened), how long play lasts, which language the game is in and which your browser asks for, with no number or anything kept on your device: nothing tells one player from another.");
 /** For a player who said yes before the question mentioned railways. */
 const MAPS = msg("Can we also have a copy of your railway now and then? It shows us what people build. No names, nothing that says who you are.");
 
@@ -42,7 +42,7 @@ export class StatsCard {
       maps ? chip(tr("Just stats"), "stats-no", () => this.answerMaps(false)) : chip(tr("No thanks"), "stats-no", () => this.answer(false)),
       maps ? chip(tr("Yes, share it"), "primary stats-yes", () => this.answerMaps(true)) : chip(tr("Yes, share"), "primary stats-yes", () => this.answer(true)),
     );
-    r.append(row, el("p", "cloud-credit", maps ? tr("You can change this any time in the ☰ menu.") : tr("Without a yes, Woodrail only counts plays and goals, with nothing that tells players apart. Change either in the ☰ menu.")));
+    r.append(row, el("p", "cloud-credit", maps ? tr("You can change this any time in the ☰ menu.") : tr("Without a yes, Woodrail only counts plays, goals and languages, with nothing that tells players apart. Change either in the ☰ menu.")));
     r.hidden = false;
   }
 

@@ -8,6 +8,7 @@ import { claimPage, openElsewhere } from "../persist/page-claim";
 import { gameMerger } from "../persist/progress-merge";
 import { describeLoad, GAME_SLOT_KEYS, loadFromStorage, modeKeys, OLDER_SAVE, PROGRESS_KEYS, reportLine, SAVE_VERSION } from "../persist/save";
 import { SlotStore } from "../persist/slots";
+import { browserLanguage, currentLanguage } from "../i18n/choose";
 import { openGameSave, type SaveSafety } from "../persist/startup";
 import { storageMayNotLast } from "../persist/storage-life";
 import { WriteGuard } from "../persist/write-guard";
@@ -196,7 +197,7 @@ export const cloudWhere = { itch: import.meta.env.VITE_ITCH === "1" || (import.m
  * "Help improve Woodrail": anonymous play stats, opt-in (see stats/stats.ts and docs/stats.md). They go to the cloud
  * Worker: `VITE_STATS_URL`, else `VITE_CLOUD_URL` (the itch release sets both). Neither: no stats.
  */
-export const stats = pageStats(((import.meta.env.VITE_STATS_URL ?? import.meta.env.VITE_CLOUD_URL ?? "") as string).trim(), __BUILD_ID__ || "dev");
+export const stats = pageStats(((import.meta.env.VITE_STATS_URL ?? import.meta.env.VITE_CLOUD_URL ?? "") as string).trim(), __BUILD_ID__ || "dev", () => ({ lang: currentLanguage().code, browser: browserLanguage(navigator.languages ?? []) }));
 addEventListener("error", (e) => stats.record({ e: "error", msg: String(e.message || e.error || "error").slice(0, 200) }));
 addEventListener("unhandledrejection", (e) => stats.record({ e: "error", msg: String((e.reason as Error | undefined)?.message ?? e.reason).slice(0, 200) }));
 

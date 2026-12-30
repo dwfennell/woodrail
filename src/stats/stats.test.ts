@@ -15,6 +15,7 @@ function setup(over: Partial<StatsDeps> = {}) {
     later: (fn, ms) => timers.push({ fn, ms }),
     host: "itch",
     device: "phone",
+    languages: () => ({ lang: "de", browser: "fr" }),
     randomId: () => "0123456789abcdef",
     ...over,
   };
@@ -22,6 +23,20 @@ function setup(over: Partial<StatsDeps> = {}) {
 }
 
 describe("Stats", () => {
+  it("a batch says the language played in and the browser's, as they are when it goes, in counts and shared stats", () => {
+    let lang = "en";
+    const { stats, sent } = setup({ languages: () => ({ lang, browser: "de" }) });
+    stats.record({ e: "start", mode: "game", fresh: true });
+    // (The language is fetched after the stats are made: read when a batch goes, not before.)
+    lang = "de";
+    stats.flush(false);
+    expect(sent[0].batch).toMatchObject({ anon: true, lang: "de", browser: "de" });
+    stats.setConsent(true);
+    stats.record({ e: "goal", id: "join-two", n: 1 });
+    stats.flush(true);
+    expect(sent[1].batch).toMatchObject({ id: "0123456789abcdef", lang: "de", browser: "de" });
+  });
+
   it("before an answer: plain counts, with no id and nothing kept on the device", () => {
     const { stats, sent, timers, store } = setup();
     expect(stats.shouldAsk).toBe(true);

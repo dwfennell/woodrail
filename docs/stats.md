@@ -3,7 +3,7 @@
 Two kinds (split 2026-11-25, so the numbers cover everyone who plays and not only the one in ten who said yes):
 
 - **Plain counts**, on unless the player turns them off in ☰: a game started, a goal ticked, a step reached (below),
-  how long a stretch of play lasted, with the build, host and device. **No id of any kind and nothing kept on the device** (only an "off",
+  how long a stretch of play lasted, with the build, host, device and language. **No id of any kind and nothing kept on the device** (only an "off",
   if they choose it): every count goes under the one index `anon`, so nothing tells one player's from another's. No
   errors. They answer how many games start, how far games get through the goals and how long people play.
 - **Shared stats ("Help improve Woodrail")**, opt-in: the same events and errors under a random id made on the device,
@@ -48,7 +48,11 @@ The game's side is `src/stats/stats.ts`; the Worker's is `cloud/src/stats.ts`.
 
 A shared batch also carries a random id made on the device on a yes (dropped on a no); a counts batch carries
 `anon: true` and no id, and no `error` events. Each carries the build, the host (`itch`,
-`pages`, `local`, `other`) and the device (`phone`, `tablet`, `desktop`). No railways (those are snapshots, below), town names, sync codes or IP
+`pages`, `local`, `other`) the device (`phone`, `tablet`, `desktop`), the language played in (`lang`) and the one the browser asks
+for first (`browser`): `en`, `de`, `fr`, `es`, or `other` for any the game isn't offered in, never the browser's own tag
+(`browserLanguage`, `src/i18n/choose.ts`). The game opens in English unless a player picks another language, so the two together
+say how many could play in their own and how many do. A new language is added to the Worker's `STATS_LANGUAGES` too (a
+test says so). No railways (those are snapshots, below), town names, sync codes or IP
 addresses are stored.
 
 Events go up in one small POST a minute after the first, or as a beacon when the page hides. An idle game sends
@@ -118,6 +122,8 @@ from one shared origin). Each event is a data point in Workers Analytics Engine,
 | `blob4` | build |
 | `blob5` | host |
 | `blob6` | device |
+| `blob7` | the language played in (empty from builds before languages were sent, late December 2026) |
+| `blob8` | the language the browser asks for, or `other` (empty as `blob7`) |
 | `double1` | goals done (`goal`), minutes (`end`) |
 | `double2` | 1 for a new game (`start`); the goals done by then (`end`, Game mode) |
 | `double3` | active minutes (`end`) |
@@ -137,7 +143,7 @@ npm run stats             # the last 30 days
 npm run stats -- 7        # the last 7
 ```
 
-It prints players a day, hosts and devices, modes, minutes played, how many players reach each goal, errors and
+It prints players a day, hosts and devices, modes, languages, minutes played, how many players reach each goal, errors and
 builds. Any other question is a SQL query to the same API (`cloud/stats-report.mjs` has the pattern). Analytics Engine
 samples at high volume: weight counts with `_sample_interval`, as the report does.
 
