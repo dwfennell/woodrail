@@ -3276,6 +3276,7 @@ const fr: Language = {
     "Couldn't copy. It's selected: copy it, or write it down.": "Impossible de copier. Le code est sélectionné : copie-le, ou note-le.",
     "My Woodrail code: {code}": "Mon code Woodrail : {code}",
     "The picture stopped": "L'image s'est arrêtée",
+    "The picture stopped on High graphics, so it's Battery saver for a few days. You can change it back in ☰.": "L'image s'est arrêtée avec les graphismes « Élevés » : ils passent en « Économie d'énergie » pour quelques jours. Tu peux les remettre dans ☰.",
     "Your device ran short of memory for the game's picture. Your railway is saved.": "Ton appareil a manqué de mémoire pour l'image du jeu. Ton réseau est sauvegardé.",
     "Tap to reload": "Touche pour recharger",
     "The words in your cloud save code (cut to 1024 words)": "Les mots de ton code de sauvegarde en ligne (réduits à 1024)",
