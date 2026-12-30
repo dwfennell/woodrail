@@ -7,10 +7,15 @@
 // done (`site.stage = 4`, then `syncSecrets`), Cargo ships learned and a ship counted as built (as ship-berth.mjs does),
 // and the game run till the ship has tied up.
 //
-//   node tools/shots/itch-scenes.mjs [<out dir>] [--only=summit,harbour]
-//   env VIEW_SUMMIT / VIEW_HARBOUR: "[dx, dz, dist, pitch, yaw]" (dx, dz from the place, in mm)
+// And, on a save with the far shore built up (src/persist/fixtures/2026-12-25-far-shore-game.json): the Bridge to the
+// Far Shore from the mainland, a town on the far side, and the Dinosaur museum, its finished model put down on clear
+// ground by a town (a shortcut, for looks only).
+//
+//   node tools/shots/itch-scenes.mjs [<out dir>] [--only=summit,harbour,bridge,far-town,museum]
+//   env VIEW_SUMMIT / VIEW_HARBOUR / VIEW_BRIDGE / VIEW_FAR_TOWN / VIEW_MUSEUM: "[dx, dz, dist, pitch, yaw]" (dx, dz from the place, in mm)
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 
@@ -33,13 +38,16 @@ const DESKTOP = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 }
 const view = (name, fallback) => (process.env[`VIEW_${name}`] ? JSON.parse(process.env[`VIEW_${name}`]) : fallback);
 const settle = (p) => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
 
-async function open() {
+// (As ☰ Copy map packs a railway: src/persist/bug-map.ts.)
+const FAR = `woodrail-map:1:${gzipSync(JSON.stringify({ mode: "game", keys: { "woodrail.game.v2": readFileSync(`${ROOT}/src/persist/fixtures/2026-12-25-far-shore-game.json`, "utf8") } })).toString("base64")}`;
+
+async function open(map = MAP) {
   const ctx = await b.newContext(DESKTOP);
   await ctx.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
   const p = await ctx.newPage();
   p.on("pageerror", (e) => console.log("pageerror", e.message));
-  await p.goto(`${BASE}?map=user#load=${encodeURIComponent(MAP)}`);
-  await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
+  await p.goto(`${BASE}?map=user#load=${encodeURIComponent(map)}`);
+  await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 120000 });
   await p.keyboard.press("Escape");
   await settle(p);
   return { ctx, p };
@@ -126,6 +134,48 @@ if (want("harbour")) {
   await hideHud(p);
   await look(p, at, view("HARBOUR", [0, 0, 1300, 0.6, 0.5]));
   await save(p, "screenshot-7-harbour.jpg");
+  await ctx.close();
+}
+
+if (want("bridge") || want("far-town") || want("museum")) {
+  const { ctx, p } = await open(FAR);
+  const at = await p.evaluate(async () => {
+    const w = window.woodrail;
+    const { bridgePieces } = await import("/src/game/far-bridge.ts");
+    const poses = bridgePieces(w.layout).map((id) => w.layout.getPiece(id).pose);
+    const mid = (k) => poses.reduce((n, q) => n + q[k], 0) / poses.length;
+    const far = w.landscape.towns.filter((t) => t.far).sort((a, c) => [...w.props.all()].filter((q) => q.town === c.id).length - [...w.props.all()].filter((q) => q.town === a.id).length)[0];
+    // (Clear ground for the museum: the nearest to a mainland town with no track, prop or slope under it.)
+    let clear = null;
+    for (const t of w.landscape.towns.filter((q) => !q.far))
+      for (let r = 400; r < 1100 && !clear; r += 72)
+        for (let a = 0; a < 24 && !clear; a++) {
+          const [x, z] = [t.centre.x + r * Math.cos((a * Math.PI) / 12), t.centre.z + r * Math.sin((a * Math.PI) / 12)];
+          const free = [...w.props.all()].every((q) => Math.hypot(q.x - x, q.z - z) > 260) && [...w.layout.pieceIds()].every((id) => { const q = w.layout.getPiece(id).pose; return Math.hypot(q.x - x, q.z - z) > 330; });
+          const flat = [-200, 0, 200].every((dx) => [-200, 0, 200].every((dz) => ((i) => i >= 0 && w.landscape.grid.height[i] === 0)(w.landscape.grid.cellAtWorld(x + dx, z + dz))));
+          if (free && flat) clear = { x, z };
+        }
+    if (clear) {
+      w.props.add("grand-museum-3", { ...clear, heading: 0, y: 0 });
+      w.propsChanged();
+    }
+    w.paused = true;
+    w.invalidate();
+    return { bridge: { x: mid("x"), z: mid("z"), heading: poses[0].heading }, "far-town": far.centre, museum: clear };
+  });
+  await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("grand-museum-3")), null, { timeout: 60000, polling: 500 }).catch(() => console.log("(the museum's model didn't arrive)"));
+  console.log(JSON.stringify(at));
+  await hideHud(p);
+  for (const [name, views, file] of [
+    ["bridge", view("BRIDGE", [0, -300, 2300, 1.12, 0.75]), "screenshot-8-bridge.jpg"],
+    ["far-town", view("FAR_TOWN", [100, 60, 1150, 1.05, 0.5]), "screenshot-9-far-town.jpg"],
+    ["museum", view("MUSEUM", [0, 0, 800, 1.05, 0.5]), "screenshot-10-museum.jpg"],
+  ])
+    if (want(name) && at[name]) {
+      await look(p, at[name], views);
+      await p.waitForTimeout(3000);
+      await save(p, file);
+    }
   await ctx.close();
 }
 

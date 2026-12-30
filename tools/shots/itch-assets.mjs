@@ -13,7 +13,7 @@
 // at once, so each run draws the same picture. Harness shortcuts, for looks only: a train put on a station's track by
 // the sim (`addTrain`), the goals' tips dismissed by their own Got it, and for the towns picture the HUD hidden.
 //
-// `node tools/shots/itch-assets.mjs [<out dir>] [--only=title,towns,game,phone,phone-title]` (default out: itch-assets;
+// `node tools/shots/itch-assets.mjs [<out dir>] [--only=title,towns,game,phone,phone-title] [--lang=de]` (default out: itch-assets;
 // its own dev server; every browser muted).
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,8 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const args = process.argv.slice(2);
 const OUT = args.find((a) => !a.startsWith("--")) ?? `${ROOT}/itch-assets`;
 const ONLY = args.find((a) => a.startsWith("--only="))?.slice(7).split(",");
+/** Another language's (`--lang=de`): its pictures are named for it. */
+const LANG = args.find((a) => a.startsWith("--lang="))?.slice(7);
 const want = (name) => !ONLY || ONLY.includes(name);
 const MAX_BYTES = 3 * 1024 * 1024;
 mkdirSync(OUT, { recursive: true });
@@ -54,7 +56,7 @@ const settle = (p) => p.evaluate(() => Promise.race([window.woodrail.settled(3),
 const fontsReady = (p) => p.evaluate(() => document.fonts.ready.then(() => document.fonts.status));
 
 async function save(p, name, opts = {}) {
-  const path = `${OUT}/${name}`;
+  const path = `${OUT}/${LANG ? name.replace(".", `-${LANG}.`) : name}`;
   await p.screenshot({ path, ...(name.endsWith(".jpg") ? { type: "jpeg", quality: 90 } : { type: "png" }), ...opts });
   const bytes = statSync(path).size;
   const size = await p.evaluate(() => [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]);
@@ -75,7 +77,7 @@ async function title(ctxOpts, name) {
 /** The features map in Game mode, paused at once; a passenger train put on Larkfield's station track. */
 async function openMap(ctxOpts) {
   const { ctx, p } = await page(ctxOpts);
-  await p.goto(`${BASE}?dev#load=${MAP}`);
+  await p.goto(`${BASE}?dev${LANG ? `&lang=${LANG}` : ""}#load=${MAP}`);
   await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title?.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
   await p.evaluate(() => {
     window.woodrail.paused = true;

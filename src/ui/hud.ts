@@ -415,9 +415,9 @@ export class Hud {
     new ResizeObserver(fitPill).observe(this.researchPill);
     addEventListener("resize", fitPill);
     const actions = el("div", "actions");
-    this.undoBtn = button(uiIcon("undo"), tr("Undo (Ctrl+Z)"), h.undo);
-    this.redoBtn = button(uiIcon("redo"), tr("Redo (Ctrl+Shift+Z)"), h.redo);
-    this.pauseBtn = button(uiIcon("pause"), tr("Pause (Space)"), h.togglePause);
+    this.undoBtn = button(uiIcon("undo"), tr("Undo (Ctrl+Z)"), h.undo, "chip top-undo");
+    this.redoBtn = button(uiIcon("redo"), tr("Redo (Ctrl+Shift+Z)"), h.redo, "chip top-undo");
+    this.pauseBtn = button(uiIcon("pause"), tr("Pause (Space)"), h.togglePause, "chip top-pause");
     this.speedBtn = button("1×", tr("Run faster"), h.toggleSpeed, "chip speed");
     this.speedBtn.hidden = true;
     this.rerailBtn = button(tr("Re-rail"), tr("Put derailed trains back on the track"), h.rerailAll, "chip text attention");
@@ -425,8 +425,8 @@ export class Hud {
     this.updateBtn = button(tr("Update"), tr("A newer version of Woodrail is ready: saves, then reloads"), () => this.onUpdate?.(), "chip text update-chip");
     this.updateBtn.hidden = true;
     this.soundBtn = button(uiIcon(opts.muted ? "mute" : "sound"), opts.muted ? tr("Sound on") : tr("Sound off"), h.toggleSound);
-    this.landBtn = button(uiIcon("land"), tr("Add land"), h.toggleExpand);
-    this.mapBtn = button(uiIcon("map"), tr("Map: what's where"), h.toggleMap);
+    this.landBtn = button(uiIcon("land"), tr("Add land"), h.toggleExpand, "chip top-land");
+    this.mapBtn = button(uiIcon("map"), tr("Map: what's where"), h.toggleMap, "chip top-land");
     this.mapBtn.hidden = true;
     this.boardBtn = button(uiIcon("blueprint"), tr("Research: learn new things"), () => h.toggleBoard(), "chip research-btn");
     this.boardBtn.hidden = true;
