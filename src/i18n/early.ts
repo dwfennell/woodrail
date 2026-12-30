@@ -8,7 +8,9 @@
  */
 
 /** The languages offered to players (choose.ts's `offered`): one set there is set here too. */
-export const OFFERED_EARLY: readonly string[] = ["en"];
+export const OFFERED_EARLY: readonly string[] = ["en", "de", "fr", "es"];
+/** Those taken from the browser, unasked (choose.ts's `byBrowser`): the same. */
+export const BY_BROWSER_EARLY: readonly string[] = ["en"];
 
 const WORDS = {
   en: {
@@ -59,11 +61,12 @@ export type EarlyWords = (typeof WORDS)["en"];
 const has = (code: string): code is EarlyCode => Object.hasOwn(WORDS, code);
 
 /** `pickLanguage`'s order: the link's, the player's choice, the browser's, English. One with no words here is English. */
-export function pickEarly(link: string | null, saved: string | null, browser: readonly string[], offered: readonly string[] = OFFERED_EARLY): EarlyCode {
+export function pickEarly(link: string | null, saved: string | null, browser: readonly string[], offered: readonly string[] = OFFERED_EARLY, byBrowser: readonly string[] = BY_BROWSER_EARLY): EarlyCode {
   if (link !== null && has(link)) return link;
   // (The pseudo-language, for testing: its link wins too, and it's in English here.)
   if (link === "xx") return "en";
-  for (const code of [saved ?? "", ...browser.map((b) => b.toLowerCase().split("-")[0])]) if (has(code) && offered.includes(code)) return code;
+  if (saved !== null && has(saved) && offered.includes(saved)) return saved;
+  for (const code of browser.map((b) => b.toLowerCase().split("-")[0])) if (has(code) && offered.includes(code) && byBrowser.includes(code)) return code;
   return "en";
 }
 

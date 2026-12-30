@@ -2,8 +2,8 @@
 
 Status: the layer and a first slice (☰, an industry's card, the train status lines) are built on
 `claude/localization`. The user chose **German, French and Spanish** first (2026-12-24). All three have that slice,
-translated by machine and not checked by a native speaker; none is offered to players yet: only `?lang=de`, `fr` or `es` in the link
-plays in them. The rest is planned below.
+translated by machine and not checked by a native speaker. The whole game has followed (§9), and the three are offered in
+☰ Language since 2026-12-29 (the user), for who picks them: the browser's own language doesn't (§5).
 
 **Goal:** players can play in their own language, English unchanged, and adding a language is mostly adding a file.
 
@@ -112,7 +112,8 @@ If it can't be fetched the game plays in English.
 | First download | 3,072 KB (960 KB gzipped) | 3,079 KB (962 KB) |
 | All JS | 3,702 KB | 3,710 KB |
 
-The budget (`bundle.firstJsKB`) is 3,020 KB with a 5% margin, so 3,171. Main is already past the 3,020 and inside the
+The budget (`bundle.firstJsKB`) was 3,020 KB with a 5% margin, so 3,171 (3,100 since the whole game's text moved, when the
+first download measured 3,182 KB). Main was already past the 3,020 and inside the
 margin; the slice uses 7 KB of what's left. The whole move to `tr` could add 30–50 KB of the same kind (`tr(` and
 parameter names; about 10 KB gzipped), which would use most of the margin, so that budget will need raising for it, with
 the numbers, in the slice that crosses it.
@@ -124,7 +125,8 @@ build step can replace the English keys with short hashes and roughly halve it. 
 ## 5. Choosing the language
 
 In order: `?lang=` in the link (for testing), the player's choice in ☰, the first of the browser's languages the game
-has, English. The choice is kept on the device (`woodrail.language`), not in the save: a railway shared with someone
+takes from it (`byBrowser` in `src/i18n/choose.ts`: only English, while the rest are a machine's words few have read),
+English. The choice is kept on the device (`woodrail.language`), not in the save: a railway shared with someone
 opens in theirs. ☰ shows **Language** only once there's more than one, with the word in English too, so someone who
 lands in the wrong language can find it. Changing it saves and reloads, as Graphics does. A tap opens a list, each
 language by its own name (the user asked for a way to change it in the settings, 2026-12-24).
@@ -210,7 +212,7 @@ native speaker checks a language before it's offered. What stands in for it:
   mistake", which opens Report a bug or give feedback (that sheet is translated too). A report says which language the
   game was in, and nothing new about the player.
 
-**A language is offered** (`offered` in `src/i18n/choose.ts`) once the whole game's text is moved and in it, and the checks
+**A language is offered** (`offered` in `src/i18n/choose.ts`, and `OFFERED_EARLY` in `early.ts`) once the whole game's text is moved and in it, and the checks
 pass: placeholders, plurals, forms and glossary (`npm test`), and nothing cut off at 360 px (`npm run e2e:languages`).
 
 ## 11. Decisions
@@ -220,6 +222,6 @@ pass: placeholders, plurals, forms and glossary (`npm test`), and nothing cut of
 2. **Who checks the translations?** Players, by reporting mistakes (§10).
 3. **The wiki and devlogs?** Not for now (the user: "Don't include the devlog and wiki for now"). The itch page wasn't
    mentioned, so it's left as it is.
-4. **Open:** is a finished language picked by the browser's, or only from ☰? The code does the first. To be asked when the
-   first language is complete.
+4. **Is a finished language picked by the browser's, or only from ☰?** Only from ☰ (the user, 2026-12-29). To be asked
+   again once players have reported what's wrong: `byBrowser` turns it on, a language at a time.
 5. **When do the next slices start?** After v1.1.14 is released (the user, 2026-12-24).
