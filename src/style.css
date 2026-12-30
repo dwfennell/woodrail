@@ -120,18 +120,18 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .actions .chip { --c: var(--dark); --d: var(--dark-cut); width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 9px; color: var(--paint-ink);
   background: var(--sheen), var(--c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--d), var(--top-drop); }
 .actions .chip.research-btn { --c: var(--blue); --d: var(--blue-cut); }
-.actions .chip[aria-label^="Map"], .actions .chip[aria-label^="Add land"] { --c: var(--green); --d: var(--green-cut); }
-.actions .chip[aria-label^="Undo"], .actions .chip[aria-label^="Redo"], .actions .chip.speed { --c: var(--yellow); --d: var(--yellow-cut); color: var(--wood-ink); }
-.actions .chip[aria-label^="Pause"], .actions .chip[aria-label^="Resume"] { --c: var(--red); --d: var(--red-cut); }
+.actions .chip.top-land { --c: var(--green); --d: var(--green-cut); }
+.actions .chip.top-undo, .actions .chip.speed { --c: var(--yellow); --d: var(--yellow-cut); color: var(--wood-ink); }
+.actions .chip.top-pause { --c: var(--red); --d: var(--red-cut); }
 .actions .chip.speed { width: auto; padding: 0 10px; font-family: var(--display); font-weight: 400; font-size: 17px; }
 /* Icons sit on the painted face's centre, not the box's: lifted half the 4 px cut edge. Undo's and Redo's arrows carry
    their weight low (measured 2 px below their neighbours' ink), so 2 px more. */
 .actions .chip .ui-icon, .actions .chip svg { transform: translateY(-2px); }
-.actions .chip[aria-label^="Undo"] svg, .actions .chip[aria-label^="Redo"] svg { transform: translateY(-4px); }
+.actions .chip.top-undo svg { transform: translateY(-4px); }
 .actions .chip:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -2px 0 var(--d), 0 3px 3px -2px rgba(40, 22, 6, 0.5); }
 /* Its panel open (the map, the board): the block stays pressed in. */
 .actions .chip.active { color: var(--paint-ink); text-shadow: none; background: var(--sheen), var(--c); transform: translateY(2px); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.3), inset 0 -2px 0 var(--d), 0 0 0 2px var(--beech-hi); }
-.actions .chip.active[aria-label^="Undo"], .actions .chip.active[aria-label^="Redo"], .actions .chip.active.speed { color: var(--wood-ink); }
+.actions .chip.active.top-undo, .actions .chip.active.speed { color: var(--wood-ink); }
 /* (Undo with nothing to undo: the block unpainted, its picture faded, still solid against the grass.) */
 .actions .chip:disabled { opacity: 1; color: rgba(58, 42, 28, 0.35); background: var(--sheen), var(--maple); box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 3px 3px -2px rgba(40, 22, 6, 0.3); }
 .chip.text { font-size: 15px; }
