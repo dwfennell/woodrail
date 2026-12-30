@@ -114,6 +114,9 @@ mode, Research and the goals by taps, idle frames, a reload). `boot(name, { brow
 `E2E_BROWSER=chromium` runs it in Chromium. WebKit has no CDP: no touch drags. CI installs WebKit and its system
 packages only on the shard that runs it (`webkit` in ci.mjs's plan); locally, `npx playwright-core install webkit`
 (and `install-deps webkit`) where the network allows it.
+A suite in WebKit reloads with `e2e.reload` or `e2e.reloadPage`, not `p.reload()`: they wait for the tray's pictures
+(`trayThumbnailsSaved`), as WebKit reports a picture's read cut off by a reload as a page error ("ttp://localhost…/<uuid>
+due to access control checks."). That error is never ignored, so it still fails "no page errors" (`lib/boot.test.mjs`).
 
 **A group that runs only when named:** `suite.add(name, fn, { extra: true, about: "…" })`. A full run (no `E2E_ONLY`)
 leaves it out; `--list` marks it "(only when named)".

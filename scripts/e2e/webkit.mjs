@@ -184,7 +184,7 @@ const sandbox = async () => {
   await p.keyboard.press("Escape");
   // Kept through a reload (saved on the way out, as a player's reload).
   const before = await p.evaluate(() => ({ pieces: [...window.woodrail.layout.pieceIds()].length, trains: window.woodrail.sim.trainIds().length }));
-  await p.reload();
+  await e2e.reloadPage(p);
   await intoSandbox(p);
   const after = await p.evaluate(() => ({ pieces: [...window.woodrail.layout.pieceIds()].length, trains: window.woodrail.sim.trainIds().length }));
   check("sandbox: after a reload and Continue, the track and the engine are kept", after.pieces === before.pieces && after.trains === 1, `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
