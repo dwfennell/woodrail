@@ -168,7 +168,7 @@ const KIT_INFO: Record<string, Marked> = {
   "kit-turntable": p(msg("Turntable"), msg("Spins an engine round to face the other way.")),
   "kit-transfer-table": p(msg("Transfer table"), msg("Slides an engine across to another line.")),
   "kit-train-lift": p(LIFT_NAME, msg("Lifts a train up or down a level.")),
-  "kit-lift-bridge": p(msg("Lift bridge"), msg("Over a river at the ground. Tap: up it goes for a boat.")),
+  "kit-lift-bridge": p(msg("Lift bridge"), msg("Over a river at the ground. Tap: up it goes for a while.")),
   "kit-train-wash": p(msg("Train wash"), msg("Trains roll through and come out clean.")),
   "kit-semaphore-signal": p(msg("Semaphore signal"), msg("An arm signal. Tap it: trains stop at red.")),
   "kit-colour-light-signal": p(msg("Colour light signal"), msg("A light signal. Tap it: trains stop at red.")),

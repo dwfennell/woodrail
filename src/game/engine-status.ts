@@ -720,7 +720,7 @@ export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: T
     case "lift":
       return s.riding ? tr("Riding the train lift") : tr("Waiting for the train lift");
     case "lift-bridge":
-      return tr("Waiting: the lift bridge is up for a boat");
+      return tr("Waiting: the lift bridge is up");
     case "rack":
       return say(RACK_WAIT);
     case "too-heavy":

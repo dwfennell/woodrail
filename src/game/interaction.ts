@@ -2509,7 +2509,7 @@ export class Interaction {
         this.hud.toast(g.sim.bridgeRaised(pieceId) ? tr("The lift bridge is up: it comes down by itself") : tr("The lift bridge stays down while a train is on it or coming"));
         return;
       }
-      this.hud.toast(tr("Up goes the lift bridge, for a boat"));
+      this.hud.toast(tr("Up goes the lift bridge"));
     } else if (pd?.isSwitch && !pd.gated) {
       // Points: the router's gate. They never move under a train (it would split): they wait till it's off them. Set
       // for a routed train, they stay set for it (it keeps its route), and go the tapped way once it has passed.
