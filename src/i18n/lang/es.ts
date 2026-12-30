@@ -1135,6 +1135,7 @@ const es: Language = {
     "The crane works trains by itself": "La grúa atiende los trenes por sí sola",
     "Trains run straight through; move cargo by hand": "Los trenes pasan de largo; mueve la carga a mano",
     "Logs go on a flatbed wagon or the sawmill's log pile": "Los troncos van en un vagón plano o en la pila del aserradero",
+    "Sold: what a town buys stays there": "Vendido: lo que compra una ciudad se queda allí",
     "Planks go on a flatbed wagon or a station's goods pile": "Los tablones van en un vagón plano o en la pila de mercancías de una estación",
     "Back in the box": "De vuelta en la caja",
     "Not enough track there": "Ahí no hay suficiente vía",

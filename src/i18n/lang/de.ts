@@ -985,6 +985,7 @@ const de: Language = {
     "The crane works trains by itself": "Der Kran be- und entlädt Züge von selbst",
     "Trains run straight through; move cargo by hand": "Züge fahren durch; bewege die Ladung von Hand",
     "Logs go on a flatbed wagon or the sawmill's log pile": "Baumstämme kommen auf einen Flachwagen oder den Holzstapel am Sägewerk",
+    "Sold: what a town buys stays there": "Verkauft: Was eine Stadt kauft, bleibt dort",
     "Planks go on a flatbed wagon or a station's goods pile": "Bretter kommen auf einen Flachwagen oder den Güterstapel an einem Bahnhof",
     "Back in the box": "Zurück in der Kiste",
     "Not enough track there": "Dort ist zu wenig Gleis",

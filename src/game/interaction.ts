@@ -1318,7 +1318,11 @@ export class Interaction {
       this.groupHand.beginGroupMove(m.press.pieceId, m.pointerId, m.x, m.y);
     } else if (m.press.kind === "piece") this.beginPieceMove(m.press.pieceId, m.pointerId, m.ground);
     else if (m.press.kind === "depot" && this.placeRules.movableIndustry(m.press.depotId) !== -1) this.beginPieceMove(this.placeRules.movableIndustry(m.press.depotId), m.pointerId, m.ground);
-    else if (m.press.kind === "cargo") this.trainHand.beginCargoDrag(m.press.slot, m.press.cargo, m.pointerId);
+    else if (m.press.kind === "cargo") {
+      this.trainHand.beginCargoDrag(m.press.slot, m.press.cargo, m.pointerId);
+      // (Goods a town has bought stay on its platform.)
+      if (this.mode.kind === "idle") return false;
+    }
     else if (m.press.kind === "prop") this.propHand.beginPropMove(m.press.propId, m.pointerId, m.ground);
     else if (m.press.kind === "signal") {
       const id = m.press.markId;
