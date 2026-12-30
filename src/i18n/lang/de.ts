@@ -1788,7 +1788,7 @@ const de: Language = {
     "A lift for trains, and a loop the loop!": "Ein Aufzug für Züge und ein Looping!",
     "Train lift, loop-the-loop, buffer stop with a lamp": "Zugaufzug, Looping, Prellbock mit Lampe",
     "A long stone bridge on four arches: across a valley between two hills, or a river, in one piece.": "Eine lange Steinbrücke mit vier Bögen: in einem Stück über ein Tal zwischen zwei Hügeln oder über einen Fluss.",
-    "The line across a river at the ground, no ramps up: its span lifts straight up to let boats through, and trains wait for it.": "Ebenerdig über den Fluss, ganz ohne Rampen: Der mittlere Teil hebt sich, um Boote durchzulassen, und die Züge warten so lange.",
+    "The line across a river at the ground, no ramps up: tap the span to raise it for a while, and trains wait until it's down again.": "Ebenerdig über den Fluss, ganz ohne Rampen: Tippe auf den mittleren Teil, dann hebt er sich für eine Weile, und die Züge warten, bis er wieder unten ist.",
     "Mountain railway": "Bergbahn",
     "A rack up the side of a hill: two levels in one ramp's length. Only a rack engine climbs it. A lookout halt on a hilltop: riders pay twice the fare for the view.": "Eine Zahnradstrecke den Hang hinauf: zwei Ebenen auf der Länge einer Rampe. Nur eine Zahnradlok kommt da hoch. Dazu ein Aussichtshalt auf dem Hügel: Für die Aussicht zahlen Fahrgäste doppelt.",
     "Rack, short rack, rack engine, lookout halt": "Zahnradstrecke, kurze Zahnradstrecke, Zahnradlok, Aussichtshalt",

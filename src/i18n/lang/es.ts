@@ -1938,7 +1938,7 @@ const es: Language = {
     "A lift for trains, and a loop the loop!": "¡Un ascensor para trenes y un rizo!",
     "Train lift, loop-the-loop, buffer stop with a lamp": "Ascensor de trenes, rizo, tope con farol",
     "A long stone bridge on four arches: across a valley between two hills, or a river, in one piece.": "Un largo puente de piedra con cuatro arcos: de una sola pieza sobre un valle entre dos colinas, o sobre un río.",
-    "The line across a river at the ground, no ramps up: its span lifts straight up to let boats through, and trains wait for it.": "La vía cruza el río a ras de suelo, sin rampas: el tramo central sube para dejar pasar los barcos, y los trenes esperan.",
+    "The line across a river at the ground, no ramps up: tap the span to raise it for a while, and trains wait until it's down again.": "La vía cruza el río a ras de suelo, sin rampas: toca el tramo central para levantarlo un rato, y los trenes esperan hasta que vuelva a bajar.",
     "Mountain railway": "Tren de montaña",
     "A rack up the side of a hill: two levels in one ramp's length. Only a rack engine climbs it. A lookout halt on a hilltop: riders pay twice the fare for the view.": "Una cremallera por la ladera: dos niveles en lo que ocupa una rampa. Solo la sube una locomotora de cremallera. Y un apeadero del mirador en lo alto: por las vistas se paga el doble.",
     "Rack, short rack, rack engine, lookout halt": "Cremallera, cremallera corta, locomotora de cremallera, apeadero del mirador",
