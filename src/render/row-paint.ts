@@ -1,5 +1,5 @@
 import { Color, DataTexture, RedFormat, UnsignedByteType, type Material, type MeshStandardMaterial, type Texture } from "three";
-import { ROW_BODIES, ROW_DOORS, ROW_ROOFS, ROW_SLOTS, secondOf } from "../props/rows";
+import { ROW_BODIES, ROW_DOORS, ROW_ROOFS, ROW_SECONDS, ROW_SLOTS } from "../props/rows";
 
 /**
  * A town's row buildings coloured as they're drawn: each model is baked once with its slots (body, second body, roof,
@@ -19,14 +19,14 @@ const PARS = `
 #ifdef USE_BATCHING
   uniform sampler2D rowVariants;
   ${list("ROW_BODY", ROW_BODIES)}
-  ${list("ROW_SECOND", ROW_BODIES.map((_, k) => ROW_BODIES[secondOf(k)]))}
+  ${list("ROW_SECOND", ROW_SECONDS)}
   ${list("ROW_ROOF", ROW_ROOFS)}
   ${list("ROW_DOOR", ROW_DOORS)}
   bool rowSlot(vec3 c, vec3 slot) { vec3 d = abs(c - slot); return max(d.x, max(d.y, d.z)) < 0.001; }
   vec3 rowColour(vec3 c) {
     // (Every stand-in has a channel at full and one at nought: any other paint is let through at once.)
     if (max(c.r, max(c.g, c.b)) < 0.999 || min(c.r, min(c.g, c.b)) > 0.001) return c;
-    int slot = rowSlot(c, ${vec(ROW_SLOTS.body)}) ? 0 : rowSlot(c, ${vec(ROW_SLOTS.second)}) ? 1 : rowSlot(c, ${vec(ROW_SLOTS.roof)}) ? 2 : rowSlot(c, ${vec(ROW_SLOTS.door)}) ? 3 : -1;
+    int slot = rowSlot(c, ${vec(ROW_SLOTS.body)}) ? 0 : rowSlot(c, ${vec(ROW_SLOTS.second)}) ? 1 : rowSlot(c, ${vec(ROW_SLOTS.roof)}) || rowSlot(c, ${vec(ROW_SLOTS.tiles)}) ? 2 : rowSlot(c, ${vec(ROW_SLOTS.door)}) ? 3 : -1;
     if (slot < 0) return c;
     int id = int(getIndirectIndex(gl_DrawID));
     int width = textureSize(rowVariants, 0).x;

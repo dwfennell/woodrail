@@ -39,11 +39,20 @@ ref.
 4. Release (above). The first butler push makes an `html5` channel. On the project's edit page, mark that
    upload as played in the browser and delete the hand-uploaded zip.
 
-The page's cover, screenshots, banner and embed background are in `itch-assets/` (each under itch's 3 MB limit), as uploaded on 2026-12-05 (v1.1.10):
+The page's cover, screenshots, banner and embed background are in `itch-assets/` (each under itch's 3 MB limit), redrawn for v1.1.15 (all but the harbour's and the banner); its words are in `itch-page.md`:
 
 - `cover.jpg` (1260×1000, itch's 630×500 at twice the size): the title's blocks and train over Larkfield in rows, put together from `itch-assets.mjs`'s title and towns pictures (blocks and train cut from the title, feathered over the town).
 - `embed-bg.jpg` (1280×720, behind Run game; itch shows about the middle 700×400): `screenshot-1-towns.jpg` scaled down.
-- The screenshots, in the page's order: `screenshot-1-towns.jpg` (Larkfield in rows by the river and the viaduct) and `screenshot-4-game.jpg` (Game mode's HUD on a desktop) and `screenshot-5-phone.jpg` (a 390×844 phone) from `node tools/shots/itch-assets.mjs --only=towns,game,phone`; `screenshot-2-summit.jpg` (the Summit hotel open) and `screenshot-3-harbour.jpg` (a cargo ship at the harbour) from `node tools/shots/itch-scenes.mjs` (the views used: `VIEW_SUMMIT='[0,0,1100,1.05,0.6]'`, `VIEW_HARBOUR='[60,0,850,1.0,-1.1]'`).
+- The screenshots, in the page's order:
+  1. `screenshot-6-bridge.jpg`: the Bridge to the Far Shore
+  2. `screenshot-1-towns.jpg`: Larkfield in rows by the river and the viaduct
+  3. `screenshot-4-game.jpg`: Game mode's HUD on a desktop
+  4. `screenshot-7-museum.jpg`: the Dinosaur museum
+  5. `screenshot-3-harbour.jpg`: a cargo ship at the harbour (v1.1.10's)
+  6. `screenshot-2-summit.jpg`: the Summit hotel open
+  7. `screenshot-5-phone.jpg`: a 390×844 phone
+
+  Towns, game and phone are from `node tools/shots/itch-assets.mjs --only=towns,game,phone`; bridge, museum, summit and harbour from `node tools/shots/itch-scenes.mjs` (with `VIEW_SUMMIT='[0,0,1100,1.05,0.6]'`, `VIEW_HARBOUR='[60,0,850,1.0,-1.1]'`).
 
 The theme's Screenshots setting is **Sidebar**: its Auto hides them, the embed being wide. The older embed background maker, `tools/shots/embed-bg.mjs`, drew the starter line with the World's Fair wheel and the airship. Draw these again when the towns, the HUD or the look change, and upload them by hand (Edit game for the cover and screenshots, Edit theme for the embed background).
 

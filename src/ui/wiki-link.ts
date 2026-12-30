@@ -13,7 +13,9 @@ const INDUSTRY_TYPES: ReadonlySet<string> = new Set(INDUSTRY_ITEMS.flatMap((i) =
 const ROWS: ReadonlySet<string> = new Set(TECHS.map((t) => t.id));
 
 /** An industry's wiki page by its piece type (`depot-sawmill`), or null (a town, a station: no page). */
+// not shown: an address
 export const industryWikiUrl = (type: string): string | null => (INDUSTRY_TYPES.has(type) ? `${WIKI_URL}industries/${slug(type.replace(/^depot-/, ""))}/` : null);
 
 /** A research row's wiki page, or null for an id that isn't a row. */
+// not shown: an address
 export const researchWikiUrl = (id: string): string | null => (ROWS.has(id) ? `${WIKI_URL}research/${slug(id)}/` : null);

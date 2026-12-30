@@ -2,10 +2,11 @@ import { saveSchemas } from "./schemas";
 import { MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
 import { openElsewhere } from "./page-claim";
 import { err, ok, type Result } from "../lib/result";
+import { tr, trn } from "../i18n";
 import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, summitPlan, syncMapDepots, type World } from "../game/world";
 import type { GameMode } from "../game/modes";
 import { PropStore } from "../props/store";
-import { addTownProps, healTownSquares, reroofOldTowns } from "../props/towns";
+import { addTownProps, healTownSquares, repaintOldTowns, varyOldShops } from "../props/towns";
 import { CAR_LOOKS, Sim, trainKey } from "../sim";
 import { loadLog, saveLog } from "../economy/history";
 import type { Bag } from "../economy/goods";
@@ -16,7 +17,7 @@ import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
 import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
-import { FIRST_GRANDS, planKey } from "../game/grand";
+import { planKey } from "../game/grand";
 import { specialtyOf } from "../game/specialty";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
@@ -40,7 +41,7 @@ export const TOWN_STOREYS_FROM = 15;
 export const MIGRATES_FROM = 12;
 
 /** The error an older save gets (the title says so kindly). */
-export const OLDER_SAVE = "older version";
+export const OLDER_SAVE = "older version"; // not shown: compared
 
 export type { SaveData } from "./save-schema";
 import type { SaveData, SessionData } from "./save-schema";
@@ -401,34 +402,34 @@ const note = (to: Record<string, number> | undefined, what: string, n = 1): void
   if (to && n > 0) to[what] = (to[what] ?? 0) + n;
 };
 
-const NAMES: Record<string, readonly [string, string]> = {
-  trains: ["train", "trains"],
-  piles: ["pile", "piles"],
-  loads: ["wagon load", "wagon loads"],
-  riders: ["coach's riders", "coaches' riders"],
-  signals: ["signal", "signals"],
-  joints: ["joint", "joints"],
-  boats: ["boat", "boats"],
-  "yard orders": ["yard order", "yard orders"],
-  ruins: ["ruin", "ruins"],
-  "town records": ["town record", "town records"],
-  "landed goods": ["quay's goods", "quays' goods"],
-  "quay keeps": ["good kept on a quay", "goods kept on quays"],
-  "barge loads": ["barge load", "barge loads"],
+const COUNTED: Record<string, (n: number) => string> = {
+  trains: (n) => trn(n, "{n} train", "{n} trains"),
+  piles: (n) => trn(n, "{n} pile", "{n} piles"),
+  loads: (n) => trn(n, "{n} wagon load", "{n} wagon loads"),
+  riders: (n) => trn(n, "{n} coach's riders", "{n} coaches' riders"),
+  signals: (n) => trn(n, "{n} signal", "{n} signals"),
+  joints: (n) => trn(n, "{n} joint", "{n} joints"),
+  boats: (n) => trn(n, "{n} boat", "{n} boats"),
+  "yard orders": (n) => trn(n, "{n} yard order", "{n} yard orders"),
+  ruins: (n) => trn(n, "{n} ruin", "{n} ruins"),
+  "town records": (n) => trn(n, "{n} town record", "{n} town records"),
+  "landed goods": (n) => trn(n, "{n} quay's goods", "{n} quays' goods"),
+  "quay keeps": (n) => trn(n, "{n} good kept on a quay", "{n} goods kept on quays"),
+  "barge loads": (n) => trn(n, "{n} barge load", "{n} barge loads"),
 };
 
 /** One count of a report, in words: "1 train", "2 piles", "1 number (depots.waiting)". */
 function counted(what: string, n: number): string {
-  const name = NAMES[what] ?? NAMES[what.split(".").pop()!];
-  return name ? `${n} ${name[n === 1 ? 0 : 1]}` : `${n} ${n === 1 ? "number" : "numbers"} (${what})`;
+  const said = COUNTED[what] ?? COUNTED[what.split(".").pop()!];
+  return said ? said(n) : trn(n, "{n} number ({what})", "{n} numbers ({what})||what: its name in the save, always in English: leave it out", { what });
 }
 
 /** What a load lost, for the player: null when it lost nothing. */
 export function describeLoad(r: LoadReport): string | null {
-  const cut = Object.entries(r.clamped).map(([k, n]) => `${counted(k, n)} cut to the limit`);
-  const left = Object.entries(r.dropped).map(([k, n]) => `${counted(k, n)} left out`);
+  const cut = Object.entries(r.clamped).map(([k, n]) => tr("{things} cut to the limit", { things: counted(k, n) }));
+  const left = Object.entries(r.dropped).map(([k, n]) => tr("{things} left out||as the game loaded", { things: counted(k, n) }));
   const all = [...left, ...cut];
-  return all.length === 0 ? null : `Your game loaded, but this version couldn't keep all of it: ${all.join(", ")}.`;
+  return all.length === 0 ? null : tr("Your game loaded, but this version couldn't keep all of it: {list}.", { list: all.join(", ") });
 }
 
 /** A report's counts and names alone, for a crash report ("dropped trains×1; clamped depots.piles×2"): never the map. */
@@ -467,13 +468,13 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   }
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return err(`invalid save: ${issue.path.join(".")} — ${issue.message}`);
+    return err(`invalid save: ${issue.path.join(".")} — ${issue.message}`); // not shown: a fault in a save, for the console
   }
   const save = parsed.data;
   const layout = new Layout();
   for (const p of [...save.pieces].sort((a, b) => a.id - b.id)) {
     if (!layout.restorePiece(p.id, p.type, { x: p.x, z: p.z, heading: p.heading }, p.y, p.flipped)) {
-      return err(`invalid save: duplicate piece id ${p.id}`);
+      return err(`invalid save: duplicate piece id ${p.id}`); // not shown: a fault in a save, for the console
     }
   }
   // Joined as they were when saved (QA: joints a drawn line closed a little past the tolerance held while playing,
@@ -487,7 +488,7 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   for (const [id, state] of save.switches) if (layout.getPiece(id)) layout.setSwitchState(id, leversOf(id, state));
   for (const id of save.pinned ?? []) layout.setPinned(id, true);
   const land = deserializeLandscape(save.landscape);
-  if (!land.ok) return err(`invalid save: ${land.error}`);
+  if (!land.ok) return err(`invalid save: ${land.error}`); // not shown: a fault in a save, for the console
   const landscape = land.value;
   // A map saved before the first train's marker, with an engine on it already: its first train ran long ago, somewhere
   // else, so none is put down (null), rather than one wherever a train happens to run next.
@@ -497,15 +498,15 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     const saved = save.towns.find((t) => t.id === town.id);
     const piece = saved ? layout.getPiece(saved.stationPieceId) : undefined;
     // (Or a big station's kit it was upgraded to, in place: src/game/station-upgrade.ts.)
-    if (!piece || (piece.type !== "station" && piece.type !== town.upgraded)) return err(`invalid save: station for town ${town.id} is missing`);
-    if (Math.hypot(piece.pose.x - town.station.x, piece.pose.z - town.station.z) > 0.5) return err(`invalid save: station for town ${town.id} is not at its town`);
+    if (!piece || (piece.type !== "station" && piece.type !== town.upgraded)) return err(`invalid save: station for town ${town.id} is missing`); // not shown: a fault in a save, for the console
+    if (Math.hypot(piece.pose.x - town.station.x, piece.pose.z - town.station.z) > 0.5) return err(`invalid save: station for town ${town.id} is not at its town`); // not shown: a fault in a save, for the console
     stations.set(town.id, piece.id);
   }
   const depots = new Map<number, number>();
   for (const depot of landscape.depots) {
     const type = depotPieceType(depot.kind);
     const piece = [...layout.pieceIds()].map((id) => layout.getPiece(id)!).find((p) => p.type === type && Math.hypot(p.pose.x - depot.piece.x, p.pose.z - depot.piece.z) < 0.5);
-    if (!piece) return err(`invalid save: depot ${depot.id} is missing`);
+    if (!piece) return err(`invalid save: depot ${depot.id} is missing`); // not shown: a fault in a save, for the console
     depots.set(depot.id, piece.id);
   }
   // Old industries' ruins: each standing one's stub, found where it was put, as a depot's is. (One that isn't there,
@@ -551,12 +552,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     // (Or a halt, Game mode's: a passenger stop of a town's on a kit piece.)
     if (!expected.has(d.pieceId) && piece && HALT_KITS.has(piece.type) && d.role === "town" && landscape.towns.some((t) => t.id === d.townId)) expected.set(d.pieceId, { role: "town", townId: d.townId });
   }
-  if (save.depots.length !== expected.size) return err("invalid save: wrong number of economy depots");
+  if (save.depots.length !== expected.size) return err("invalid save: wrong number of economy depots"); // not shown: a fault in a save, for the console
   const stationIds = new Set(stations.values());
   for (const id of stationIds) economy.stationPieces.add(id);
   for (const [i, d] of save.depots.entries()) {
     const want = expected.get(d.pieceId);
-    if (d.id !== i || !want || want.role !== d.role || want.townId !== d.townId) return err(`invalid save: economy depot ${d.id} doesn't match the landscape`);
+    if (d.id !== i || !want || want.role !== d.role || want.townId !== d.townId) return err(`invalid save: economy depot ${d.id} doesn't match the landscape`); // not shown: a fault in a save, for the console
     expected.delete(d.pieceId);
     // A town's station stops wagons by its crane; a halt's coaches stop along its platform (its middle).
     const halt = d.role === "town" && !stationIds.has(d.pieceId) && HALT_KITS.has(layout.getPiece(d.pieceId)?.type ?? "straight-216");
@@ -674,14 +675,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
     economy.placePlans.set(townId, { id, got });
   }
-  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started, so the plans after
-  // the map's first `FIRST_GRANDS` are the ones that take more goods, `big`.)
+  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started.)
   for (const [id, townId, stage, bag, prop, riders] of save.grandPlans ?? []) {
     if (!isTown(townId) || economy.grandPlans.has(planKey(id, townId))) continue;
     const got: Bag = {};
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
-    const big = economy.grandPlans.size >= FIRST_GRANDS;
-    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}), ...(big ? { big } : {}) });
+    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}) });
   }
   for (const [townId, id, from] of save.specialties ?? []) {
     const s = specialtyOf(id);
@@ -838,8 +837,10 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   healTownSquares(landscape, props);
   // Saves from before towns were built from catalogue models: their buildings get their models now.
   addTownProps(landscape, props);
-  // Saves from before roofs had colours: every roof in town was red. They get their towns' colours now.
-  reroofOldTowns(landscape, props);
+  // Saves from before each town had a palette of its own: their houses are painted in it now.
+  repaintOldTowns(landscape, props);
+  // Saves from when a town's shops were all alike: they get their kinds now.
+  varyOldShops(landscape, props);
   const world: World = { layout, sim, landscape, stations, depots, economy, props, ruins };
   // A save from before the map's sites and extra towns gains them on the land it owns, where nothing of the player's is
   // in the way (`addSitesToOldSave`). No new save version: `sites` is simply missing from such a save.
@@ -977,7 +978,7 @@ export function loadFromStorage(mode: GameMode = "sandbox", report?: LoadReport)
   try {
     data = JSON.parse(raw);
   } catch {
-    return err("autosave is not valid JSON");
+    return err("autosave is not valid JSON"); // not shown: a fault in a save, for the console
   }
   const loaded = deserializeWorld(data, { sandbox: mode === "sandbox", report });
   // A save turned away (an older one, or one this build can't read): kept under a key of its own, so the fresh map's

@@ -8,7 +8,7 @@ import { fitScale, fitsLot, townModels, townProps } from "../props/towns";
 import { appendPiece, connectorRef } from "../track";
 import { LANDMARKS } from "./landmarks";
 import { growToCity, noRoomForBlocks } from "./town-testing";
-import { buildStarterWorld } from "./world";
+import { buildStarterWorld, createWorld } from "./world";
 
 /** The game's own prop footprints (`Game.footprintOf`), so towns grow around their props as in the game. (Its props are towns' buildings.) */
 let footprintOf: (asset: string) => Footprint | undefined = () => {
@@ -34,8 +34,10 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("big landmarks on 2×2 lots", () => {
   it("a city grows its market on a 2×2 block facing a street, with its own model", () => {
-    const w = buildStarterWorld();
-    const t = w.landscape.towns[0];
+    // (A town with room for one near its square: Larkfield's only blocks are out at its edge, and its market takes two
+    // squares closer in: town-shape.test.ts.)
+    const w = createWorld(12, false, true, true, {});
+    const t = w.landscape.towns.find((x) => x.name === "Otterbrook")!;
     growToCity(w, t, footprintOf);
     const props = townProps(w.landscape, t);
     for (const id of ["market"]) {

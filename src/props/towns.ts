@@ -6,7 +6,7 @@ import type { PropStore } from "./store";
 import { landmarkOf } from "../game/landmarks";
 import { isPlace, placeOf } from "../game/places";
 import { scaleOf } from "../catalogue/scale";
-import { civicRow, isChurch, isRow, reroofed, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
+import { civicRow, edgeCottage, FAR_PALETTE, isChurch, isRow, repainted, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, shopKind, townPalette } from "./rows";
 import { chanceOf, extraStyles, jitterOf, SPIRE_LEVEL, storeysFor, STYLES_BY_LEVEL } from "./storeys";
 
 /**
@@ -259,8 +259,9 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
   const rows = dressing.rows ?? true;
   const styles = [...(rows ? ROW_HOUSES_1 : HOUSES_1)].sort(() => r() - 0.5).slice(0, 3);
   // (In rows: the town's colours, and each building's as it's given one, for its neighbours to steer clear of.)
-  const palette = rows ? townPalette(land.seed, town.id, level) : null;
+  const palette = rows ? (town.far ? FAR_PALETTE : townPalette(land.seed, town.id)) : null;
   const variants = new Map<number, number>();
+  const kinds = new Map<number, string>();
   const dressedAs = dressing.dressedAs ?? (() => undefined);
   let church = level < SPIRE_LEVEL || looks.some((l, k) => l === "church" && town.buildings[k].cells.length === 2) || town.buildings.some((b) => isChurch(dressedAs(b.id) ?? ""));
   return town.buildings.map((b, k) => {
@@ -282,6 +283,9 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
     const min = b.landmark && isPlace(b.landmark) ? PLACE_MIN_FIT : 1;
     const marked = list?.find((a) => fitScale(a, squares, min) !== null);
     let asset = marked ?? (extra.length > 0 ? pickOf(own, extra, r()) : pick(own));
+    // (In rows: a new house at a town's edge is often a cottage in its garden. Only one going up now: a house
+    // dressed again as it gains a floor never becomes one.)
+    if (rows && !mark && plain && fresh && squares === 1 && level > 0 && b.born === level) asset = edgeCottage(distanceFromCentre(land, town, b), rowHash(b.cells[0], town.id)) ?? asset;
     // A city's church, on its first new house lot of two squares or more.
     if (!church && !mark && plain && fresh && squares >= 2) {
       asset = "bldg-church";
@@ -295,6 +299,9 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
       if (civic) asset = civic;
       else if (shop && rowSquares(shop) === squares) asset = shop;
     }
+    // (In rows: a plain shop is one of a few kinds, none like the one next door.)
+    if (rows && !mark && asset === ROW_ASSETS.one.shop[0]) asset = shopKind(b.id, besideOf(land, b).map((id) => dressedAs(id) ?? kinds.get(id) ?? ""));
+    kinds.set(b.id, asset);
     const fit = marked && !isRow(asset) ? fitScale(marked, squares, min)! / scaleOf(marked) : 1;
     let variant = Math.floor(r() * (COLOR_VARIANTS + 1));
     if (palette && isRow(asset)) {
@@ -500,23 +507,53 @@ export function dressInRows(land: Landscape, props: PropStore): number {
 }
 
 /**
- * A town built before roofs had colours of their own (a save from then: every building's number 0 to 3, all under the
- * red roof) gets its roofs from its town's palette, each the one it would be built with today (`reroofed`). Bodies and
- * doors stay as they are, and so does any building made since. The same each time it's run, so no save version says it's
- * been done. Returns how many changed.
+ * Towns from before each had a palette of its own (bodies and roofs drawn from the whole paint box; older still, every
+ * roof red) are painted in their town's (`repainted`). The same each time it's run, so no save version says it's been
+ * done. Returns how many changed.
  */
-export function reroofOldTowns(land: Landscape, props: PropStore): number {
-  const lots = new Map<number, { town: number; cell: number }>();
-  for (const town of land.towns) for (const b of town.buildings) lots.set(b.id, { town: town.id, cell: b.cells[0] });
+export function repaintOldTowns(land: Landscape, props: PropStore): number {
+  const rows = new Map([...props.all()].filter((p) => p.building !== undefined && isRow(p.asset)).map((p) => [p.building!, p]));
+  const variants = new Map([...rows].map(([id, p]) => [id, p.variant ?? 0]));
   let changed = 0;
-  for (const p of props.all()) {
-    if (p.building === undefined || !isRow(p.asset)) continue;
-    const lot = lots.get(p.building);
-    if (!lot) continue;
-    const variant = reroofed(p.variant ?? 0, land.seed, lot.town, lot.cell);
-    if (variant === (p.variant ?? 0)) continue;
-    props.setLinks(p.id, { building: p.building, town: p.town, variant });
-    changed++;
+  for (const town of land.towns) {
+    // (The far shore's are its own already: no save is older than they are.)
+    if (town.far) continue;
+    const palette = townPalette(land.seed, town.id);
+    for (const b of town.buildings) {
+      const p = rows.get(b.id);
+      if (!p) continue;
+      const beside = besideOf(land, b).map((id) => variants.get(id)).filter((v): v is number => v !== undefined);
+      const variant = repainted(p.variant ?? 0, palette, rowHash(b.cells[0], town.id), beside);
+      if (variant === (p.variant ?? 0)) continue;
+      variants.set(b.id, variant);
+      // (None for 0, as a save keeps it.)
+      props.setLinks(p.id, { building: p.building, town: p.town, variant: variant || undefined });
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Towns from when every shop on one square was the same: each plain shop is given its kind (`shopKind`), where it
+ * stands, its colours and storeys kept. A landmark in a shop's model stays as it is. The same each time it's run: a shop that's
+ * to stay plain always is, and one with a kind isn't looked at again. Returns how many changed.
+ */
+export function varyOldShops(land: Landscape, props: PropStore): number {
+  const plain = ROW_ASSETS.one.shop[0];
+  const byBuilding = new Map([...props.all()].filter((p) => p.building !== undefined).map((p) => [p.building!, p]));
+  let changed = 0;
+  for (const town of land.towns) {
+    for (const b of town.buildings) {
+      const p = byBuilding.get(b.id);
+      if (p?.asset !== plain || b.landmark) continue;
+      const asset = shopKind(b.id, besideOf(land, b).map((id) => byBuilding.get(id)?.asset ?? ""));
+      if (asset === plain) continue;
+      props.remove(p.id);
+      props.add(asset, { x: p.x, z: p.z, heading: p.heading, y: p.y }, p.id, { building: p.building, town: p.town, ...(p.variant ? { variant: p.variant } : {}), ...(p.scale ? { scale: p.scale } : {}), ...(p.storeys ? { storeys: p.storeys } : {}) });
+      byBuilding.set(b.id, props.get(p.id)!);
+      changed++;
+    }
   }
   return changed;
 }

@@ -2,8 +2,8 @@
 
 Status: the layer and a first slice (☰, an industry's card, the train status lines) are built on
 `claude/localization`. The user chose **German, French and Spanish** first (2026-12-24). All three have that slice,
-translated by machine and not checked by a native speaker; none is offered to players yet: only `?lang=de`, `fr` or `es` in the link
-plays in them. The rest is planned below.
+translated by machine and not checked by a native speaker. The whole game has followed (§9), and the three are offered in
+☰ Language since 2026-12-29 (the user), for who picks them: the browser's own language doesn't (§5).
 
 **Goal:** players can play in their own language, English unchanged, and adding a language is mostly adding a file.
 
@@ -112,7 +112,8 @@ If it can't be fetched the game plays in English.
 | First download | 3,072 KB (960 KB gzipped) | 3,079 KB (962 KB) |
 | All JS | 3,702 KB | 3,710 KB |
 
-The budget (`bundle.firstJsKB`) is 3,020 KB with a 5% margin, so 3,171. Main is already past the 3,020 and inside the
+The budget (`bundle.firstJsKB`) was 3,020 KB with a 5% margin, so 3,171 (3,100 since the whole game's text moved, when the
+first download measured 3,182 KB). Main was already past the 3,020 and inside the
 margin; the slice uses 7 KB of what's left. The whole move to `tr` could add 30–50 KB of the same kind (`tr(` and
 parameter names; about 10 KB gzipped), which would use most of the margin, so that budget will need raising for it, with
 the numbers, in the slice that crosses it.
@@ -124,7 +125,8 @@ build step can replace the English keys with short hashes and roughly halve it. 
 ## 5. Choosing the language
 
 In order: `?lang=` in the link (for testing), the player's choice in ☰, the first of the browser's languages the game
-has, English. The choice is kept on the device (`woodrail.language`), not in the save: a railway shared with someone
+takes from it (`byBrowser` in `src/i18n/choose.ts`: only English, while the rest are a machine's words few have read),
+English. The choice is kept on the device (`woodrail.language`), not in the save: a railway shared with someone
 opens in theirs. ☰ shows **Language** only once there's more than one, with the word in English too, so someone who
 lands in the wrong language can find it. Changing it saves and reloads, as Graphics does. A tap opens a list, each
 language by its own name (the user asked for a way to change it in the settings, 2026-12-24).
@@ -181,13 +183,13 @@ coordinator come on top. The counts are strings, as in §1.
 | 1 | *Done here:* the layer, ☰, an industry's card, status lines, `npm run i18n`, the pseudo-language | 360 | – |
 | 2 | *Done:* names every other text uses: pieces and toy box (`piece-info`, `tray-catalogue`, `things`, `kits`), the icons' titles, numbers and dates | 700 | 1–1.5 h |
 | 3 | *Done:* cards for trains, pieces, land, boats, signals; the warehouse, harbour, workshop and power parts of a place's card | 550 | 1.5–2 h |
-| 4 | Lines and routes: line sheet, lines list, planning, history | 250 | 1–1.5 h |
-| 5 | Towns and big projects: town card, growth, grand projects, wonders, secrets. *After the city specialties branch lands* | 350 | 1–1.5 h |
-| 6 | Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
-| 7 | Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
-| 8 | What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
-| 9 | German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
-| 10 | Models' names in Sandbox's tray | 340 | 30 min |
+| 4 | *Done:* lines and routes: line sheet, lines list, planning, history | 250 | 1–1.5 h |
+| 5 | *Done:* Towns and big projects: town card, growth, grand projects, wonders, secrets. *After the city specialties branch lands* | 350 | 1–1.5 h |
+| 6 | *Done:* Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
+| 7 | *Done:* Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
+| 8 | *Done:* What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
+| 9 | *Done:* German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
+| 10 | *Done:* Models' names in Sandbox's tray | 340 | 30 min |
 
 **What a slice leaves.** A name inside a sentence that hasn't moved stays in English with it, so nothing reads half and
 half. To list those places, take `string &` out of `Msg` in `src/i18n/index.ts` for a moment and run `npm run typecheck`:
@@ -210,7 +212,7 @@ native speaker checks a language before it's offered. What stands in for it:
   mistake", which opens Report a bug or give feedback (that sheet is translated too). A report says which language the
   game was in, and nothing new about the player.
 
-**A language is offered** (`offered` in `src/i18n/choose.ts`) once the whole game's text is moved and in it, and the checks
+**A language is offered** (`offered` in `src/i18n/choose.ts`, and `OFFERED_EARLY` in `early.ts`) once the whole game's text is moved and in it, and the checks
 pass: placeholders, plurals, forms and glossary (`npm test`), and nothing cut off at 360 px (`npm run e2e:languages`).
 
 ## 11. Decisions
@@ -220,6 +222,6 @@ pass: placeholders, plurals, forms and glossary (`npm test`), and nothing cut of
 2. **Who checks the translations?** Players, by reporting mistakes (§10).
 3. **The wiki and devlogs?** Not for now (the user: "Don't include the devlog and wiki for now"). The itch page wasn't
    mentioned, so it's left as it is.
-4. **Open:** is a finished language picked by the browser's, or only from ☰? The code does the first. To be asked when the
-   first language is complete.
+4. **Is a finished language picked by the browser's, or only from ☰?** Only from ☰ (the user, 2026-12-29). To be asked
+   again once players have reported what's wrong: `byBrowser` turns it on, a language at a time.
 5. **When do the next slices start?** After v1.1.14 is released (the user, 2026-12-24).

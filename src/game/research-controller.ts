@@ -1,4 +1,4 @@
-import { GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { GOODS_ICON, goodsName, type CargoKind } from "../economy/cargo";
 import type { Bag } from "../economy/goods";
 import { lazy } from "../lib/lazy";
 import { kitOf, type PieceTypeId } from "../track";
@@ -19,7 +19,7 @@ import { makesLine } from "./learn-text";
 import type { MapViewController } from "./map-view-controller";
 import type { Progress } from "./progress";
 import { costOf as costOfResearch, dequeue, queuePlace, startNow, toggleQueue } from "./research";
-import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillView, removedText, researchCard, unlocksWords } from "./research-text";
+import { andEach, cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillView, removedText, researchCard, unlocksWords } from "./research-text";
 import { cardView, describeThings, learnGift, takeCard } from "./rewards";
 import { placeName } from "./route-stops";
 import type { RuinsController } from "./ruins-controller";
@@ -27,11 +27,11 @@ import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./tech";
 import { isFree, isGift, thingName } from "./things";
 import type { TownCardController } from "./town-card-controller";
 import { applyCranes } from "./upgrades";
-import { type Msg } from "../i18n";
+import { mid, type Msg, say, tr } from "../i18n";
 
 /** A blueprint's requirement in words, a count of goods with its icon: "20🪨 stone delivered". */
 export function describeNeed(n: Need): string {
-  return n.kind === "delivered" ? `${n.n}${GOODS_ICON[n.good as CargoKind] ?? ""} ${n.good} delivered` : describeNeedWords(n);
+  return n.kind === "delivered" ? tr("{n} {good} delivered", { n: `${n.n}${GOODS_ICON[n.good as CargoKind] ?? ""}`, good: mid(goodsName(n.good as CargoKind)) }) : describeNeedWords(n);
 }
 
 export interface ResearchHost extends AppContext {
@@ -128,7 +128,7 @@ export class ResearchController {
         if (card.kind === "planks") game.invalidate(); // (the yard's pile grows)
         if (card.kind === "crate" || card.kind === "wagon") hud.refreshTrayBadges();
         hud.setCoins(progress.coins);
-        host.note({ kind: "milestone", text: `${o.from}'s reward: ${took.taken ?? took.amount}${card.kind === "crate" ? ` (${took.line})` : ""}` }, 3200);
+        host.note({ kind: "milestone", text: tr("{place}'s reward: {what}", { place: o.from, what: `${took.taken ?? took.amount}${card.kind === "crate" ? ` (${took.line})` : ""}` }) }, 3200);
         audio.news("done");
         if (this.boardOpen) this.refreshBoard();
         host.save();
@@ -203,16 +203,16 @@ export class ResearchController {
     host.syncSpeed();
     // A College or a University (tech tree 3): a school may have just become one (`schoolLandmarks`).
     if (mode === "game" && (id === "college" || id === "university")) host.syncLandmarks();
-    const present = gift.length > 0 ? ` · Present: ${describeThings(gift)}` : "";
+    const present = gift.length > 0 ? ` · ${tr("Present: {things}", { things: describeThings(gift) })}` : "";
     // A goal it opens is named ("Run two trains at once" opened unseen behind the current goal), with where the
     // second engine is, or that one's to be made.
     const opened = host.goals().openedBy(id, progress.learned);
     const tip = opened.some((g) => g.id === "two-trains") ? secondEngineTip(progress.enginesFree(game.world), progress.engines()) : "";
     // (A feature says how to start using it: audit F4, "Tap a train, then Plan a route".)
-    const goalLine = opened.length > 0 ? `New goal: ${opened.map((g) => g.title).join(", ")}${tip ? `. ${tip}` : ""}` : "";
+    const goalLine = opened.length > 0 ? tr("New goal: {goal}", { goal: opened.map((g) => say(g.title as Msg)).join(", ") }) + (tip ? `. ${tip}` : "") : "";
     // A system with a tip (feature-tips.ts) says how to start using it, once, on its toast (the tip then waits under the goals).
     const tipText = tipFor(id)?.text;
-    const said = learnedText({ label: t.label, makes: makes.length > 0 ? makesLine(makes) : "", how: t.how, blurb: t.blurb, present, goal: goalLine, tip: tipText, next: next && techOf(next)?.label });
+    const said = learnedText({ label: say(t.label), makes: makes.length > 0 ? makesLine(makes) : "", how: t.how, blurb: t.blurb, present, goal: goalLine, tip: tipText, next: next && say(techOf(next)!.label) });
     // Two News lines (what was learned, then the goal it opens), one toast saying both (and what's studied next).
     host.note({ kind: "milestone", text: said.line }, 3800, true);
     if (goalLine) host.note({ kind: "milestone", text: goalLine }, 0, true);
@@ -334,8 +334,8 @@ export class ResearchController {
     let makes = this.makesCache.get(t.id);
     if (makes) return makes;
     makes = unlocksOf(t.id).map(blueprintMake);
-    if (t.feature) makes.push({ label: t.feature.label, icon: `<span class="bp-feature">${t.feature.icon}</span>` });
-    if (makes.length === 0) makes.push({ label: t.brings, icon: `<span class="bp-feature">✨</span>` });
+    if (t.feature) makes.push({ label: say(t.feature.label), icon: `<span class="bp-feature">${t.feature.icon}</span>` });
+    if (makes.length === 0) makes.push({ label: say(t.brings), icon: `<span class="bp-feature">✨</span>` });
     this.makesCache.set(t.id, makes);
     return makes;
   }
@@ -363,18 +363,18 @@ export class ResearchController {
     /** A need, and for a College or a University what to do for one: "a College: grow Larkfield into a town". */
     const needHow = (n: Need): string => {
       const level = n.kind === "landmark" ? (n.id === COLLEGE_SCHOOL_ID ? "college" : n.id === UNIVERSITY_SCHOOL_ID ? "university" : null) : null;
-      return level ? `${describeNeed(n)}: ${schoolHowTo(game.world, progress.learned, level)}` : describeNeed(n) + needCount(progress, n);
+      return level ? tr("{need}: {how}", { need: describeNeed(n), how: schoolHowTo(game.world, progress.learned, level) }) : describeNeed(n) + needCount(progress, n);
     };
     const stations: Station[] = TECHS.map((t) => this.withMakes(stationOf(t), t));
     function stationOf(t: (typeof TECHS)[number]): Station {
       // (Its `makes` put on after, when it's asked for: see `withMakes`.)
       const makes: Station["makes"] = [];
-      const requires = t.requires.map((n) => ({ text: describeNeed(n) + (n.kind === "count" && n.stat === "riders" ? ` (${progress.riders} so far)` : needCount(progress, n)), met: needMet(progress, n) }));
+      const requires = t.requires.map((n) => ({ text: n.kind === "count" && n.stat === "riders" ? tr("{need} ({n} so far)", { need: describeNeed(n), n: progress.riders }) : describeNeed(n) + needCount(progress, n), met: needMet(progress, n) }));
       // Its price is its research: every good brought to a school, and from tier 2 coins (left out once paid: one
       // started and set aside keeps them).
       const cost = costOfResearch(t.id, progress.learned);
-      const price = costTag(cost.goods as Bag, progress.research.held.has(t.id) ? 0 : cost.coins) || "free";
-      const base = { id: t.id, label: t.label, blurb: t.blurb, branch: t.branch, makes, needs: [...t.needs], seen: seen.get(t.id)!, price, cost: costWords(progress, t.id), unlocks: unlocksWords(t.id), requires };
+      const price = costTag(cost.goods as Bag, progress.research.held.has(t.id) ? 0 : cost.coins) || tr("free||a research's price");
+      const base = { id: t.id, label: say(t.label), blurb: say(t.blurb), branch: t.branch, makes, needs: [...t.needs], seen: seen.get(t.id)!, price, cost: costWords(progress, t.id), unlocks: unlocksWords(t.id), requires };
       const state = cardState(progress, t.id);
       if (state === "learned") return { ...base, state };
       const research = researchCard(progress, t.id, school);
@@ -383,21 +383,21 @@ export class ResearchController {
       const unmet = t.requires.filter((n) => !needMet(progress, n));
       const waits =
         missing.length > 0
-          ? `Research ${missing.map((n) => techOf(n)!.label.toLowerCase()).join(" and ")} first`
+          ? tr("Research {research} first", { research: andEach(missing.map((n) => mid(say(techOf(n)!.label)))) })
           : unmet.length > 0
-            ? `Needs ${unmet.map(needHow).join(" and ")}`
-            : "Later";
+            ? tr("Needs {needs}||what must be done before a research", { needs: andEach(unmet.map(needHow)) })
+            : tr("Later");
       // Locked till you have the school it's studied at (tech tree 3): its tag says which.
       const gate = t.school && unmet.includes(SCHOOL_NEED[t.school]) ? (t.school === "university" ? "University" : "College") : undefined;
       // Else, with what it needs learned, the first thing it waits for (a city, goods delivered), not a price it can't
       // be bought for yet (QA 2026-11-05 #5).
       const other = !gate && missing.length === 0 ? unmet[0] : undefined;
-      return { ...base, state: "locked" as const, waits, ...(gate ? { school: gate } : other ? { gate: other.kind === "delivered" && GOODS_ICON[other.good as CargoKind] ? `${GOODS_ICON[other.good as CargoKind]} ${other.n} ${other.good}` : needTag(other) + needCount(progress, other) } : {}) };
+      return { ...base, state: "locked" as const, waits, ...(gate ? { school: gate } : other ? { gate: other.kind === "delivered" && GOODS_ICON[other.good as CargoKind] ? `${GOODS_ICON[other.good as CargoKind]} ${other.n} ${mid(goodsName(other.good as CargoKind))}` : needTag(other) + needCount(progress, other) } : {}) };
     }
     const focus = goalPick(progress, goalTech, school !== null);
     this.boardLazy.now?.show({
       stations,
-      branches: BRANCHES.map((b) => ({ id: b.id, label: b.label, color: b.color })),
+      branches: BRANCHES.map((b) => ({ id: b.id, label: say(b.label), color: b.color })),
       ...(focus ? { focus } : {}),
     });
   }

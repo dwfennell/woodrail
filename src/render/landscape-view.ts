@@ -17,6 +17,7 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  Vector2,
   type Camera,
   type InstancedMesh,
   type Material,
@@ -60,13 +61,15 @@ import { RISER_HEIGHT } from "../track";
 import type { Layout } from "../track";
 import { drawSign, iconFontReady, loadIconFont, sameBadge, type SignBadge } from "./town-sign";
 import { pegKey, type PegRow } from "../game/line-pegs";
+import { setFarGold } from "./far-gold";
+import { farShoreLoops } from "../landscape/outline";
 import { SIGN_HEIGHT, SIGN_THICKNESS, SIGN_WIDTH, SIGN_Y, signPose, STATION_ROOF_TOP } from "../landscape/sign";
 import { Batcher } from "./dressing/batcher";
 import { buildBlocks, type BlockInstanceRef } from "./dressing/blocks";
 import { HillCutsView } from "./dressing/hill-cuts";
 import { gpuOnly } from "./gpu-only";
 import { stillRoot } from "./still";
-import { buildShed, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
+import { buildShed, buildSquare, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
 import { buildContactShadows, type Footprint } from "./dressing/contact";
 import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, freeRetired, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
 import { buildHillGrounding } from "./dressing/grounding";
@@ -244,6 +247,7 @@ export class LandscapeView {
     // (The land doesn't move, nor anything in it by its own transform but the trees, by their instances: its matrices
     // are composed once, see `cull` and `still.ts`.)
     stillRoot(this.group);
+    setFarGold(this.land.coast ?? null);
     const g = this.land.grid;
     this.group.add(this.feltGroup, this.treeGroup, this.aroundGroup, this.saleGroup);
     g.plots.forEach((_, slot) => this.buildPlot(slot));
@@ -524,6 +528,7 @@ export class LandscapeView {
     for (const town of land.towns) {
       if (!here(town.centre.x, town.centre.z)) continue;
       for (const h of buildTown(land, town, this.mats, b)) prints.push({ x: h.cx, z: h.cz, y: 0, rx: h.w / 2 + 12, rz: h.d / 2 + 12, heading: 0, strength: 1 });
+      buildSquare(land, town, this.mats, b);
       // (A station upgraded to a big station's kit: the kit's model is its house, sign and all.)
       if (!town.upgraded) {
         buildStation(town, this.mats, b);
@@ -738,6 +743,8 @@ export class LandscapeView {
       for (const p of pts) shape.lineTo(p.a, p.b);
       shape.lineTo(pts[pts.length - 1].a, far);
       shape.lineTo(pts[0].a, far);
+      // The far shore's land isn't under it: a hole its shape, so it's seen over the water before its plots are drawn.
+      for (const loop of farShoreLoops(c)) shape.holes.push(new Path(loop.map((q) => (across ? new Vector2(q.x, q.z) : new Vector2(q.z, q.x)))));
       const g = new ShapeGeometry(shape);
       // Shape (x, y) to the ground: along the coast and out to sea, lying flat.
       const pos = g.attributes.position;

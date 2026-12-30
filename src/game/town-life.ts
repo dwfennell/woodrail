@@ -3,7 +3,7 @@ import { addInto, addTo, kindsOf, minus, plus, total } from "../economy/goods";
 import type { CargoKind } from "../economy/cargo";
 import type { DepotState } from "../economy";
 import { LandEditor } from "../landscape/edit";
-import type { Town } from "../landscape";
+import { CELL, type Town } from "../landscape";
 import { propsInRect } from "../props/placement";
 import { joinedByRoad } from "../roads/graph";
 import { ROW_CIVIC } from "../props/rows";
@@ -42,6 +42,8 @@ export function receivedBy(world: World, townId: number): Bag {
  * one in this many counts twice toward its growth, so it wants about a tenth less to grow. Credited as the goods
  * arrive and never taken back: a road taken up later doesn't shrink a town.
  */
+/** A landmark takes a 2×2 block this near its town (mm from its centre); one farther out only where no two-square lot is nearer. */
+const BLOCK_NEAR = 3 * CELL;
 export const ROAD_BONUS_EVERY = 9;
 
 /** What a town's road has added toward its growth, by kind (see `ROAD_BONUS_EVERY`). */
@@ -442,7 +444,15 @@ export class TownLife {
     // The biggest (with 2×2 models) take a 2×2 block where there's room, first.
     const due = dueLandmarks(g.landscape, town, status.level, (t) => this.events.knows?.(t) ?? false);
     const big = due.filter((m) => m.models.four?.length);
-    const lots = nextLots(g.landscape, town, editor, houses, { wide: due.length, big: big.length });
+    let lots = nextLots(g.landscape, town, editor, houses, { wide: due.length, big: big.length });
+    // (Only near the town's square, though: with no block free but out at the edge, two squares closer in are better.)
+    const away = (lot: Lot) => Math.hypot(lotPoint(g.landscape, lot).x - town.centre.x, lotPoint(g.landscape, lot).z - town.centre.z);
+    const nearest = (ls: Lot[], squares: number) => Math.min(...ls.filter((l) => l.cells.length === squares).map(away));
+    const block = nearest(lots, 4);
+    if (Number.isFinite(block) && block > BLOCK_NEAR) {
+      const plain = nextLots(g.landscape, town, editor, houses, { wide: due.length });
+      if (nearest(plain, 2) < block - CELL) lots = plain;
+    }
     for (const mark of [...big, ...due.filter((m) => !big.includes(m))]) {
       const free = lots.filter((l) => !l.landmark);
       const of = (n: number) => free.find((l) => l.cells.length === n);

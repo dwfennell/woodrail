@@ -1,10 +1,10 @@
-import { tr } from "../i18n";
+import { say, tr } from "../i18n";
 import { ANYWHERE, type DepotState } from "../economy";
 import type { CarLook } from "../sim";
 import { VISITOR_BONUS } from "./airports";
 import { circusFare, circusRiders } from "./circus";
 import { fairFare } from "./fairs";
-import { isBridge, isSecretKit, OBSERVATORY_KIT, RISER_HEIGHT } from "../track";
+import { isBridge, isFarBridge, isSecretKit, OBSERVATORY_KIT, RISER_HEIGHT } from "../track";
 import { CELL } from "../landscape/grid";
 import type { Progress } from "./progress";
 import { statusOf } from "./town-life";
@@ -239,7 +239,7 @@ function hasObservation(world: World, cars: readonly { id: number; kind: string 
 /** Is this piece a view for an observation car's riders: a bridge (a viaduct, a lift bridge), or track on a hilltop? */
 export function isView(world: World, pieceId: number): boolean {
   const p = world.layout.getPiece(pieceId);
-  return !!p && (isBridge(p.type) || p.y >= VIEW_HEIGHT - 0.5);
+  return !!p && (isBridge(p.type) || isFarBridge(p.type) || p.y >= VIEW_HEIGHT - 0.5);
 }
 
 /**
@@ -346,7 +346,7 @@ export function drawsWords(town: Town): string | null {
   const names: string[] = [];
   for (const id of townPlaces(town)) {
     const place = placeOf(id);
-    if (place && place.kind !== "treat") names.push(`${place.icon} ${place.name}`);
+    if (place && place.kind !== "treat") names.push(`${place.icon} ${say(place.name)}`);
   }
   return names.length > 0 ? names.join(", ") : null;
 }

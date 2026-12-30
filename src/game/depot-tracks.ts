@@ -1,4 +1,4 @@
-import { startSmall, tr } from "../i18n";
+import { say, startSmall, tr } from "../i18n";
 import type { Bag } from "../economy/goods";
 import type { DepotRole, DepotState } from "../economy";
 import { DOUBLE_TRACK_SPACING, findOverlap, transformPose, type Ignore, type PieceTypeId, type Pose } from "../track";
@@ -35,7 +35,7 @@ export const TRACK_PRICES: Readonly<Record<2 | 3, Bag>> = { 2: { planks: 10 }, 3
  * Which depots can have more tracks: every industry a train loads or unloads at by crane. Not a town's station (it
  * has big stations), a school (a few research loads), nor a Sandbox loader (a kit).
  */
-export const TRACK_ROLES: ReadonlySet<DepotRole> = new Set<DepotRole>(["forest", "sawmill", "workshop", "farm", "mill", "quarry", "warehouse", "mine", "foundry", "carpenter", "smithy", "power", "harbour", "dairy", "bakery", "orchard", "juicer", "creamery", "icecream", "brickworks", "carworks", "oilwell", "waterpump", "beetfield", "jamworks", "chocworks", "flowerfield", "dyeworks", "glassworks", "toyworks", "postoffice"]);
+export const TRACK_ROLES: ReadonlySet<DepotRole> = new Set<DepotRole>(["forest", "sawmill", "workshop", "farm", "mill", "quarry", "warehouse", "mine", "foundry", "carpenter", "smithy", "power", "harbour", "dairy", "bakery", "orchard", "juicer", "creamery", "icecream", "brickworks", "carworks", "oilwell", "waterpump", "beetfield", "jamworks", "chocworks", "flowerfield", "cocoagrove", "dyeworks", "glassworks", "toyworks", "postoffice"]);
 
 export interface NewPiece {
   type: PieceTypeId;
@@ -89,7 +89,7 @@ export function planTracks(w: Pick<World, "layout" | "sim" | "economy">, depot: 
   const ignore = new Set<number>();
   // What's in the way of a piece: another piece by its name ("a switch"), else the drop rule's words.
   const why = (p: NewPiece, no: string) => {
-    const hit = no === BLOCK_MESSAGES.piece ? findOverlap(layout, p.type, p.flipped, p.pose, p.y, ignore) : -1;
+    const hit = no === say(BLOCK_MESSAGES.piece) ? findOverlap(layout, p.type, p.flipped, p.pose, p.y, ignore) : -1;
     const what = hit === -1 ? null : layout.getPiece(hit);
     return what ? tr("{piece} is in the way", { piece: aPiece(what.type) }) : startSmall(no);
   };

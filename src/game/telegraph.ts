@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { RouteStopDef } from "../economy";
 import { firstStopAhead, lineOf, startLine } from "./lines";
 import { LEVER_REACH, trackDistance, wiredPoles } from "./lineside";
@@ -78,6 +79,7 @@ export function callHome(world: Pick<World, "economy" | "landscape" | "layout">,
     e.setRoute(engine, { stops: line.stops, next, at: false });
   } else {
     const made = startLine(e, engine, [{ depotId: home.depotId, action: "auto" }]);
+    // not shown: line-name.ts says it
     made.name = "Home";
     made.transient = true;
   }
@@ -90,5 +92,5 @@ export function callHome(world: Pick<World, "economy" | "landscape" | "layout">,
 
 /** What a card says a call did. */
 export function calledLine(name: string, home: Home): string {
-  return home.kind === "depot" ? `${name} is called home to ${home.name}` : `${name} is called home to ${home.name} station`;
+  return home.kind === "depot" ? tr("{name} is called home to {place}", { name, place: home.name }) : tr("{name} is called home to {place} station", { name, place: home.name });
 }

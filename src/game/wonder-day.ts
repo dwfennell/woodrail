@@ -49,11 +49,19 @@ export class WonderDay {
   play(site: SecretSite, ended?: () => void): boolean {
     if (site.day) return false;
     site.day = true;
+    this.show(dayTarget(site), site.id + 1, ended);
+    return true;
+  }
+
+  /**
+   * The scene itself, over `target` (the first train over the Bridge to the Far Shore has it too): `near` times as far
+   * off, for something bigger than a hotel. Whoever calls it sees that it's shown once.
+   */
+  show(target: Vector3, seed: number, ended?: () => void, near = 1): void {
     this.stop();
     const g = this.game;
-    const target = dayTarget(site);
     const theta0 = Math.atan2(g.camera.position.x - g.controls.target.x, g.camera.position.z - g.controls.target.z);
-    const show = fireworks(g.scene, target, DAY_SECONDS - 0.5, site.id + 1);
+    const show = fireworks(g.scene, target, DAY_SECONDS - 0.5, seed);
     let t = 0;
     let next = 0;
     const state = { flourish: null as unknown as Flourish, done: false };
@@ -64,7 +72,7 @@ export class WonderDay {
         t += dt;
         while (next < SHOTS.length && t >= SHOTS[next].at) {
           const s = SHOTS[next++];
-          g.director.glideTo(target, s.distance, { phi: s.phi, theta: theta0 + s.turn, duration: s.duration });
+          g.director.glideTo(target, s.distance * near, { phi: s.phi, theta: theta0 + s.turn, duration: s.duration });
         }
         show.update(dt);
         return t < DAY_SECONDS;
@@ -82,7 +90,6 @@ export class WonderDay {
     g.renderer.domElement.addEventListener("pointerdown", this.skip, true);
     g.controls.addEventListener("start", this.skip);
     g.flourishes.add(state.flourish);
-    return true;
   }
 
   /** End the scene playing (if one is) where it is: its fireworks gone, the camera left as it is. */

@@ -29,7 +29,9 @@ const RULE_X = 330;
 const BADGE_L = RULE_X + 12;
 const BADGE_R = W - RIM - 10;
 
+// not shown: a font
 const NAME_FONT = (px: number) => `800 ${px}px Nunito, system-ui, sans-serif`;
+// not shown: a font
 const ICON_FONT = (px: number) => `${px}px "Woodrail Icons", Nunito, system-ui, sans-serif`;
 
 /** Set the largest font from `max` down to `min` px at which `text` is no wider than `room`; its width. */

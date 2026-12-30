@@ -86,12 +86,8 @@ export function shoreLine(c: Coast, along: number): number {
   }
 }
 
-/**
- * Squares from a square to the shore, counted out toward the sea: 1 for the first square of land, more inland; 0 or
- * less in the sea. (Large inland, well away from the coast plots.)
- */
-export function shoreDistance(c: Coast | null, col: number, row: number): number {
-  if (!c) return 1e9;
+/** Squares from a square to the mainland's shore (see `shoreDistance`). */
+function mainDistance(c: Coast, col: number, row: number): number {
   switch (c.side) {
     case "s":
       return c.plot * PLOT_ROWS + shoreDepth(c, col) - row;
@@ -105,11 +101,100 @@ export function shoreDistance(c: Coast | null, col: number, row: number): number
 }
 
 /**
+ * Squares from a square to the nearest shore, counted out toward the sea: 1 for the first square of land, more inland;
+ * 0 or less in the sea. (Large inland, well away from the coast plots.) The mainland's shore, or the far shore's.
+ */
+export function shoreDistance(c: Coast | null, col: number, row: number): number {
+  if (!c) return 1e9;
+  const d = mainDistance(c, col, row);
+  // (On land already: the far shore is over the sea. Most squares asked for are.)
+  return d > 0 ? d : Math.max(d, farDistance(c, col, row));
+}
+
+// ---- the far shore (spec docs/superpowers/specs/2026-12-24-far-shore.md) -----------------------------------------------
+
+/** The far shore's land, in plots: this many along the coast, and this many out from it. */
+export const FAR_PLOTS = 2;
+/** Its corners are rounded by this much, in squares. */
+const FAR_CORNER = 9;
+
+const fars = new WeakMap<Coast, number>();
+
+/** The first of the far shore's plots along the coast (a px for a coast to the north or south, else a pz). */
+export function farAlong(c: Coast): number {
+  let a = fars.get(c);
+  // (Across from the start region, or a plot to one side of it: always in front of some of the first land.)
+  if (a === undefined) fars.set(c, (a = -2 + (hashInts(c.seed, 0xfa125) % 3)));
+  return a;
+}
+
+/** The far shore's four plots, the two nearest the mainland first. */
+export function farPlots(c: Coast | null): { px: number; pz: number }[] {
+  if (!c) return [];
+  const a = farAlong(c);
+  const out = c.side === "s" || c.side === "e" ? 1 : -1;
+  const list: { px: number; pz: number }[] = [];
+  for (let k = 1; k <= FAR_PLOTS; k++)
+    for (let j = 0; j < FAR_PLOTS; j++) list.push(c.side === "n" || c.side === "s" ? { px: a + j, pz: c.plot + out * k } : { px: c.plot + out * k, pz: a + j });
+  return list;
+}
+
+/** Is this plot the far shore's? */
+export function farPlot(c: Coast | null, px: number, pz: number): boolean {
+  if (!c) return false;
+  const across = c.side === "n" || c.side === "s";
+  const along = (across ? px : pz) - farAlong(c);
+  const out = ((across ? pz : px) - c.plot) * (c.side === "s" || c.side === "e" ? 1 : -1);
+  return along >= 0 && along < FAR_PLOTS && out >= 1 && out <= FAR_PLOTS;
+}
+
+/**
+ * How many towns a far plot has: three on the four plots, one on each of the two nearest (either may be where the bridge
+ * lands) and one on the first of those behind.
+ */
+export function farTowns(c: Coast, px: number, pz: number): number {
+  const at = farPlots(c).findIndex((p) => p.px === px && p.pz === pz);
+  return at >= 0 && at <= FAR_PLOTS ? 1 : 0;
+}
+
+/**
+ * Squares from a square to the far shore's own shore, as `shoreDistance`: an island of `FAR_PLOTS` by `FAR_PLOTS` plots,
+ * its shore wavy all round, its corners rounded, wholly inside its plots (so sea plots beside them stay sea).
+ */
+export function farDistance(c: Coast, col: number, row: number): number {
+  const across = c.side === "n" || c.side === "s";
+  const spanA = across ? PLOT_COLS : PLOT_ROWS;
+  const spanO = across ? PLOT_ROWS : PLOT_COLS;
+  // Along the coast from the island's first square, and out from the near edge of its nearer plots.
+  const u = (across ? col : row) - farAlong(c) * spanA;
+  const w = across ? row : col;
+  const v = c.side === "s" || c.side === "e" ? w - (c.plot + 1) * spanO : c.plot * spanO - 1 - w;
+  const wide = FAR_PLOTS * spanA;
+  const deep = FAR_PLOTS * spanO;
+  if (u < 0 || v < 0 || u >= wide || v >= deep) return -Math.max(-u, -v, u - wide + 1, v - deep + 1, 0) - 2;
+  const wave = (k: number, at: number) => lineNoise(c.seed + 0x51 + k, at / 8) * 0.7 + lineNoise(c.seed + 0x61 + k, at / 3.5) * 0.3;
+  // The side facing the mainland has a wide bay before it (the strait); the others a few squares of sea.
+  const front = v - Math.round(spanO * (0.24 + 0.14 * wave(0, u))) + 1;
+  const back = deep - 3 - Math.round(3 * wave(1, u)) - v;
+  const left = u - 3 - Math.round(3 * wave(2, v)) + 1;
+  const right = wide - 3 - Math.round(3 * wave(3, v)) - u;
+  const du = Math.min(left, right);
+  const dv = Math.min(front, back);
+  if (du < FAR_CORNER && dv < FAR_CORNER) return Math.min(du, dv, Math.ceil(FAR_CORNER - Math.hypot(FAR_CORNER - du, FAR_CORNER - dv)));
+  return Math.min(du, dv);
+}
+
+/** Is a square nearer the far shore's side of the strait than the mainland's (or on its land)? */
+export const nearFar = (c: Coast, col: number, row: number): boolean => farDistance(c, col, row) > mainDistance(c, col, row);
+
+/**
  * Could squares of this rectangle of plots (and `pad` squares round it) be within `reach` squares of the shore? The
  * shore is never less than `MIN_DEPTH` of the way into its coast plot, so a region well inland can skip the coast.
  */
 export function coastNear(c: Coast | null, r: { px0: number; pz0: number; w: number; h: number }, reach: number, pad = 0): boolean {
   if (!c) return false;
+  // (The far shore's land has shore all round it.)
+  for (let pz = r.pz0; pz < r.pz0 + r.h; pz++) for (let px = r.px0; px < r.px0 + r.w; px++) if (farPlot(c, px, pz)) return true;
   const rows = Math.round(PLOT_ROWS * MIN_DEPTH);
   const cols = Math.round(PLOT_COLS * MIN_DEPTH);
   switch (c.side) {
@@ -127,7 +212,7 @@ export function coastNear(c: Coast | null, r: { px0: number; pz0: number; w: num
 /** The least the shore is into its coast plot, as a fraction of it (see `depthAt`: its wave is never below 0). */
 const MIN_DEPTH = 0.3;
 
-/** Is this whole plot sea (past the coast plots)? Such plots aren't for sale. */
+/** Is this plot past the coast plots: open sea, or the far shore's (`farPlot`)? Not land for sale from the mainland. */
 export function seaPlot(c: Coast | null, px: number, pz: number): boolean {
   if (!c) return false;
   switch (c.side) {

@@ -1,3 +1,4 @@
+import { type Msg, num, say, tr } from "../i18n";
 import { townLinks } from "../roads/graph";
 import { statusOf } from "./town-life";
 import { MAX_SMILES, townPlaces, townSmiles } from "./places";
@@ -7,12 +8,14 @@ import type { DepotRole } from "../economy";
 import { earned as grandEarned, GRANDS } from "./grand";
 import { WONDERS, wonderDone, wonderSite } from "./wonders";
 import { fairsEverywhere } from "./fairs";
+import { FAR_CROSSED } from "./far-bridge";
 import { TOURIST_COUNT, TOURIST_TIERS } from "./secrets";
 
 /**
  * Stickers: the open-ended layer on top of the goals (spec 2026-10-31-achievements.md). Broad, optional, collected in
  * any order. Earned quietly from the start; the Journal shows them once the core goals are done. Looks only: a sticker
- * gives nothing a goal or research needs.
+ * gives nothing a goal or research needs. (The Dinosaur museum, a University city's grand project, pays a few coins a
+ * month for each: `museumVisitors`, game/grand.ts.)
  */
 
 /** What a sticker's check reads beyond the world: the player's progress, and the goals done. */
@@ -38,6 +41,7 @@ export type StickerTheme = "building" | "trains" | "towns" | "economy";
 
 export interface Sticker {
   readonly id: string;
+  /** (Its words are getters: said in the player's language as they're read, not as the table is made.) */
   readonly title: string;
   /** How to earn it, in a line. */
   readonly how: string;
@@ -127,91 +131,91 @@ export const exported = (ctx: StickerContext) => count(ctx, "exported");
 export const imported = (ctx: StickerContext) => count(ctx, "imported");
 
 /** The Exploring sticker's tiers, by `TOURIST_TIERS`: a ticket, the guide's flag, a suitcase with labels. */
-export const EXPLORING = [
-  { id: "day-tripper", title: "Day tripper", icon: "🎫" },
-  { id: "tour-guide", title: "Tour guide", icon: "🚩" },
-  { id: "grand-tourist", title: "Grand tourist", icon: "🧳" },
-] as const;
+export const EXPLORING: readonly Pick<Sticker, "id" | "title" | "icon">[] = [
+  { id: "day-tripper", get title() { return tr("Day tripper"); }, icon: "🎫" },
+  { id: "tour-guide", get title() { return tr("Tour guide"); }, icon: "🚩" },
+  { id: "grand-tourist", get title() { return tr("Grand tourist"); }, icon: "🧳" },
+];
 
 export const STICKERS: readonly Sticker[] = [
-  { id: "track-layer", title: "Track layer", how: `Lay ${TRACK_LAYER} pieces of track`, icon: "🛤️", theme: "building", deps: ["pieces"], check: (w) => ownTrack(w) >= TRACK_LAYER },
-  { id: "long-line", title: "Long line", how: `Lay ${LONG_LINE} pieces of track`, icon: "🚞", theme: "building", deps: ["pieces"], check: (w) => ownTrack(w) >= LONG_LINE },
-  { id: "all-industries", title: "The whole works", how: "Have every kind of industry on the map: forest to smithy", icon: "🏭", theme: "building", deps: ["pieces"], check: (w) => industryKinds(w).size >= INDUSTRY_KINDS.length },
+  { id: "track-layer", get title() { return tr("Track layer"); }, get how() { return tr("Lay {n} pieces of track", { n: TRACK_LAYER }); }, icon: "🛤️", theme: "building", deps: ["pieces"], check: (w) => ownTrack(w) >= TRACK_LAYER },
+  { id: "long-line", get title() { return tr("Long line"); }, get how() { return tr("Lay {n} pieces of track", { n: LONG_LINE }); }, icon: "🚞", theme: "building", deps: ["pieces"], check: (w) => ownTrack(w) >= LONG_LINE },
+  { id: "all-industries", get title() { return tr("The whole works"); }, get how() { return tr("Have every kind of industry on the map: forest to smithy"); }, icon: "🏭", theme: "building", deps: ["pieces"], check: (w) => industryKinds(w).size >= INDUSTRY_KINDS.length },
   ...TOWN_TIERS.map(
-    (n, i): Sticker => ({ id: `towns-${n}`, title: `Connected ${n} towns`, how: `Join ${n} towns by rail, in one network`, icon: TIER_ICONS[i], theme: "building", deps: ["pieces", "land"], check: (w) => joinedTowns(w) >= n }),
+    (n, i): Sticker => ({ id: `towns-${n}`, get title() { return tr("Connected {n} towns", { n }); }, get how() { return tr("Join {n} towns by rail, in one network", { n }); }, icon: TIER_ICONS[i], theme: "building", deps: ["pieces", "land"], check: (w) => joinedTowns(w) >= n }),
   ),
   {
     id: "all-towns",
-    title: "Every town",
-    how: `Join every town on the map by rail, once it has ${TOWN_TIERS[0]} or more`,
+    get title() { return tr("Every town"); },
+    get how() { return tr("Join every town on the map by rail, once it has {n} or more", { n: TOWN_TIERS[0] }); },
     icon: "🗺️",
     theme: "building",
     deps: ["pieces", "land"],
     check: (w) => w.landscape.towns.length >= TOWN_TIERS[0] && joinedTowns(w) >= w.landscape.towns.length,
   },
-  { id: "road-link", title: "On the road", how: "Join two towns by road", icon: "🛣️", theme: "building", deps: ["land"], check: (w) => [...townLinks(w.landscape).values()].some((l) => l.length > 0) },
-  { id: "all-villages", title: "Villages everywhere", how: "Grow every town into a village or more", icon: "🏡", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).every((l) => l >= 1) },
-  { id: "first-city", title: "A city", how: "Grow a town into a city", icon: "🏙️", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 3) },
-  { id: "fairs-everywhere", title: "Fair days", how: "Hold a fair in every town", icon: "🎠", theme: "towns", deps: ["towns"], check: (w) => fairsEverywhere(w) },
-  { id: "city-star", title: "City ★", how: "Grow a city into a City ★", icon: "🌟", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 4) },
-  { id: "city-two-stars", title: "City ★★", how: "Grow a City ★ into a City ★★", icon: "✨", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= TWO_STARS) },
-  { id: "five-trains", title: "Busy timetable", how: `Have ${BUSY_TRAINS} trains running at once`, icon: "🚂", theme: "trains", deps: ["trains"], check: (w) => running(w).length >= BUSY_TRAINS },
+  { id: "road-link", get title() { return tr("On the road"); }, get how() { return tr("Join two towns by road"); }, icon: "🛣️", theme: "building", deps: ["land"], check: (w) => [...townLinks(w.landscape).values()].some((l) => l.length > 0) },
+  { id: "all-villages", get title() { return tr("Villages everywhere"); }, get how() { return tr("Grow every town into a village or more"); }, icon: "🏡", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).every((l) => l >= 1) },
+  { id: "first-city", get title() { return tr("A city"); }, get how() { return tr("Grow a town into a city"); }, icon: "🏙️", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 3) },
+  { id: "fairs-everywhere", get title() { return tr("Fair days"); }, get how() { return tr("Hold a fair in every town"); }, icon: "🎠", theme: "towns", deps: ["towns"], check: (w) => fairsEverywhere(w) },
+  { id: "city-star", get title() { return tr("City ★"); }, get how() { return tr("Grow a city into a City ★"); }, icon: "🌟", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 4) },
+  { id: "city-two-stars", get title() { return tr("City ★★"); }, get how() { return tr("Grow a City ★ into a City ★★"); }, icon: "✨", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= TWO_STARS) },
+  { id: "five-trains", get title() { return tr("Busy timetable"); }, get how() { return tr("Have {n} trains running at once", { n: BUSY_TRAINS }); }, icon: "🚂", theme: "trains", deps: ["trains"], check: (w) => running(w).length >= BUSY_TRAINS },
   {
     id: "rush-hour",
-    title: "Rush hour",
-    how: `Have ${RUSH_HOUR} trains running at once`,
+    get title() { return tr("Rush hour"); },
+    get how() { return tr("Have {n} trains running at once", { n: RUSH_HOUR }); },
     icon: "🚦",
     theme: "trains",
     hidden: true,
-    hint: "Five trains is busy. How many more can your railway run at once?",
+    get hint() { return tr("Five trains is busy. How many more can your railway run at once?"); },
     deps: ["trains"],
     check: (w) => running(w).length >= RUSH_HOUR,
   },
   {
     id: "two-cities",
-    title: "Twin cities",
-    how: "Grow two towns into cities",
+    get title() { return tr("Twin cities"); },
+    get how() { return tr("Grow two towns into cities"); },
     icon: "🌆",
     theme: "towns",
     hidden: true,
-    hint: "One city is grand. Could there be another?",
+    get hint() { return tr("One city is grand. Could there be another?"); },
     deps: ["towns"],
     check: (w) => townLevels(w).filter((l) => l >= 3).length >= 2,
   },
-  { id: "rich", title: "Piggy bank", how: `Have ${RICH.toLocaleString("en")} coins at once`, icon: "🪙", theme: "economy", deps: ["coins"], check: (_w, c) => c.coins >= RICH },
-  { id: "delivered-some", title: "Special delivery", how: `Deliver ${DELIVERED_SOME} goods to the towns`, icon: "📬", theme: "economy", deps: ["towns"], check: (w) => deliveredTotal(w) >= DELIVERED_SOME },
-  { id: "delivered-lots", title: "Big deliveries", how: `Deliver ${DELIVERED_LOTS.toLocaleString("en")} goods to the towns`, icon: "🎁", theme: "economy", deps: ["towns"], check: (w) => deliveredTotal(w) >= DELIVERED_LOTS },
+  { id: "rich", get title() { return tr("Piggy bank"); }, get how() { return tr("Have {n} coins at once", { n: num(RICH) }); }, icon: "🪙", theme: "economy", deps: ["coins"], check: (_w, c) => c.coins >= RICH },
+  { id: "delivered-some", get title() { return tr("Special delivery"); }, get how() { return tr("Deliver {n} goods to the towns", { n: num(DELIVERED_SOME) }); }, icon: "📬", theme: "economy", deps: ["towns"], check: (w) => deliveredTotal(w) >= DELIVERED_SOME },
+  { id: "delivered-lots", get title() { return tr("Big deliveries"); }, get how() { return tr("Deliver {n} goods to the towns", { n: num(DELIVERED_LOTS) }); }, icon: "🎁", theme: "economy", deps: ["towns"], check: (w) => deliveredTotal(w) >= DELIVERED_LOTS },
   {
     id: "ice-cream-day",
-    title: "Ice cream day",
-    how: "Bring ice cream to a town",
+    get title() { return tr("Ice cream day"); },
+    get how() { return tr("Bring ice cream to a town"); },
     icon: "🍦",
     theme: "economy",
     hidden: true,
-    hint: "Milk and fruit make something sweet. It needs a cold van.",
+    get hint() { return tr("Milk and fruit make something sweet. It needs a cold van."); },
     deps: ["towns"],
     check: (w) => [...w.economy.deliveredGoods.values()].some((bag) => (bag.icecream ?? 0) > 0),
   },
   // Tech tree 3's ends of a chain: cars by car carrier, a harbour's catch.
   {
     id: "showroom",
-    title: "Showroom",
-    how: "Bring new cars to a town",
+    get title() { return tr("Showroom||a sticker: new cars brought to a town"); },
+    get how() { return tr("Bring new cars to a town"); },
     icon: "🚗",
     theme: "economy",
     hidden: true,
-    hint: "Iron and planks could build something with wheels. It rides on a wagon of its own.",
+    get hint() { return tr("Iron and planks could build something with wheels. It rides on a wagon of its own."); },
     deps: ["towns"],
     check: (w) => [...w.economy.deliveredGoods.values()].some((bag) => (bag.autos ?? 0) > 0),
   },
   {
     id: "fish-supper",
-    title: "Fish supper",
-    how: "Bring fish to a town",
+    get title() { return tr("Fish supper"); },
+    get how() { return tr("Bring fish to a town"); },
     icon: "🐟",
     theme: "economy",
     hidden: true,
-    hint: "The boats at your harbour could bring more than trade.",
+    get hint() { return tr("The boats at your harbour could bring more than trade."); },
     deps: ["towns"],
     check: (w) => [...w.economy.deliveredGoods.values()].some((bag) => (bag.fish ?? 0) > 0),
   },
@@ -219,8 +223,8 @@ export const STICKERS: readonly Sticker[] = [
   // (its cocoa comes by boat: a surprise).
   {
     id: "jam-today",
-    title: "Jam today",
-    how: "Bring jam to a town",
+    get title() { return tr("Jam today"); },
+    get how() { return tr("Bring jam to a town"); },
     icon: "🫙",
     theme: "economy",
     deps: ["towns"],
@@ -228,58 +232,58 @@ export const STICKERS: readonly Sticker[] = [
   },
   {
     id: "sweet-tooth",
-    title: "Sweet tooth",
-    how: "Bring chocolate to a town",
+    get title() { return tr("Sweet tooth"); },
+    get how() { return tr("Bring chocolate to a town"); },
     icon: "🍫",
     theme: "economy",
     hidden: true,
-    hint: "The boats could bring something from far away. With milk, it makes a treat.",
+    get hint() { return tr("The boats could bring something from far away. With milk, it makes a treat."); },
     deps: ["towns"],
     check: (w) => [...w.economy.deliveredGoods.values()].some((bag) => (bag.chocolate ?? 0) > 0),
   },
   {
     id: "toy-box",
-    title: "Toy box",
-    how: "Bring toys to a town",
+    get title() { return tr("Toy box||a sticker: toys brought to a town"); },
+    get how() { return tr("Bring toys to a town"); },
     icon: "🧸",
     theme: "economy",
     deps: ["towns"],
     check: (w) => [...w.economy.deliveredGoods.values()].some((bag) => (bag.toys ?? 0) > 0),
   },
-  { id: "busy-loads", title: "Busy railway", how: `Move ${BUSY_LOADS} loads`, icon: "📦", theme: "economy", deps: ["counts"], check: (_w, c) => count(c, "loadsMoved") >= BUSY_LOADS },
+  { id: "busy-loads", get title() { return tr("Busy railway"); }, get how() { return tr("Move {n} loads", { n: BUSY_LOADS }); }, icon: "📦", theme: "economy", deps: ["counts"], check: (_w, c) => count(c, "loadsMoved") >= BUSY_LOADS },
   {
     id: "sawdust",
-    title: "Sawdust!",
-    how: `Saw ${SAWDUST.toLocaleString("en")} planks`,
+    get title() { return tr("Sawdust!"); },
+    get how() { return tr("Saw {n} planks", { n: num(SAWDUST) }); },
     icon: "🪚",
     theme: "economy",
     hidden: true,
-    hint: "Keep the sawmill busy for a long, long time.",
+    get hint() { return tr("Keep the sawmill busy for a long, long time."); },
     deps: ["counts"],
     check: (_w, c) => count(c, "planksSawn") >= SAWDUST,
   },
-  { id: "river-trader", title: "River trader", how: "Float goods down a river by barge, from one landing to another", icon: "🌊", theme: "economy", deps: ["sea"], check: (w) => w.economy.boatDelivered > 0 },
-  { id: "harbour-seller", title: "Ahoy, seller!", how: "Sell goods to a boat at a harbour", icon: "⛵", theme: "economy", deps: ["sea"], check: (_w, c) => exported(c) >= 1 },
-  { id: "harbour-buyer", title: "Ahoy, buyer!", how: "Buy goods from a boat at a harbour", icon: "⚓", theme: "economy", deps: ["sea"], check: (_w, c) => imported(c) >= 1 },
+  { id: "river-trader", get title() { return tr("River trader"); }, get how() { return tr("Float goods down a river by barge, from one landing to another"); }, icon: "🌊", theme: "economy", deps: ["sea"], check: (w) => w.economy.boatDelivered > 0 },
+  { id: "harbour-seller", get title() { return tr("Ahoy, seller!"); }, get how() { return tr("Sell goods to a boat at a harbour"); }, icon: "⛵", theme: "economy", deps: ["sea"], check: (_w, c) => exported(c) >= 1 },
+  { id: "harbour-buyer", get title() { return tr("Ahoy, buyer!"); }, get how() { return tr("Buy goods from a boat at a harbour"); }, icon: "⚓", theme: "economy", deps: ["sea"], check: (_w, c) => imported(c) >= 1 },
   {
     id: "sea-trader",
-    title: "Sea trader",
-    how: `Trade ${SEA_TRADER} goods with harbour boats, sold or bought`,
+    get title() { return tr("Sea trader"); },
+    get how() { return tr("Trade {n} goods with harbour boats, sold or bought", { n: SEA_TRADER }); },
     icon: "🚢",
     theme: "economy",
     hidden: true,
-    hint: "The boats keep coming. Keep them busy.",
+    get hint() { return tr("The boats keep coming. Keep them busy."); },
     deps: ["sea"],
     check: (_w, c) => exported(c) + imported(c) >= SEA_TRADER,
   },
-  { id: "scholar", title: "Scholar", how: `Learn ${SCHOLAR} blueprints`, icon: "🎓", theme: "economy", deps: ["learned"], check: (_w, c) => c.learned.size >= SCHOLAR },
+  { id: "scholar", get title() { return tr("Scholar"); }, get how() { return tr("Learn {n} blueprints", { n: SCHOLAR }); }, icon: "🎓", theme: "economy", deps: ["learned"], check: (_w, c) => c.learned.size >= SCHOLAR },
   // A town's places (game/places.ts).
-  { id: "happy-town", title: "Happy town", how: `Give a town ${MAX_SMILES} smiles with its places`, icon: "😊", theme: "towns", deps: ["towns"], check: (w) => w.landscape.towns.some((t) => townSmiles(t) >= MAX_SMILES) },
-  { id: "day-out", title: "Day out", how: "Take visitors by coach to a town with a leisure place", icon: "🎟️", theme: "trains", deps: ["counts"], check: (_w, c) => count(c, "visitors") > 0 },
+  { id: "happy-town", get title() { return tr("Happy town"); }, get how() { return tr("Give a town {n} smiles with its places", { n: MAX_SMILES }); }, icon: "😊", theme: "towns", deps: ["towns"], check: (w) => w.landscape.towns.some((t) => townSmiles(t) >= MAX_SMILES) },
+  { id: "day-out", get title() { return tr("Day out"); }, get how() { return tr("Take visitors by coach to a town with a leisure place"); }, icon: "🎟️", theme: "trains", deps: ["counts"], check: (_w, c) => count(c, "visitors") > 0 },
   {
     id: "civic-pride",
-    title: "Civic pride",
-    how: "A town hall, fire station, police station and hospital in one town",
+    get title() { return tr("Civic pride"); },
+    get how() { return tr("A town hall, fire station, police station and hospital in one town"); },
     icon: "🏛️",
     theme: "towns",
     deps: ["towns"],
@@ -287,18 +291,27 @@ export const STICKERS: readonly Sticker[] = [
   },
   // Grand projects (game/grand.ts): a sticker for each one finished.
   ...GRANDS.map(
-    (g): Sticker => ({ id: `grand-${g.id}`, title: g.name, how: `Finish the ${g.name}, a grand project in a City ★`, icon: g.icon, theme: "towns", deps: ["grand"], check: (w) => grandEarned(w, g.id) }),
+    (g): Sticker => ({ id: `grand-${g.id}`, get title() { return say(g.name as Msg); }, get how() { return tr("Finish the {name}, a grand project in a City ★", { name: say(g.name as Msg) }); }, icon: g.icon, theme: "towns", deps: ["grand"], check: (w) => grandEarned(w, g.id) }),
   ),
+  {
+    id: "far-crossing",
+    get title() { return tr("Across the water"); },
+    get how() { return tr("Run a train over the Bridge to the Far Shore"); },
+    icon: "🌉",
+    theme: "trains",
+    deps: ["counts"],
+    check: (_w, c) => count(c, FAR_CROSSED) > 0,
+  },
   // The wonders (game/wonders.ts): a sticker for each one built, on its day.
   ...WONDERS.map(
-    (wd): Sticker => ({ id: `wonder-${wd.id}`, title: `The ${wd.name}`, how: `Build the ${wd.name}, every stage of it`, icon: wd.icon, theme: "towns", deps: ["grand"], check: (w) => { const s = wonderSite(w, wd.id); return !!s && wonderDone(s); } }),
+    (wd): Sticker => ({ id: `wonder-${wd.id}`, get title() { return tr("The {name}||a wonder built: its sticker", { name: say(wd.name as Msg) }); }, get how() { return tr("Build the {name}, every stage of it", { name: say(wd.name as Msg) }); }, icon: wd.icon, theme: "towns", deps: ["grand"], check: (w) => { const s = wonderSite(w, wd.id); return !!s && wonderDone(s); } }),
   ),
   // Exploring: tourist trips to the secrets found (riders off at their halts, all together: src/game/secrets.ts).
   ...TOURIST_TIERS.map(
     (n, i): Sticker => ({
       id: EXPLORING[i].id,
-      title: EXPLORING[i].title,
-      how: `${n} tourist trips to secrets you've found`,
+      get title() { return EXPLORING[i].title; },
+      get how() { return tr("{n} tourist trips to secrets you've found", { n }); },
       icon: EXPLORING[i].icon,
       theme: "trains",
       deps: ["counts"],
@@ -324,7 +337,7 @@ export function depKeys(w: World, ctx: StickerContext, goalsDone: number): Recor
     pieces: `${w.layout.piecesVersion}:${w.layout.jointsVersion}`,
     towns: `${w.landscape.towns.length}:${towns}:${places}:${w.economy.fairs.size}`,
     coins: String(ctx.coins),
-    counts: `${count(ctx, "loadsMoved")}:${count(ctx, "planksSawn")}:${count(ctx, "visitors")}:${count(ctx, TOURIST_COUNT)}`,
+    counts: `${count(ctx, "loadsMoved")}:${count(ctx, "planksSawn")}:${count(ctx, "visitors")}:${count(ctx, TOURIST_COUNT)}:${count(ctx, FAR_CROSSED)}`,
     learned: String(ctx.learned.size),
     goals: String(goalsDone),
     land: String(w.landscape.grid.revision),

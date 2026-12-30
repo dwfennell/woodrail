@@ -1,3 +1,4 @@
+import { type Msg, msg, say, tr } from "../i18n";
 import type { CargoKind } from "../economy/cargo";
 import type { Bag } from "../economy/goods";
 import type { Town } from "../landscape";
@@ -26,25 +27,33 @@ export interface Specialised {
 export interface Specialty {
   readonly id: SpecialtyId;
   /** "Market": a "Market city". */
-  readonly name: string;
+  readonly name: Msg;
+  /** "Market city", as a title; and "a Market city", in a sentence. */
+  readonly city: Msg;
+  readonly aCity: Msg;
   readonly icon: string;
   /** Its goods, asked for a star each, in turn (the easiest first). */
   readonly goods: readonly CargoKind[];
   /** What it does, in a line, and in a few words. */
-  readonly perk: string;
-  readonly short: string;
+  readonly perk: Msg;
+  readonly short: Msg;
 }
 
 export const SPECIALTIES: readonly Specialty[] = [
-  { id: "market", name: "Market", icon: "🥖", goods: ["bread", "cheese", "jam"], perk: "It pays full price for every food (other towns pay half)", short: "Full price for all food" },
-  { id: "workshop", name: "Workshop", icon: "🔧", goods: ["tools", "paint", "glass"], perk: "Engines and wagons cost you a third less to make", short: "Cheaper engines and wagons" },
-  { id: "resort", name: "Resort", icon: "🍦", goods: ["juice", "icecream", "chocolate"], perk: "Twice as many riders come to its stations", short: "Twice the riders" },
-  { id: "university", name: "University", icon: "🎓", goods: ["furniture", "glass", "paint"], perk: "Your schools study half as fast again", short: "Faster research" },
-  { id: "port", name: "Port", icon: "⚓", goods: ["fish", "oil", "autos"], perk: "Boats pay half as much again for what they take from your harbours", short: "Boats pay more" },
+  { id: "market", name: msg("Market"), city: msg("Market city"), aCity: msg("a Market city"), icon: "🥖", goods: ["bread", "cheese", "jam"], perk: msg("It pays full price for every food (other towns pay half)"), short: msg("Full price for all food") },
+  { id: "workshop", name: msg("Workshop"), city: msg("Workshop city"), aCity: msg("a Workshop city"), icon: "🔧", goods: ["tools", "paint", "glass"], perk: msg("Engines and wagons cost you a third less to make"), short: msg("Cheaper engines and wagons") },
+  { id: "resort", name: msg("Resort"), city: msg("Resort city"), aCity: msg("a Resort city"), icon: "🍦", goods: ["juice", "icecream", "chocolate"], perk: msg("Twice as many riders come to its stations"), short: msg("Twice the riders") },
+  { id: "university", name: msg("University"), city: msg("University city"), aCity: msg("a University city"), icon: "🎓", goods: ["furniture", "glass", "paint"], perk: msg("Your schools study half as fast again"), short: msg("Faster research") },
+  { id: "port", name: msg("Port"), city: msg("Port city"), aCity: msg("a Port city"), icon: "⚓", goods: ["fish", "oil", "autos"], perk: msg("Boats pay half as much again for what they take from your harbours"), short: msg("Boats pay more") },
 ];
 
 const BY_ID = new Map<string, Specialty>(SPECIALTIES.map((s) => [s.id, s]));
 export const specialtyOf = (id: string | undefined): Specialty | undefined => (id === undefined ? undefined : BY_ID.get(id));
+/** "a Market city", in a sentence. */
+export const aCityOf = (id: string | undefined): string => {
+  const s = specialtyOf(id);
+  return s ? say(s.aCity) : "";
+};
 
 /** The town level a city picks at: City ★ (as grand projects: `GRAND_LEVEL`). */
 export const SPECIALTY_LEVEL = 4;
@@ -108,9 +117,9 @@ export function hasHarbour(world: Pick<World, "economy" | "layout" | "landscape"
 
 /** Why `town` at `level` can't be this now (null: it can). */
 export function specialtyWhy(world: Pick<World, "economy" | "layout" | "landscape">, town: Town, level: number, id: SpecialtyId): string | null {
-  if (level < SPECIALTY_LEVEL) return "When it's a City ★";
-  if (world.economy.specialties.has(town.id)) return "It's picked already";
-  if (id === "port" && !hasHarbour(world, town)) return "Needs a harbour by this city";
+  if (level < SPECIALTY_LEVEL) return tr("When it's a City ★");
+  if (world.economy.specialties.has(town.id)) return tr("It's picked already");
+  if (id === "port" && !hasHarbour(world, town)) return tr("Needs a harbour by this city");
   return null;
 }
 

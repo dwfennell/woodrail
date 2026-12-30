@@ -24,6 +24,30 @@ function edgeZs(mesh: Mesh, x: number): number[] {
 }
 
 describe("felt in tiles", () => {
+  it("has no walls where a tile is cut from its neighbour (they showed as dots of light through the join), but a shore along that line keeps its own", () => {
+    /** Triangles standing along x = 0, 10 squares and more from the grid's edges. */
+    const walls = (g: LandscapeGrid) => {
+      let n = 0;
+      for (const mesh of buildFeltTiles([g], [SURF_RIVER], new MeshBasicMaterial(), () => 1.6, new Map()).children as Mesh[]) {
+        const [p, idx] = [mesh.geometry.getAttribute("position"), mesh.geometry.index];
+        for (let k = 0; k < (idx ? idx.count : p.count); k += 3) {
+          const at = [0, 1, 2].map((q) => (idx ? idx.getX(k + q) : k + q));
+          if (at.every((v) => Math.abs(p.getX(v)) < 0.65) && Math.abs(p.getZ(at[0])) < 12 * CELL) n++;
+        }
+      }
+      return n;
+    };
+    const water = (from: number) => {
+      const g = gridWithPlots(-1, -1, 2, 2);
+      g.forEachCell((i, col) => {
+        if (col >= from) g.surface[i] = SURF_RIVER;
+      });
+      return g;
+    };
+    expect(walls(water(-20))).toBe(0);
+    expect(walls(water(0))).toBeGreaterThan(0);
+  });
+
   it("draws a tile only where there's felt, and meets its neighbour exactly across their edge", () => {
     const cache: FeltTiles = new Map();
     const group = buildFeltTiles([riverGrid()], [SURF_RIVER], new MeshBasicMaterial(), () => 1.6, cache);

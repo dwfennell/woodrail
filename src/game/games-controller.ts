@@ -1,6 +1,6 @@
 import { readMapText } from "../persist/bug-map";
-import { deserializeWorld, GAME_SLOT_KEYS, hasSave } from "../persist/save";
-import { NO_ROOM } from "../persist/slots";
+import { deserializeWorld, GAME_SLOT_KEYS, hasSave, OLDER_SAVE } from "../persist/save";
+import { gameLabel, NO_ROOM } from "../persist/slots";
 import { savesForNewGame } from "../persist/startup";
 import { GamesSheet } from "../ui/games-sheet";
 import type { NewGameChoices } from "../ui/new-game";
@@ -10,7 +10,7 @@ import { cloud, reloadInto, saveSafety, slots } from "./boot-env";
 import { sleep } from "./loading-screen";
 import { saveLastMode, type GameMode } from "./modes";
 import type { SaveController } from "./save-controller";
-import { monthShort } from "../i18n";
+import { monthShort, say, tr } from "../i18n";
 
 export interface GamesHost extends AppContext {
   readonly title: TitleScreen;
@@ -58,7 +58,7 @@ export class GamesController {
         // (The open game as it is now.)
         if (host.playing() && host.mode() === "game" && id === slots.openId) host.saving.save();
         const r = await slots.copy(id);
-        return r.ok ? undefined : r.error;
+        return r.ok ? undefined : say(r.error);
       },
       remove: (id) => {
         slots.remove(id);
@@ -67,22 +67,22 @@ export class GamesController {
       },
       addFromText: async (text) => {
         const copy = await readMapText(text);
-        if (!copy) return { ok: false, say: "That isn't a copied map: paste the whole text, from woodrail-map:1: to its end." };
-        if (copy.mode !== "game") return { ok: false, say: "That's a Sandbox map: only Game maps can be added to Your games." };
+        if (!copy) return { ok: false, say: tr("That isn't a copied map: paste the whole text, from woodrail-map:1: to its end.") };
+        if (copy.mode !== "game") return { ok: false, say: tr("That's a Sandbox map: only Game maps can be added to Your games.") };
         const raw = copy.keys[GAME_SLOT_KEYS.save];
-        let loads: string | null = "it has no railway";
+        let refused: string | null = tr("This version of the game can't open that map (it has no railway).");
         if (raw !== undefined)
           try {
             const r = deserializeWorld(JSON.parse(raw), { sandbox: false });
-            loads = r.ok ? null : r.error;
+            refused = r.ok ? null : r.error === OLDER_SAVE ? tr("This version of the game can't open that map (older version).") : tr("This version of the game can't open that map ({why}).||why: a fault's technical name, always in English: leave it out", { why: r.error });
           } catch {
-            loads = "it isn't valid";
+            refused = tr("This version of the game can't open that map (it isn't valid).");
           }
-        if (loads !== null) return { ok: false, say: `This version of the game can't open that map (${loads}).` };
+        if (refused !== null) return { ok: false, say: refused };
         const r = await slots.add(copy.keys);
-        if (!r.ok) return { ok: false, say: r.error };
+        if (!r.ok) return { ok: false, say: say(r.error) };
         if (title.shown) host.showTitleCards();
-        return { ok: true, say: `Added “${r.value.name}”. Open it to play.` };
+        return { ok: true, say: tr("Added “{name}”. Open it to play.", { name: gameLabel(r.value.name) }) };
       },
       closed: () => {
         if (host.playing()) game.paused = this.gamesPaused;
@@ -91,13 +91,13 @@ export class GamesController {
       earlier: (id) => saveSafety.backups.list(id),
       restoreAsGame: async (id, n) => {
         const keys = await saveSafety.backups.read(id, n);
-        if (!keys) return { ok: false, say: "That copy couldn't be read back." };
+        if (!keys) return { ok: false, say: tr("That copy couldn't be read back.") };
         const at = saveSafety.backups.list(id).find((b) => b.n === n)?.at ?? Date.now();
         const d = new Date(at);
         const r = await slots.add(keys, `${d.getDate()} ${monthShort(d.getMonth())} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
-        if (!r.ok) return { ok: false, say: r.error };
+        if (!r.ok) return { ok: false, say: say(r.error) };
         if (title.shown) host.showTitleCards();
-        return { ok: true, say: `Added “${r.value.name}”. Open it to play.` };
+        return { ok: true, say: tr("Added “{name}”. Open it to play.", { name: gameLabel(r.value.name) }) };
       },
       restoreOver: (id, n) => this.restoreOver(id, n),
     });
@@ -119,12 +119,12 @@ export class GamesController {
    */
   private async restoreOver(id: string, n: number): Promise<{ ok: boolean; say: string }> {
     const keys = await saveSafety.backups.read(id, n);
-    if (!keys) return { ok: false, say: "That copy couldn't be read back." };
+    if (!keys) return { ok: false, say: tr("That copy couldn't be read back.") };
     if (this.host.saving.elsewhere(true)) return { ok: false, say: "" };
     const isOpen = id === slots.openId;
     if (isOpen && this.host.playing() && this.host.mode() === "game") this.host.saving.save();
     const now = await slots.keysOf(id);
-    if (now && !(await saveSafety.backups.take(id, now, "replaced"))) return { ok: false, say: "No room to keep the game as it is now, so nothing was replaced: delete a game first." };
+    if (now && !(await saveSafety.backups.take(id, now, "replaced"))) return { ok: false, say: tr("No room to keep the game as it is now, so nothing was replaced: delete a game first.") };
     if (isOpen) {
       await this.flushCloud();
       this.host.setSwitching(true);
@@ -132,9 +132,9 @@ export class GamesController {
     const r = await slots.replace(id, keys);
     if (!r.ok) {
       this.host.setSwitching(false);
-      return { ok: false, say: r.error };
+      return { ok: false, say: say(r.error) };
     }
-    if (!isOpen) return { ok: true, say: "Replaced. What it was is kept as an earlier version." };
+    if (!isOpen) return { ok: true, say: tr("Replaced. What it was is kept as an earlier version.") };
     cloud?.edited("game");
     this.host.setPlaying(false);
     this.host.saving.cancelPending();
@@ -191,7 +191,7 @@ export class GamesController {
     if (!r.ok) {
       this.host.setSwitching(false);
       if (inPlay) saving.stretchFrom = performance.now();
-      return r.error;
+      return say(r.error);
     }
     this.leaveFor();
   }
@@ -213,14 +213,15 @@ export class GamesController {
     // can't be, the index not fitting: nothing's begun, as its keys would be cleared.)
     if (slots.openId === null) slots.startUp();
     if (slots.openId === null && hasSave("game")) {
-      this.openGames(NO_ROOM);
+      this.openGames(say(NO_ROOM));
       return;
     }
     this.host.setSwitching(true);
+    // not shown: its name till its map is made (`nameNewGame`); Your games says it with `gameLabel`
     const r = await slots.beginNew("New game");
     this.host.setSwitching(false);
     if (!r.ok) {
-      this.openGames(r.error);
+      this.openGames(say(r.error));
       return;
     }
     savesForNewGame(saveSafety);

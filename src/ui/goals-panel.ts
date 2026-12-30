@@ -1,32 +1,35 @@
+import { type Msg, msg, say, tr } from "../i18n";
 import { dateText } from "../game/calendar";
-import { EXPLAINER_TITLES, type ExplainerId } from "./explainer-keys";
+import { learnMoreAbout, type ExplainerId } from "./explainer-keys";
 import { GOALS, type Goal, type GoalProgress } from "../game/goals";
 import { type Journal, type JournalEntry, type JournalPlace } from "../game/journal";
 import { STICKERS, type Sticker, type StickerTheme } from "../game/stickers";
 import { grandOf, ridersWords, type AchievementView } from "../game/grand";
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { GOODS_ICON, goodsName, type CargoKind } from "../economy/cargo";
 import { kindsOf } from "../economy/goods";
 
 /** The Stickers tab's headings, in order. */
-const THEMES: readonly [StickerTheme, string][] = [
-  ["building", "Building"],
-  ["trains", "Trains"],
-  ["towns", "Towns"],
-  ["economy", "Goods and coins"],
+const THEMES: readonly [StickerTheme, Msg][] = [
+  ["building", msg("Building||stickers for laying track and joining towns")],
+  ["trains", msg("Trains")],
+  ["towns", msg("Towns")],
+  ["economy", msg("Goods and coins")],
 ];
 
 /** What the Stickers tab shows: those earned, those not yet seen there, and whether the core goals are done. */
 export interface StickersShown {
   earned: readonly string[];
   unseen: readonly string[];
-  /** The core goals done: the tab shows (before, a sticker earned is only a dot on the chip). */
+  /** The core goals done, or the Dinosaur museum: the tab shows (before, a sticker earned is only a dot on the chip). */
   open: boolean;
+  /** Coins a month the Dinosaur museum pays for each (0 or none: it isn't finished). */
+  pays?: number;
 }
 
 /** A sticker's ticket line: how to earn it (a hidden one not yet earned: its hint). */
 export function stickerTicket(s: Sticker, earned: boolean): string {
-  if (s.hidden && !earned) return `Hint: ${s.hint}`;
-  return earned ? `Earned! ${s.how}.` : `${s.how}.`;
+  if (s.hidden && !earned) return tr("Hint: {hint}", { hint: s.hint ?? "" });
+  return earned ? tr("Earned! {how}.", { how: s.how }) : `${s.how}.`;
 }
 
 type Tab = "goals" | "news" | "stickers" | "achievements";
@@ -50,7 +53,7 @@ function cityList(v: AchievementView): string {
         `<button class="ach-city${c.ready ? " ready" : ""}${c.star ? "" : " later"}" data-id="${v.id}" data-town="${c.townId}"><i class="${c.ready ? "town-peg" : "town-hole"}" aria-hidden="true"></i><span class="ach-city-words"><b>${escapeHtml(c.name)} <span class="ach-city-level">${escapeHtml(c.level)}</span></b><span class="ach-city-note">${escapeHtml(c.note)}</span></span><span class="ach-city-go" aria-hidden="true">›</span></button>`,
     )
     .join("");
-  return `<div class="ach-cities"><p class="ach-cities-k">${v.cities.some((c) => c.star) ? "Build it in" : "Nearest to City ★"}</p>${rows}</div>`;
+  return `<div class="ach-cities"><p class="ach-cities-k">${v.cities.some((c) => c.star) ? tr("Build it in||then a list of cities") : tr("Nearest to City ★")}</p>${rows}</div>`;
 }
 
 /** A small screen (a phone, either way up): the card starts folded up. */
@@ -125,10 +128,10 @@ export interface TipShown {
  */
 export function tipRowHtml(t: TipShown): string {
   const sit = t.situation;
-  const head = sit ? `<span class="tip-stamp">Tip</span> ${escapeHtml(t.title)}` : `New: ${escapeHtml(t.title)}`;
-  const more = sit?.more ? `<button class="tip-more" data-more="${sit.more}">Learn more about ${EXPLAINER_TITLES[sit.more].toLowerCase()} ›</button>` : "";
-  const show = sit ? `<button class="chip text tip-show tip-where" title="Show where">Show where</button>` : `<button class="chip text tip-show" title="Show me where to use it">Show me</button>`;
-  const done = `<button class="chip text tip-done" title="${sit ? "Hide tips like this" : "Hide this tip"}">Got it</button>`;
+  const head = sit ? `<span class="tip-stamp">${tr("Tip")}</span> ${escapeHtml(t.title)}` : escapeHtml(tr("New: {title}", { title: t.title }));
+  const more = sit?.more ? `<button class="tip-more" data-more="${sit.more}">${learnMoreAbout(sit.more)} ›</button>` : "";
+  const show = sit ? `<button class="chip text tip-show tip-where" title="${tr("Show where")}">${tr("Show where")}</button>` : `<button class="chip text tip-show" title="${tr("Show me where to use it")}">${tr("Show me")}</button>`;
+  const done = `<button class="chip text tip-done" title="${sit ? tr("Hide tips like this") : tr("Hide this tip")}">${tr("Got it")}</button>`;
   return `<div class="goal feature-tip${sit ? " situation-tip" : ""}" data-feature-tip="${escapeHtml(t.id)}"><span class="goal-box tip-box" aria-hidden="true">💡</span><div><b>${head}</b><p>${escapeHtml(t.text)}</p>${more}<span class="tip-buttons">${show}${done}</span></div></div>`;
 }
 
@@ -196,19 +199,19 @@ export class GoalsPanel {
     this.root.hidden = true;
     const head = document.createElement("button");
     head.className = "goals-head";
-    head.title = "Show or hide the goals and news";
-    head.innerHTML = `<span class="goals-label">Goals</span>`;
+    head.title = tr("Show or hide the goals and news");
+    head.innerHTML = `<span class="goals-label">${tr("Goals")}</span>`;
     this.count.className = "goals-count";
     this.now.className = "goals-now";
     this.bell.className = "goals-bell";
     this.bell.hidden = true;
     this.tipBadge.className = "goals-tip-badge";
     this.tipBadge.textContent = "💡";
-    this.tipBadge.title = "A tip under the goals";
+    this.tipBadge.title = tr("A tip under the goals");
     this.tipBadge.hidden = true;
     this.dot.className = "goals-dot";
     this.dot.hidden = true;
-    this.dot.title = "A sticker earned! Finish the goals to see your stickers.";
+    this.dot.title = tr("A sticker earned! Finish the goals to see your stickers.");
     // A chevron at the header's end, so it reads as something that folds (playthrough: not obvious it could).
     const fold = document.createElement("span");
     fold.className = "goals-fold";
@@ -234,9 +237,9 @@ export class GoalsPanel {
       cancelAnimationFrame(refit);
       refit = requestAnimationFrame(() => this.fitShow());
     });
-    this.showBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg><span class="goals-show-word">Show me</span>`;
-    this.showBtn.title = "Show me where to do this goal";
-    this.showBtn.setAttribute("aria-label", "Show me where to do this goal");
+    this.showBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg><span class="goals-show-word">${tr("Show me")}</span>`;
+    this.showBtn.title = tr("Show me where to do this goal");
+    this.showBtn.setAttribute("aria-label", tr("Show me where to do this goal"));
     this.showBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       // (With every goal done, the chip's Show me is the tip's.)
@@ -250,16 +253,16 @@ export class GoalsPanel {
     const tabs = document.createElement("div");
     tabs.className = "goals-tabs";
     tabs.setAttribute("role", "tablist");
-    this.tabGoals.textContent = "Goals";
+    this.tabGoals.textContent = tr("Goals");
     this.newsBadge.className = "goals-tab-badge";
     this.newsBadge.hidden = true;
-    this.tabNews.append("News", this.newsBadge);
-    this.tabStickers.textContent = "Stickers";
+    this.tabNews.append(tr("News"), this.newsBadge);
+    this.tabStickers.textContent = tr("Stickers");
     this.tabStickers.hidden = true;
     // (🥇 alone on a narrow phone: style.css hides the word.)
-    this.tabAch.innerHTML = `<span aria-hidden="true">🥇</span><span class="tab-word"> Achievements</span>`;
-    this.tabAch.setAttribute("aria-label", "Achievements");
-    this.tabAch.title = "Achievements";
+    this.tabAch.innerHTML = `<span aria-hidden="true">🥇</span><span class="tab-word"> ${tr("Achievements")}</span>`;
+    this.tabAch.setAttribute("aria-label", tr("Achievements"));
+    this.tabAch.title = tr("Achievements");
     this.tabAch.hidden = true;
     for (const [b, which] of [
       [this.tabGoals, "goals"],
@@ -277,8 +280,8 @@ export class GoalsPanel {
     const close = document.createElement("button");
     close.className = "goals-close";
     close.textContent = "✕";
-    close.title = "Close";
-    close.setAttribute("aria-label", "Close");
+    close.title = tr("Close");
+    close.setAttribute("aria-label", tr("Close"));
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       this.setOpen(false);
@@ -490,33 +493,33 @@ export class GoalsPanel {
         ? `<ol class="ach-stages">${g.stages
             .map((st, i) => {
               const goods = kindsOf(st.goods)
-                .map((k) => `<span title="${escapeHtml(CARGO[k as CargoKind].label)}">${st.goods[k]} ${GOODS_ICON[k as CargoKind]}</span>`)
+                .map((k) => `<span title="${escapeHtml(goodsName(k as CargoKind))}">${st.goods[k]} ${GOODS_ICON[k as CargoKind]}</span>`)
                 .join(" ") + (st.riders ? ` <span>🧑 ${ridersWords(st.riders)}</span>` : "");
               const cls = i < v.done ? "done" : i === v.done && v.town ? "now" : "";
-              return `<li class="${cls}"><b>${i < v.done ? "✓ " : ""}${escapeHtml(st.name)}</b> <span class="ach-goods">${goods}</span></li>`;
+              return `<li class="${cls}"><b>${i < v.done ? "✓ " : ""}${escapeHtml(say(st.name))}</b> <span class="ach-goods">${goods}</span></li>`;
             })
-            .join("")}</ol>${v.town ? `<button class="chip text ach-show" data-id="${v.id}">Show me the site</button>` : cityList(v)}`
+            .join("")}</ol>${v.town ? `<button class="chip text ach-show" data-id="${v.id}">${tr("Show me the site")}</button>` : cityList(v)}`
         : "";
-      return `<div class="ach-item${v.earned ? " got" : ""}${open ? " open" : ""}"><button class="ach-row" data-id="${v.id}" aria-expanded="${open}"><span class="ach-icon" aria-hidden="true">${v.icon}</span><span class="ach-main"><b class="ach-name">${escapeHtml(v.name)}${v.earned ? ' <span class="ach-earned">✓ Earned</span>' : ""}</b><span class="ach-pips" title="${v.done} of ${v.of} stages">${achievementPips(v.done, v.of, !!v.town)}</span><span class="ach-reward">🎁 ${escapeHtml(v.reward)}</span><span class="ach-line">${escapeHtml(v.line)}</span></span></button>${stages}</div>`;
+      return `<div class="ach-item${v.earned ? " got" : ""}${open ? " open" : ""}"><button class="ach-row" data-id="${v.id}" aria-expanded="${open}"><span class="ach-icon" aria-hidden="true">${v.icon}</span><span class="ach-main"><b class="ach-name">${escapeHtml(v.name)}${v.earned ? ` <span class="ach-earned">✓ ${tr("Earned")}</span>` : ""}</b><span class="ach-pips" title="${tr("{n} of {total} stages", { n: v.done, total: v.of })}">${achievementPips(v.done, v.of, !!v.town)}</span><span class="ach-reward">🎁 ${escapeHtml(v.reward)}</span><span class="ach-line">${escapeHtml(v.line)}</span></span></button>${stages}</div>`;
     });
     const wonders = this.wonders.length
-      ? `<p class="stickers-count">⛰️ Wonders</p>${this.wonders
-          .map((v) => `<div class="ach-item${v.built ? " got" : ""}"><button class="ach-row wonder-row" data-id="${v.id}"><span class="ach-icon" aria-hidden="true">${v.icon}</span><span class="ach-main"><b class="ach-name">${escapeHtml(v.name)}${v.built ? ' <span class="ach-earned">✓ Built</span>' : ""}</b><span class="ach-pips" title="${v.done} of ${v.of} stages">${achievementPips(v.done, v.of, false)}</span><span class="ach-line">${escapeHtml(v.line)}</span></span></button></div>`)
+      ? `<p class="stickers-count">⛰️ ${tr("Wonders")}</p>${this.wonders
+          .map((v) => `<div class="ach-item${v.built ? " got" : ""}"><button class="ach-row wonder-row" data-id="${v.id}"><span class="ach-icon" aria-hidden="true">${v.icon}</span><span class="ach-main"><b class="ach-name">${escapeHtml(v.name)}${v.built ? ` <span class="ach-earned">✓ ${tr("Built")}</span>` : ""}</b><span class="ach-pips" title="${tr("{n} of {total} stages", { n: v.done, total: v.of })}">${achievementPips(v.done, v.of, false)}</span><span class="ach-line">${escapeHtml(v.line)}</span></span></button></div>`)
           .join("")}`
       : "";
-    this.achPane.innerHTML = `${wonders}<p class="stickers-count">🥇 ${earned} / ${views.length} grand projects</p><p class="sticker-ticket hint">Big builds in a City ★: trains bring each stage's goods. Finish one for a reward that lasts.</p>${rows.join("")}`;
+    this.achPane.innerHTML = `${wonders}<p class="stickers-count">🥇 ${tr("{n} / {total} grand projects", { n: earned, total: views.length })}</p><p class="sticker-ticket hint">${tr("Big builds in a City ★: trains bring each stage's goods. Finish one for a reward that lasts.")}</p>${rows.join("")}`;
   }
 
   /** The stickers earned and seen, and whether the tab shows yet (cheap when unchanged: called with every goals check). */
   setStickers(shown: StickersShown): void {
-    const key = `${shown.open}|${shown.earned.join(",")}|${shown.unseen.join(",")}`;
+    const key = `${shown.open}|${shown.pays ?? 0}|${shown.earned.join(",")}|${shown.unseen.join(",")}`;
     if (key === this.stickersKey) return;
     this.stickersKey = key;
     this.stickers = shown;
     this.tabStickers.hidden = !shown.open;
     if (!shown.open && this.tab === "stickers") this.setTab("goals");
     this.dot.hidden = shown.unseen.length === 0;
-    this.dot.title = shown.open ? "A new sticker! See it in the Stickers tab" : "A sticker earned! Finish the goals to see your stickers.";
+    this.dot.title = shown.open ? tr("A new sticker! See it in the Stickers tab") : tr("A sticker earned! Finish the goals to see your stickers.");
     this.tabStickers.classList.toggle("fresh", shown.open && shown.unseen.length > 0);
     this.drawStickers(false);
     this.syncStickers();
@@ -544,13 +547,15 @@ export class GoalsPanel {
     };
     const groups = THEMES.flatMap(([theme, label]) => {
       const of = STICKERS.filter((s) => s.theme === theme);
-      return of.length === 0 ? [] : [`<h4 class="stickers-theme">${label}</h4><div class="stickers-grid">${of.map(tile).join("")}</div>`];
+      return of.length === 0 ? [] : [`<h4 class="stickers-theme">${say(label)}</h4><div class="stickers-grid">${of.map(tile).join("")}</div>`];
     });
     const picked = STICKERS.find((s) => s.id === this.picked);
     const ticket = picked
       ? `<p class="sticker-ticket"><b>${escapeHtml(picked.hidden && !earned.has(picked.id) ? "???" : picked.title)}</b> ${escapeHtml(stickerTicket(picked, earned.has(picked.id)))}</p>`
-      : `<p class="sticker-ticket hint">Tap a sticker to see how to earn it.</p>`;
-    this.stickersPane.innerHTML = `<p class="stickers-count">🌟 ${earned.size} / ${STICKERS.length} stickers</p>${ticket}${groups.join("")}`;
+      : `<p class="sticker-ticket hint">${tr("Tap a sticker to see how to earn it.")}</p>`;
+    const each = this.stickers.pays ?? 0;
+    const pays = each > 0 ? `<p class="sticker-ticket hint museum-pays">${tr("🦕 Your museum pays {each} coins a month for each: {total} a month now.", { each, total: each * earned.size })}</p>` : "";
+    this.stickersPane.innerHTML = `<p class="stickers-count">🌟 ${tr("{n} / {total} stickers", { n: earned.size, total: STICKERS.length })}</p>${pays + ticket}${groups.join("")}`;
   }
 
   /** The journal changed: the badge, and the list if it's showing. */
@@ -595,7 +600,7 @@ export class GoalsPanel {
     const entries = this.journal.entries;
     const pane = this.newsPane;
     if (entries.length === 0) {
-      pane.innerHTML = `<p class="news-empty">Nothing yet. Towns growing, things learned and new places show up here.</p>`;
+      pane.innerHTML = `<p class="news-empty">${tr("Nothing yet. Towns growing, things learned and new places show up here.")}</p>`;
       this.drawnSeq = 0;
       return;
     }
@@ -682,16 +687,16 @@ export class GoalsPanel {
     this.tipBadge.hidden = !(this.tip?.situation && current && !loud);
     // (While the chip says the tip, its Show me is the tip's.)
     this.goalShown = !!current && !loud;
-    this.now.textContent = loud ?? current?.title ?? tipChip ?? locked ?? (this.stickers.open ? `Goals ✓ · 🌟 ${this.stickers.earned.length} / ${STICKERS.length}` : "All done!");
+    this.now.textContent = loud ?? current?.title ?? tipChip ?? locked ?? (this.stickers.open ? `${tr("Goals")} ✓ · 🌟 ${this.stickers.earned.length} / ${STICKERS.length}` : tr("All done!"));
     this.showBtn.hidden = !current && !this.tip;
     const target = this.goalShown ? (progress?.target ?? 0) : 0;
     this.track.hidden = target <= 0;
     if (target > 0) {
       const count = progress?.count ?? 0;
       this.trackFill.style.width = `${Math.min(100, Math.round((100 * count) / target))}%`;
-      this.track.setAttribute("aria-label", `${count} of ${target} ${progress?.unit ?? ""}`.trim());
+      this.track.setAttribute("aria-label", tr("{n} of {target} {unit}", { n: count, target, unit: progress?.unit ?? "" }).trim());
     }
-    this.showBtn.title = this.goalShown || !this.tip ? "Show me where to do this goal" : `Show me where to use ${this.tip.title}`;
+    this.showBtn.title = this.goalShown || !this.tip ? tr("Show me where to do this goal") : tr("Show me where to use {title}", { title: this.tip.title });
     this.showBtn.setAttribute("aria-label", this.showBtn.title);
     this.fitShow();
     const tipRow = this.tip ? tipRowHtml(this.tip) : "";
@@ -703,13 +708,13 @@ export class GoalsPanel {
     }
     if (!current) {
       this.pane.innerHTML = `
-        <div class="goal current all-done"><span class="goal-tick">✓</span><div><b>All goals done!</b><p>${this.stickers.open ? "Keep building, and collect stickers." : "Keep building."}</p></div></div>
-        ${this.stickers.open ? `<button class="chip text primary goals-stickers">See stickers</button>` : ""}${tipRow}`;
+        <div class="goal current all-done"><span class="goal-tick">✓</span><div><b>${tr("All goals done!")}</b><p>${this.stickers.open ? tr("Keep building, and collect stickers.") : tr("Keep building.")}</p></div></div>
+        ${this.stickers.open ? `<button class="chip text primary goals-stickers">${tr("See stickers")}</button>` : ""}${tipRow}`;
       return;
     }
     const counted = progress?.target ? `<span class="goal-progress">${progress.count} / ${progress.target} ${progress.unit ?? ""}</span>` : "";
     this.pane.innerHTML = `
-      <div class="goal current${fresh ? " arrive" : ""}"><span class="goal-box"></span><div><b>${current.title}</b>${counted}<p>${progress?.hint ?? current.hint}</p><button class="chip text goals-show" title="Show me where to do this goal">Show me</button></div></div>
+      <div class="goal current${fresh ? " arrive" : ""}"><span class="goal-box"></span><div><b>${current.title}</b>${counted}<p>${progress?.hint ?? current.hint}</p><button class="chip text goals-show" title="${tr("Show me where to do this goal")}">${tr("Show me")}</button></div></div>
       ${next ? `<div class="goal upcoming"><span class="goal-box"></span><span>${next.title}</span></div>` : lockedRow}${tipRow}`;
   }
 }

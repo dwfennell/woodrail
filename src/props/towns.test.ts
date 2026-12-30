@@ -148,6 +148,39 @@ describe("towns in rows", () => {
     expect(back.ok && [...back.value.props.all()].filter((p) => p.asset.startsWith("row-"))).toEqual(rows);
   });
 
+  it("a save from when shops were all alike gets their kinds where they stand, once, none like a kind beside it", () => {
+    const w = createWorld(4242);
+    const cells = new Map(w.landscape.towns.flatMap((t) => t.buildings).map((b) => [b.id, b]));
+    // Every one-square building a plain shop (as a player's city was mostly): the first is a market's stand-in.
+    let first = true;
+    for (const p of [...w.props.all()]) {
+      const b = p.building === undefined ? undefined : cells.get(p.building);
+      if (b?.cells.length !== 1) continue;
+      if (first) b.landmark = "market";
+      first = false;
+      w.props.remove(p.id);
+      w.props.add("row-shop", { x: p.x, z: p.z, heading: p.heading, y: p.y }, p.id, { building: p.building, town: p.town, storeys: 1, ...(p.variant ? { variant: p.variant } : {}) });
+    }
+    const load = (from: typeof w) => {
+      const back = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(from))) as SaveData);
+      if (!back.ok) throw new Error(JSON.stringify(back));
+      return back.value;
+    };
+    const old = new Map([...w.props.all()].filter((p) => p.asset === "row-shop").map((p) => [p.id, p]));
+    const now = load(w);
+    const count = new Map<string, number>();
+    for (const p of old.values()) {
+      const q = now.props.get(p.id)!;
+      expect({ ...q, asset: "" }).toEqual({ ...p, asset: "" });
+      if (cells.get(p.building!)!.landmark) expect(q.asset).toBe("row-shop");
+      count.set(q.asset, (count.get(q.asset) ?? 0) + 1);
+    }
+    expect([...count.keys()].sort()).toEqual(["row-shop", "row-shop-gable", "row-shop-grocer", "row-shop-two"]);
+    for (const [asset, n] of count) expect(n / old.size, asset).toBeLessThan(0.5);
+    // Loaded again, nothing more changes.
+    expect(serializeWorld(load(now)).props).toEqual(serializeWorld(now).props);
+  });
+
   it("a place in a shop's model becomes that shop's row where its lot is the row's, at its full size", async () => {
     const { dressInRows } = await import("./towns");
     const w = createWorld(4242);

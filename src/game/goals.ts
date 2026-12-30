@@ -15,6 +15,8 @@ import { nearestRuin } from "./restore";
 import { restoredType } from "./map-sites";
 import type { SiteRole } from "../landscape";
 import type { Car } from "../sim";
+import { listed } from "../lib/words";
+import { msg, type Msg, say, tr } from "../i18n";
 
 /** How far along a goal is: done or not, with an optional count toward a target ("2 / 3 towns"). */
 export interface GoalProgress {
@@ -85,6 +87,9 @@ export interface Goal {
   readonly onMap?: (land: Landscape) => boolean;
 }
 
+/** A goal as it's written in the table: its words said when they're read (`GOALS`). */
+type GoalRow = Omit<Goal, "title" | "hint"> & { readonly title: Msg; readonly hint: Msg };
+
 /** Coins "Buy some land" pays back when it's ticked off (the first plot costs 60: `plotPrice`). */
 export const BUY_LAND_COINS = 40;
 
@@ -131,7 +136,7 @@ export function largestNetwork(w: World): number[] {
 
 const towns = (w: World, target: number): GoalProgress => {
   const n = largestNetwork(w).length;
-  return { done: n >= target, count: Math.min(n, target), target, unit: "towns" };
+  return { done: n >= target, count: Math.min(n, target), target, unit: tr("towns||counted under a goal: 2 / 3 towns") };
 };
 
 type Point = { x: number; z: number };
@@ -306,11 +311,11 @@ function bridgeTarget(w: World): AcrossRiver | null {
 }
 
 /** The bridge goal's hint when there's a river but nothing across it to reach. */
-export const NOTHING_ACROSS_HINT = "Nothing's across the river yet. Research bridges, make one and lay it over the water.";
+export const NOTHING_ACROSS_HINT = msg("Nothing's across the river yet. Research bridges, make one and lay it over the water.");
 /** The same, with bridges learned already: nothing to say about learning them. */
-export const NOTHING_ACROSS_KNOWN = "Nothing's across the river yet. Make a bridge at your workshop and lay it over the water.";
+export const NOTHING_ACROSS_KNOWN = msg("Nothing's across the river yet. Make a bridge at your workshop and lay it over the water.");
 /** The bridge goal's hint with bridges learned. */
-export const BRIDGE_KNOWN_HINT = "Make a bridge at your workshop, then take your track over a river.";
+export const BRIDGE_KNOWN_HINT = msg("Make a bridge at your workshop, then take your track over a river.");
 
 /**
  * Where a bridge is wanted: where the shortest way from the line to the nearest thing across the river (a town off the
@@ -374,30 +379,30 @@ const pieceJoined = (w: World, test: (type: PieceTypeId, flipped: boolean) => bo
   return found;
 };
 
-export const SAWMILL_JOIN_HINT = "Logs go to the sawmill: lay track from your line to its yard.";
-export const SWITCH_JOIN_HINT = "Join your switch into the line at all three ends: track on from each.";
-export const BRIDGE_JOIN_HINT = "Join your bridge into the line at both ends.";
+export const SAWMILL_JOIN_HINT = msg("Logs go to the sawmill: lay track from your line to its yard.");
+export const SWITCH_JOIN_HINT = msg("Join your switch into the line at all three ends: track on from each.");
+export const BRIDGE_JOIN_HINT = msg("Join your bridge into the line at both ends.");
 
 const stationPieces = (w: World) => new Set(w.stations.values());
 
 /** The Game mode's goals, worked through in order. */
 /** "Run two trains at once" with one train on the map. */
 /** "Make a switch": choose it first; the workshop keeps planks only for an order (`orderPlanks`). */
-export const MAKE_SWITCH_HINT = "Tap your workshop and choose Switch. Trains then bring its planks.";
-export const SWITCH_ORDERED_HINT = "Ordered: trains bring the workshop its planks.";
+export const MAKE_SWITCH_HINT = msg("Tap your workshop and choose Switch. Trains then bring its planks.");
+export const SWITCH_ORDERED_HINT = msg("Ordered: trains bring the workshop its planks.");
 
 /** "Give a train a route": where it's done (the engine card). */
-export const ROUTE_HINT = "Tap a train, then Plan a route, and tap two places on the track.";
+export const ROUTE_HINT = msg("Tap a train, then Plan a route, and tap two places on the track.");
 
-export const TWO_TRAINS_HINT = "Put a second engine on the track, then lay a passing loop.";
+export const TWO_TRAINS_HINT = msg("Put a second engine on the track, then lay a passing loop.");
 
 /**
  * What to say of the second engine when "Run two trains at once" opens: where it is (one free in the toy box), or to
  * make one (fewer than two owned); nothing if both are on the map already.
  */
 export function secondEngineTip(free: number, owned: number): string {
-  if (free > 0) return "Engine in the Trains tab";
-  if (owned < 2) return "Make an engine at the workshop";
+  if (free > 0) return tr("Engine in the Trains tab");
+  if (owned < 2) return tr("Make an engine at the workshop");
   return "";
 }
 
@@ -408,7 +413,7 @@ const hasIndustry = (w: World, role: SiteRole) => w.economy.allDepots().some((d)
  * "Open a farm" (a quarry, a mine, a harbour): shown once its blueprint is learned, done when one stands on the map.
  * Show me is `guideIndustry`: the nearest old one on the player's land (its card opened), else a spot for a new one.
  */
-function openIndustry(role: SiteRole, blueprint: string, title: string, hint: string): Goal {
+function openIndustry(role: SiteRole, blueprint: string, title: Msg, hint: Msg): GoalRow {
   return { id: `open-${role}`, title, hint, needs: [blueprint], check: (w) => ({ done: hasIndustry(w, role) }), guide: (w) => guideIndustry(w, role) };
 }
 
@@ -428,38 +433,38 @@ function guideLand(w: World): GoalGuide {
 }
 
 /** "Buy some land"'s hint: where to tap (the Add land button, in the ☰ menu on a phone). */
-export const BUY_LAND_HINT = "Tap Add land (in the ☰ menu on a phone), tap a plot marked +, then Add this land.";
+export const BUY_LAND_HINT = msg("Tap Add land (in the ☰ menu on a phone), tap a plot marked +, then Add this land.");
 
 /** The "Open a …" goals' ids (the balance harness passes over them: its industries come by its own rules). */
 export const OPEN_INDUSTRY_GOALS: readonly string[] = ["open-farm", "open-quarry", "open-mine", "open-harbour"];
 
-export const GOALS: readonly Goal[] = [
+const ROWS: readonly GoalRow[] = [
   {
     id: "join-two",
-    title: "Join two towns",
-    hint: "Lay track from one town's station to another's.",
+    title: msg("Join two towns"),
+    hint: msg("Lay track from one town's station to another's."),
     check: (w) => towns(w, 2),
     guide: (w) => guideTowns(w, nextTowns(w)),
   },
   {
     id: "place-train",
     // (Trains are made up from their parts: an engine first, its wagons coupled on after.)
-    title: "Put an engine on the track",
-    hint: "Drag an engine from the Trains tab onto your rails.",
+    title: msg("Put an engine on the track"),
+    hint: msg("Drag an engine from the Trains tab onto your rails."),
     check: (w) => ({ done: anyTrain(w, (cars) => cars.some((c) => c.kind === "engine")) }),
     guide: (w) => guideTrains(w, "trains", "Engines"),
   },
   {
     id: "get-moving",
-    title: "Get a train moving",
-    hint: "Tap the engine, then tap Go.",
+    title: msg("Get a train moving"),
+    hint: msg("Tap the engine, then tap Go."),
     check: (w) => ({ done: running(w).length > 0 }),
     guide: (w) => guideTrains(w),
   },
   {
     id: "station-stop",
-    title: "Run a train into a station",
-    hint: "Drive a train onto a town's station.",
+    title: msg("Run a train into a station"),
+    hint: msg("Drive a train onto a town's station."),
     check: (w) => {
       const stations = stationPieces(w);
       return { done: running(w).some((id) => w.sim.getTrain(id)?.bogies.some((b) => stations.has(b.pieceId))) };
@@ -474,8 +479,8 @@ export const GOALS: readonly Goal[] = [
   },
   {
     id: "timber-train",
-    title: "Make up a flatbed train",
-    hint: "Drag a flatbed wagon onto your engine to couple it.",
+    title: msg("Make up a flatbed train"),
+    hint: msg("Drag a flatbed wagon onto your engine to couple it."),
     check: (w) => ({
       done: anyTrain(w, (cars) => cars.some((c) => c.kind === "engine") && cars.some((c) => c.kind === "timber")),
     }),
@@ -483,17 +488,17 @@ export const GOALS: readonly Goal[] = [
   },
   {
     id: "load-logs",
-    title: "Load logs at the forest",
-    hint: "Lay track to the forest yard and stop a flatbed wagon under its crane.",
+    title: msg("Load logs at the forest"),
+    hint: msg("Lay track to the forest yard and stop a flatbed wagon under its crane."),
     check: (w) => ({ done: anyTrain(w, (cars) => cars.some((c) => w.economy.cargoOf(c.id).kind === "log")) }),
     guide: (w) => guideDepot(w, "forest"),
   },
   {
     id: "deliver-planks",
-    title: "Deliver planks to a town",
+    title: msg("Deliver planks to a town"),
     // The first goal whose line has to turn a corner (QA: a player on a tablet laid only straights toward the town
     // and left): the hint says so, and Show me opens the Curve shelf and lights up Draw.
-    hint: "Take logs to the sawmill, then carry its planks to a town's station. To turn a corner, lay a Curve, or tap ✎ Draw and draw the line.",
+    hint: msg("Take logs to the sawmill, then carry its planks to a town's station. To turn a corner, lay a Curve, or tap ✎ Draw and draw the line."),
     check: (w) => {
       if (deliveredTotal(w) > 0) return { done: true };
       // Logs aboard and no sawmill on that train's track: say where they go (players left the sawmill off the line and
@@ -501,7 +506,7 @@ export const GOALS: readonly Goal[] = [
       const mills = w.economy.allDepots().filter((d) => d.role === "sawmill");
       for (const t of w.sim.trains()) {
         if (mills.length === 0 || !t.cars.some((c) => w.economy.cargoOf(c.id).kind === "log")) continue;
-        if (!mills.some((m) => w.economy.onSameTrack(m.pieceId, t.bogies[0].pieceId))) return { done: false, hint: SAWMILL_JOIN_HINT };
+        if (!mills.some((m) => w.economy.onSameTrack(m.pieceId, t.bogies[0].pieceId))) return { done: false, hint: say(SAWMILL_JOIN_HINT) };
       }
       return { done: false };
     },
@@ -509,8 +514,8 @@ export const GOALS: readonly Goal[] = [
   },
   {
     id: "grow-town",
-    title: "Grow a town into a village",
-    hint: "A town's sign shows what it wants. Fill its bar and it grows.",
+    title: msg("Grow a town into a village"),
+    hint: msg("A town's sign shows what it wants. Fill its bar and it grows."),
     check: (w) => {
       const best = Math.max(0, ...w.landscape.towns.map((t) => statusOf(w, t.id).level));
       return { done: best >= 1 };
@@ -524,8 +529,8 @@ export const GOALS: readonly Goal[] = [
   },
   {
     id: "place-school",
-    title: "Place a school by a town",
-    hint: "Your village's present: drop it from the Industries tab on a straight beside a town.",
+    title: msg("Place a school by a town"),
+    hint: msg("Your village's present: drop it from the Industries tab on a straight beside a town."),
     ring: "depot-school",
     check: (w) => ({ done: schools(w).length > 0 }),
     guide: guideSchool,
@@ -534,15 +539,15 @@ export const GOALS: readonly Goal[] = [
     id: "learn-switches",
     blueprint: "switches",
     ring: "depot-school",
-    title: "Research switches",
-    hint: "Pick Switches. Trains bring the school the 3 planks it needs.",
-    check: (w, ctx = NO_CONTEXT) => ({ done: ctx.learned.has("switches"), ...(ctx.learned.has("switches") || schools(w).length > 0 ? {} : { hint: "Place your school beside a town (Industries tab)." }) }),
+    title: msg("Research switches"),
+    hint: msg("Pick Switches. Trains bring the school the 3 planks it needs."),
+    check: (w, ctx = NO_CONTEXT) => ({ done: ctx.learned.has("switches"), ...(ctx.learned.has("switches") || schools(w).length > 0 ? {} : { hint: tr("Place your school beside a town (Industries tab).") }) }),
     guide: guideSchool,
   },
   {
     id: "place-workshop",
-    title: "Place your workshop",
-    hint: "Drop it from the Industries tab onto a straight on your line.",
+    title: msg("Place your workshop"),
+    hint: msg("Drop it from the Industries tab onto a straight on your line."),
     ring: "depot-workshop",
     // (Only the workshop itself: switches are researched at the school, so knowing them says nothing of a workshop.)
     check: (w) => ({ done: workshops(w).length > 0 }),
@@ -562,7 +567,7 @@ export const GOALS: readonly Goal[] = [
     // The workshop keeps planks only for an order waiting (`orderPlanks`), so the order comes first and trains then
     // bring its planks (QA P4: "Bring planks to the workshop" stalled, towns taking every plank with nothing ordered).
     id: "make-switch",
-    title: "Make a switch",
+    title: msg("Make a switch"),
     hint: MAKE_SWITCH_HINT,
     check: (w, ctx = NO_CONTEXT) => {
       if ((ctx.owned?.get("piece:switch") ?? 0) > 0 || hasPiece(w, (type, flipped) => getPieceDef(type, flipped).isSwitch)) return { done: true };
@@ -570,7 +575,7 @@ export const GOALS: readonly Goal[] = [
       // Ordered: its planks on their way.
       const need = THING_RULES["piece:switch"]!.cost.planks ?? 0;
       const have = Math.min(need, workshopStock(w).planks ?? 0);
-      return { done: false, count: have, target: need, unit: "planks", hint: SWITCH_ORDERED_HINT };
+      return { done: false, count: have, target: need, unit: tr("planks||counted under a goal: 2 / 3 planks"), hint: say(SWITCH_ORDERED_HINT) };
     },
     // The workshop, its card open to choose from (QA P4: it pointed at the sawmill's planks, as if they came first).
     guide: (w) => {
@@ -582,36 +587,36 @@ export const GOALS: readonly Goal[] = [
   },
   {
     id: "lay-switch",
-    title: "Lay a switch",
-    hint: "Lay your switch from the Switch shelf on the Track tab, joined into your line at all three ends.",
+    title: msg("Lay a switch"),
+    hint: msg("Lay your switch from the Switch shelf on the Track tab, joined into your line at all three ends."),
     check: (w) => {
       const laid = pieceJoined(w, (type, flipped) => getPieceDef(type, flipped).isSwitch);
-      return laid === "loose" ? { done: false, hint: SWITCH_JOIN_HINT } : { done: laid === "joined" };
+      return laid === "loose" ? { done: false, hint: say(SWITCH_JOIN_HINT) } : { done: laid === "joined" };
     },
     guide: (w) => guideTrains(w, "track", "Switch"),
   },
   // Once Farming is learned: the old farm by the start to restore (Show me opens its card), or a farm yard of one's own.
-  openIndustry("farm", "farming", "Open a farm", "Restore an old farm, or build a farm yard by some fields."),
+  openIndustry("farm", "farming", msg("Open a farm"), msg("Restore an old farm, or build a farm yard by some fields.")),
   {
     id: "build-bridge",
     blueprint: "bridges",
-    title: "Build a bridge",
-    hint: "Research bridges, make one at your workshop, then take your track over a river.",
+    title: msg("Build a bridge"),
+    hint: msg("Research bridges, make one at your workshop, then take your track over a river."),
     check: (w, ctx = NO_CONTEXT) => {
       const laid = pieceJoined(w, (type) => isBridge(type));
       if (laid === "joined") return { done: true };
-      if (laid === "loose") return { done: false, hint: BRIDGE_JOIN_HINT };
+      if (laid === "loose") return { done: false, hint: say(BRIDGE_JOIN_HINT) };
       // (Bridges learned already: the hints skip the learning.)
       const known = ctx.learned.has("bridges");
-      if (riverPoints(w.landscape.grid).length > 0 && !bridgeTarget(w)) return { done: false, hint: known ? NOTHING_ACROSS_KNOWN : NOTHING_ACROSS_HINT };
-      return known ? { done: false, hint: BRIDGE_KNOWN_HINT } : { done: false };
+      if (riverPoints(w.landscape.grid).length > 0 && !bridgeTarget(w)) return { done: false, hint: say(known ? NOTHING_ACROSS_KNOWN : NOTHING_ACROSS_HINT) };
+      return known ? { done: false, hint: say(BRIDGE_KNOWN_HINT) } : { done: false };
     },
     guide: guideBridge,
   },
   {
     id: "join-three",
-    title: "Connect three towns",
-    hint: "Grow your railway until three towns are on it.",
+    title: msg("Connect three towns"),
+    hint: msg("Grow your railway until three towns are on it."),
     check: (w) => towns(w, 3),
     guide: (w) => guideTowns(w, nextTowns(w)),
   },
@@ -621,7 +626,7 @@ export const GOALS: readonly Goal[] = [
     // goal, so land bought earlier ticks it at once. (A player who doesn't buy land has it as the current goal on, so
     // the yard's spare follows the waiting research to the industries rather than an "Open a …" goal: `shopSpare`.)
     id: "buy-land",
-    title: "Buy some land",
+    title: msg("Buy some land"),
     hint: BUY_LAND_HINT,
     coins: BUY_LAND_COINS,
     check: (w) => ({ done: plotsBought(w) > 0 }),
@@ -629,26 +634,26 @@ export const GOALS: readonly Goal[] = [
   },
   {
     id: "deliver-ten",
-    title: "Deliver 10 bundles of planks",
-    hint: "Keep the timber running: forest, sawmill, town.",
+    title: msg("Deliver 10 bundles of planks"),
+    hint: msg("Keep the timber running: forest, sawmill, town."),
     check: (w) => {
       const n = deliveredTotal(w);
-      return { done: n >= 10, count: Math.min(n, 10), target: 10, unit: "bundles" };
+      return { done: n >= 10, count: Math.min(n, 10), target: 10, unit: tr("bundles||of planks, counted under a goal: 4 / 10 bundles") };
     },
     guide: (w) => guideDepot(w, "sawmill"),
   },
   {
     id: "two-trains",
-    title: "Run two trains at once",
-    hint: "Lay a passing loop so they can pass.",
+    title: msg("Run two trains at once"),
+    hint: msg("Lay a passing loop so they can pass."),
     // Two trains on one line need a passing loop to pass: this goal waits till the player can build one (Switches).
     // Signals aren't needed for that (signals spec §7, the user's decision 5).
     needs: ["switches"],
     check: (w) => {
       const n = running(w).length;
       // One train on the map: the second engine first (QA: what to do wasn't said).
-      const p: GoalProgress = { done: n >= 2, count: Math.min(n, 2), target: 2, unit: "trains" };
-      return n < 2 && w.sim.trainCount < 2 ? { ...p, hint: TWO_TRAINS_HINT } : p;
+      const p: GoalProgress = { done: n >= 2, count: Math.min(n, 2), target: 2, unit: tr("trains||counted under a goal: 1 / 2 trains") };
+      return n < 2 && w.sim.trainCount < 2 ? { ...p, hint: say(TWO_TRAINS_HINT) } : p;
     },
     guide: (w) => guideTrains(w, "trains", "Engines"),
   },
@@ -656,7 +661,7 @@ export const GOALS: readonly Goal[] = [
     // Once Train routes is learned (audit F4: nothing led a player to routes; they're only on the engine card). An
     // open goal: a line made before it shows ticks it at once. Show me points at the trains.
     id: "give-route",
-    title: "Give a train a route",
+    title: msg("Give a train a route"),
     hint: ROUTE_HINT,
     needs: ["routes"],
     blueprint: "routes",
@@ -665,10 +670,10 @@ export const GOALS: readonly Goal[] = [
   },
   // The other old industries, each once its blueprint is learned (well after Farming: Quarries after Mills, Mines and
   // Harbours after Quarries), so after the passing loop. Open goals: ticked off as soon as one stands.
-  openIndustry("quarry", "quarries", "Open a quarry", "Restore an old quarry, or build one by a hillside."),
-  openIndustry("mine", "mines", "Open a mine", "Restore an old mine, or build one by a hillside."),
+  openIndustry("quarry", "quarries", msg("Open a quarry"), msg("Restore an old quarry, or build one by a hillside.")),
+  openIndustry("mine", "mines", msg("Open a mine"), msg("Restore an old mine, or build one by a hillside.")),
   // (A harbour's quay wants open water: the sea. A map made without it has no harbours to open.)
-  { ...openIndustry("harbour", "harbours", "Open a harbour", "Restore an old harbour, or build one by the sea."), onMap: (land) => !!land.coast },
+  { ...openIndustry("harbour", "harbours", msg("Open a harbour"), msg("Restore an old harbour, or build one by the sea.")), onMap: (land) => !!land.coast },
   // ("Float goods down the river" was a goal here till 2026-11-28: the user found barges "just not really needed", so it's
   // the River trader sticker now, and comes back as a goal once something needs barges (the game arc's sand pits:
   // docs/superpowers/specs/2026-11-28-game-arc.md, "Water with a job"). A save holding its id loads without it.)
@@ -676,13 +681,13 @@ export const GOALS: readonly Goal[] = [
   // the peak, every stage. Shown once its rows are learned (the rack, tunnels); open goal, done as soon as it's met.
   {
     id: "build-summit",
-    title: "Build the Summit Railway",
-    hint: "With a City and the rack learned, lay track up the peak to its halt, then build its hotel a stage at a time from its card.",
+    title: msg("Build the Summit Railway"),
+    hint: msg("With a City and the rack learned, lay track up the peak to its halt, then build its hotel a stage at a time from its card."),
     needs: ["rack", "tunnels"],
     check: (w) => {
       const site = wonderSite(w, "summit");
       const n = wonderOf("summit").stages.length;
-      return { done: !!site && stagesDone(site) >= n, count: site ? stagesDone(site) : 0, target: n, unit: "stages" };
+      return { done: !!site && stagesDone(site) >= n, count: site ? stagesDone(site) : 0, target: n, unit: tr("stages||of a building, counted under a goal: 1 / 4 stages") };
     },
     guide: (w) => {
       const site = wonderSite(w, "summit");
@@ -694,8 +699,8 @@ export const GOALS: readonly Goal[] = [
   // Once Cargo ships is learned: a ship takes goods off a harbour's quay, at a town's full price.
   {
     id: "ship-abroad",
-    title: "Send a ship abroad",
-    hint: "Build a cargo ship at a shipyard, and leave goods on a harbour's quay: it takes them, at a town's full price.",
+    title: msg("Send a ship abroad"),
+    hint: msg("Build a cargo ship at a shipyard, and leave goods on a harbour's quay: it takes them, at a town's full price."),
     needs: ["cargo-ships"],
     blueprint: "cargo-ships",
     // (Ships sail the sea: none on a map made without one.)
@@ -706,6 +711,17 @@ export const GOALS: readonly Goal[] = [
   // (No "Connect every town" since 2026-11-04, the owner's call: joining more towns is the stickers' Connected 5, 8 and
   // 12 towns and Every town (`TOWN_TIERS`). A save holding its id loads without it: `GoalTracker` drops unknown ids.)
 ];
+
+/** The goals, their titles and hints in the player's language wherever they're read. */
+export const GOALS: readonly Goal[] = ROWS.map((row) => ({
+  ...row,
+  get title() {
+    return say(row.title);
+  },
+  get hint() {
+    return say(row.hint);
+  },
+}));
 
 /** The first of the open goals (a bridge, three towns, ten deliveries...): from here on, done as soon as they're met. */
 const FIRST_OPEN_GOAL = "build-bridge";
@@ -810,8 +826,8 @@ export class GoalTracker {
   lockedHint(): string | null {
     const g = GOALS.find((x) => !this.done.has(x.id) && this.fits(x) && !this.open(x));
     if (!g) return null;
-    const names = g.needs!.filter((id) => !this.learned.has(id)).map((id) => BLUEPRINTS.find((b) => b.id === id)?.label ?? id);
-    return `Research ${names.join(" and ")} to unlock a goal`;
+    const names = g.needs!.filter((id) => !this.learned.has(id)).map((id) => say((BLUEPRINTS.find((b) => b.id === id)?.label ?? id) as Msg));
+    return tr("Research {blueprints} to unlock a goal", { blueprints: listed(names) });
   }
 
   /**

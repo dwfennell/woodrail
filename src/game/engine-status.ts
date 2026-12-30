@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import { STUCK_S } from "../economy/stalls";
 import { canCarry, RECIPES, type Economy } from "../economy";
 import { SIM_DT, type Sim, type Train, type TurnCause } from "../sim";
@@ -130,6 +131,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     const r = RECIPES[depot.role];
     const loads = w ? w.load : r.gives.length > 0;
     const unloads = w ? w.unload : r.takes.length > 0;
+    // not shown: ids, said by `workedText`
     return { kind: "worked", depotId: depot.id, work: loads && unloads ? "Loading and unloading" : unloads ? "Unloading" : "Loading", onPoints: economy.standsOnPoints(train.id) !== null };
   }
   // (No room to turn round, another train in the way, and said stuck: the stuck card below, not "turning back".)
@@ -440,7 +442,7 @@ function facingName(sim: Sim, economy: Economy, car: number, placeOf: (carId: nu
  * 2026-11-18).
  */
 export function lineTrain(line: string): string {
-  return /\bline$/i.test(line.trim()) ? tr("the train on the {line}", { line }) : tr("the {line} line's train", { line });
+  return /\bline$/i.test(line.trim()) ? tr("the train on the {line}", { line: lineLabel(line) }) : tr("the {line} line's train", { line: lineLabel(line) });
 }
 
 /**
@@ -676,6 +678,7 @@ function workText(work: Extract<TrainState, { kind: "worked" }>["work"], place: 
       return tr("Loading at {place}", { place });
     case "Unloading":
       return tr("Unloading at {place}", { place });
+    // not shown: an id
     case "Loading and unloading":
       return tr("Loading and unloading at {place}", { place });
   }
@@ -736,12 +739,12 @@ export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: T
     }
     case "spacing":
       // (A countdown, in whole seconds, where it's known: behind another train it waits for that one to go.)
-      return s.left !== null && s.left >= 1 ? tr("Spacing out from the other {line} trains · {n} s", { line: s.line, n: Math.ceil(s.left) }) : tr("Spacing out from the other {line} trains", { line: s.line });
+      return s.left !== null && s.left >= 1 ? tr("Spacing out from the other {line} trains · {n} s", { line: lineLabel(s.line), n: Math.ceil(s.left) }) : tr("Spacing out from the other {line} trains", { line: lineLabel(s.line) });
     case "aside":
-      if (s.line) return tr("Letting the {line} train by", { line: s.line });
+      if (s.line) return tr("Letting the {line} train by", { line: lineLabel(s.line) });
       return who && who.car >= 0 ? tr("Letting {train} by", { train: blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) }) : tr("Letting another train by");
     case "line-wait":
-      if (s.line) return tr("Waiting for the {line} train", { line: s.line });
+      if (s.line) return tr("Waiting for the {line} train", { line: lineLabel(s.line) });
       if (who && who.car >= 0) return waiting(inTheWay(who, place));
       // (Not parked: running, or another line's train, it'll go; the card says only that it's in the way, meanwhile.)
       if (s.other) return tr("Waiting: another train is in the way");

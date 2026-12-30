@@ -672,6 +672,6 @@ describe("the first flour bonus", () => {
   it("is Game mode's only: Sandbox has no coins, and towns pay (and the bonus is toasted) only in Game mode", () => {
     expect(mainSrc).toMatch(/if \(mode === "game"\) \{\s*if \(playing\) townLife\.update\(\);/);
     expect(mainSrc.match(/payDelivery\(/g)?.length).toBe(1);
-    expect(mainSrc).toContain("First flour! ${town.name} pays a ${FIRST_FLOUR_BONUS}🪙 bonus");
+    expect(mainSrc).toContain('tr("First flour! {town} pays a {coins}🪙 bonus", { town: town.name, coins: FIRST_FLOUR_BONUS })');
   });
 });

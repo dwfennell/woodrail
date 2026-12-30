@@ -40,6 +40,7 @@ import { DrawNotice, TOO_SHARP } from "./draw-notice";
 import { drawMessage, drawRefusal } from "./track-rules";
 import { branchAgain, branchFrom, facingFrom, busyOn, crossingAt, junctionWhy, linePlan, mergeAt, mergePast, type JunctionRules, type Merge } from "./draw-junctions";
 import { pieceName } from "./piece-name";
+import { say, tr } from "../i18n";
 
 /** The pencil line starts at the line's end if that's this close (mm) to the stroke ahead. */
 const TRAIL_JOIN = 40;
@@ -450,24 +451,24 @@ export class DrawHand {
     const ghosts = this.ghosts.splice(0, merge ? merge.keep : pieces.length);
     // A train come onto the straights a switch would take the place of meanwhile: nothing goes down.
     const busy = plan.covers.some((id) => this.hooks.occupied(id));
-    let say: string | null = null;
+    let said: string | null = null;
     if (busy) this.hooks.toast(busyOn(g.layout.getPiece(plan.covers.find((id) => this.hooks.occupied(id))!)?.type ?? "straight-216"));
     else {
       // (Merged, it's closed onto that line: nothing past it to say.)
-      say = this.notice.lifted(line, pieces.length, !!merge);
+      said = this.notice.lifted(line, pieces.length, !!merge);
       // Stopped by a line it met: why no junction went in there, if one was what it was after (QA sweep 4).
       const last = line.pieces[line.pieces.length - 1];
-      if (say && !merge && last?.blocked === say) {
+      if (said && !merge && last?.blocked === said) {
         const swaps = [...(branch?.pieces ?? []), ...this.crossed.pieces];
-        say = junctionWhy(this.junctions, line.start, line.pieces, line.tip, this.taken(), (t) => swaps.filter((q) => q.type === t).length) ?? say;
+        said = junctionWhy(this.junctions, line.start, line.pieces, line.tip, this.taken(), (t) => swaps.filter((q) => q.type === t).length) ?? said;
       }
       // (A branch that laid nothing either way: why, rather than nothing.)
-      if (!say && unlaid) say = TOO_SHARP;
+      if (!said && unlaid) said = say(TOO_SHARP);
     }
     this.clear();
     // A branch with no line after it (let go before a piece followed): nothing.
     if (busy || plan.pieces.length === (branch?.pieces.length ?? 0)) {
-      if (say) this.hooks.toast(say);
+      if (said) this.hooks.toast(said);
       return;
     }
     const ids = plan.covers.length ? this.editor().replaceRun(plan.covers, plan.pieces, line.fitted) : this.editor().placeRun(plan.pieces, line.fitted);
@@ -478,10 +479,10 @@ export class DrawHand {
     const lastAt = plan.line + Math.min(pieces.length, merge ? merge.keep : pieces.length) - 1;
     if (!busy && !merge && lastAt >= plan.line && ids[lastAt] !== undefined) {
       const left = this.unjoined(ids[lastAt], pieces[lastAt - plan.line].exit, line.tip);
-      if (left) say = this.notice.unjoined(left);
+      if (left) said = this.notice.unjoined(left);
     }
-    if (dug.pieces.length > 0) this.hooks.toast("Dug an underpass so trains fit under");
-    if (say) this.hooks.toast(say);
+    if (dug.pieces.length > 0) this.hooks.toast(tr("Dug an underpass so trains fit under"));
+    if (said) this.hooks.toast(said);
     plan.pieces.forEach((p, i) => {
       const id = ids[i];
       // The line's own ghosts settle into place; the swaps' pieces get a mesh of their own.
@@ -513,7 +514,7 @@ export class DrawHand {
   /** A slip goes down in the 45° crossing's place (`slip`, see `slipFrom`), one undo step, unless a train came onto it. */
   private laySlip(w: PieceSwap): void {
     if (w.covers.some((id) => this.hooks.occupied(id))) {
-      this.hooks.toast("A train is on that crossing");
+      this.hooks.toast(tr("A train is on that crossing"));
       return;
     }
     const ids = this.editor().replaceRun(w.covers, w.pieces);
@@ -761,7 +762,7 @@ export class DrawHand {
 
   /** What to say of a piece the line needed and the player has none of: not learned yet, or none left in the box. */
   private outOf(type: PieceTypeId): string {
-    const out = this.unlearned?.(type) ?? `Out of ${pieceName(type)}`;
+    const out = this.unlearned?.(type) ?? tr("Out of {pieces}", { pieces: pieceName(type) });
     // Up a hill with no ramps, Tunnels learned: why it didn't go under instead (QA 2026-11-05: "Out of ramps" alone, with
     // tunnel mouths in the box, the stroke begun too near the hill).
     return type === "ramp" ? outOfRampsText(out, this.tunnelWhy) : out;
@@ -781,14 +782,14 @@ export class DrawHand {
     const why = drawRefusal(this.game.landscape, c.type, c.flipped, c.pose, c.y, reason, risers);
     if (why) return { reason: why.reason, message: drawMessage(why.reason, why.levels, this.hooks.message), levels: why.levels };
     this.syncOwn(line);
-    if (findOverlap(this.own, c.type, c.flipped, c.pose, c.y, -1) !== -1) return { reason: "self", message: "The line would cross itself" };
+    if (findOverlap(this.own, c.type, c.flipped, c.pose, c.y, -1) !== -1) return { reason: "self", message: tr("The line would cross itself") };
     // A bridge one level up over a line digs an underpass under it: not in straights another of the line's swaps (or
     // an earlier bridge's underpass) takes up already.
     if (isBridge(c.type)) {
       const plan = this.digOf(c);
       if (plan) {
         const used = new Set([...this.taken(), ...this.digsFor(line).covers]);
-        if (plan.covers.some((id) => used.has(id))) return { reason: "piece", message: DIG_MESSAGES.lines };
+        if (plan.covers.some((id) => used.has(id))) return { reason: "piece", message: say(DIG_MESSAGES.lines) };
       }
     }
     return null;
@@ -889,7 +890,7 @@ export class DrawHand {
       const ahead = (w.x - e.x) * Math.cos(e.heading) + (w.z - e.z) * Math.sin(e.heading);
       if (ahead < -JOINT_POS_TOLERANCE || (tip.x - e.x) * Math.cos(e.heading) + (tip.z - e.z) * Math.sin(e.heading) < ahead - UNJOINED_SHORT) continue;
       const type = layout.getPiece(pieceOfRef(near[i]))?.type ?? "";
-      return type === "station" ? "the station" : type.startsWith("depot-") ? "the depot" : "the track";
+      return type === "station" ? tr("the station") : type.startsWith("depot-") ? tr("the depot") : tr("the track");
     }
     return null;
   }

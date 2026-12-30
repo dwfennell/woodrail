@@ -1,4 +1,5 @@
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { CARGO, GOODS_ICON, goodsName, type CargoKind } from "../economy/cargo";
+import { mid, tr } from "../i18n";
 import { FULL_PAY, STAPLES } from "./towns";
 
 /**
@@ -9,7 +10,9 @@ import { FULL_PAY, STAPLES } from "./towns";
  */
 export function firstFoodNews(kind: CargoKind, n: number, total: number, town: string): string | null {
   if (!STAPLES.has(kind) || n <= 0 || total !== n) return null;
-  const label = CARGO[kind].label.toLowerCase();
+  const x = { good: mid(goodsName(kind)), icon: GOODS_ICON[kind], town };
+  const full = FULL_PAY.has(kind);
   // (Bricks and cars are counted things: "buys them".)
-  return `First ${label}! ${GOODS_ICON[kind]} ${town} buys ${label.endsWith("s") ? "them" : "it"}${FULL_PAY.has(kind) ? " at full pay" : ""}`;
+  if (CARGO[kind].label.endsWith("s")) return full ? tr("First {good}! {icon} {town} buys them at full pay", x) : tr("First {good}! {icon} {town} buys them", x);
+  return full ? tr("First {good}! {icon} {town} buys it at full pay", x) : tr("First {good}! {icon} {town} buys it", x);
 }

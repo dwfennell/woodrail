@@ -1,7 +1,8 @@
+import { say, tr, trn } from "../i18n";
 import type { ToyAudio } from "../audio/audio";
 import { wonderRows } from "./wonders";
 import { total } from "../economy/goods";
-import type { KeepOff, Town } from "../landscape";
+import { farPlots, PLOT_DEPTH, PLOT_WIDTH, type KeepOff, type Town } from "../landscape";
 import type { CloudSync } from "../persist/cloud";
 import type { GoalsPanel } from "../ui/goals-panel";
 import type { Hud } from "../ui/hud";
@@ -14,15 +15,17 @@ import {
   centralPiece,
   fairTowns,
   giveExhibition,
-  grandCoins,
   planIn,
   plansOf,
+  stageInside,
   type GrandEvent,
   GRAND_LEVEL,
-  grandOf,
+  earned as isEarned, grandOf,
   grandState,
   moveCentralKit,
   FLYER_GIFT,
+  MUSEUM_COINS,
+  museumVisitors,
   ROYAL_GIFT,
   siteAsset,
   siteMoveRule,
@@ -32,6 +35,7 @@ import {
   wheelTickets,
   type GrandId,
 } from "./grand";
+import { BRIDGE_NO_ROOM, BRIDGE_SPAN, bridgeFootprint, bridgeParts, bridgeSpots, isBridgeProp, nearestSpot, CrossingWatch, FAR_CROSSED, openFarShore, spotOf, stageBridge, type BridgeSpot } from "./far-bridge";
 import type { Interaction } from "./interaction";
 import type { JournalEntry, JournalPlace, NoteInput } from "./journal";
 import type { GameMode } from "./modes";
@@ -59,11 +63,15 @@ export interface GrandHost {
   readonly mode: () => GameMode;
   readonly progress: () => Progress;
   readonly townLife: () => TownLife;
+  /** How many stickers are earned (the Dinosaur museum's visitors come for them). */
+  readonly stickers: () => number;
   readonly flyTo: (place: JournalPlace) => void;
   readonly note: (n: NoteInput, ms?: number, hold?: boolean) => JournalEntry | null;
   readonly checkGoals: (celebrate: boolean) => void;
   readonly scheduleSave: (kind?: "progress") => void;
   readonly industriesChanged: () => void;
+  /** The first train over the bridge: its scene (game/wonder-day.ts), here. */
+  readonly firstCrossing: (at: { x: number; z: number }) => void;
 }
 
 /**
@@ -72,7 +80,7 @@ export interface GrandHost {
  */
 export class GrandController {
   /** A grand project's draft site being placed before Build here or Cancel. */
-  private siting: { id: GrandId; town: Town; prop: number } | null = null;
+  private siting: { id: GrandId; town: Town; prop: number; bridge?: { spots: BridgeSpot[]; at: BridgeSpot; parts: number[] } } | null = null;
   /** Counts the Starts tapped (and a change of map): one still waiting for its models when another comes gives way. */
   private startsTapped = 0;
   private readonly siteBar: SiteBar;
@@ -80,8 +88,11 @@ export class GrandController {
   private readonly siteModelsAsked = new Set<GrandId>();
   /** The last game month the wheel's tickets were paid for (−1: none yet this session: the calendar is the session's). */
   private wheelPaidTo = -1;
+  /** The same for the museum's visitors. */
+  private museumPaidTo = -1;
   /** The fair week told for this month (−1: none). */
   private fairTold = -1;
+  private readonly crossing = new CrossingWatch();
 
   constructor(private readonly host: GrandHost) {
     const { game, hud, audio, interaction } = host;
@@ -108,7 +119,15 @@ export class GrandController {
         audio.tap();
       },
     });
-    interaction.onSiteMoved = () => game.invalidate();
+    interaction.onSiteMoved = () => {
+      // (The Bridge to the Far Shore put down, or its drag let go: its spans where it stands.)
+      const s = this.siting;
+      const p = s && game.props.get(s.prop);
+      const at = s?.bridge && p ? nearestSpot(s.bridge.spots, p.x, p.z) : null;
+      if (at) this.layParts(at);
+      game.invalidate();
+    };
+    interaction.sitePart = (propId) => !!this.siting?.bridge?.parts.includes(propId);
 
     // A grand project's site is its city's: a tap opens the city's card; a finger resting on it moves it by its city
     // (spec 2026-11-22-grand-placement.md, step 1), never into the toy box (Game mode).
@@ -125,6 +144,12 @@ export class GrandController {
           }
           return plan.townId;
         }
+      // (The Bridge to the Far Shore's spans and far end: its city's too.)
+      const p = game.props.get(propId);
+      if (p && isBridgeProp(p.asset)) {
+        if (this.siting?.bridge && p.draft) return this.siting.town.id;
+        return plansOf(game.world, "far-bridge")[0]?.townId ?? -1;
+      }
       return -1;
     };
 
@@ -135,6 +160,11 @@ export class GrandController {
       const add = (id: GrandId, propId: number) => {
         const p = game.props.get(propId);
         if (!p) return;
+        if (id === "far-bridge") {
+          const spot = this.siting?.bridge && this.siting.prop === propId ? this.siting.bridge.at : spotOf(game.landscape, p);
+          if (spot) out.push({ pose: spot.pose, rects: [bridgeFootprint(spot.spans)] });
+          return;
+        }
         const fp = this.siteFootprint(id);
         // (Its stages' models not all loaded yet, as on a load: asked for, and the trees moved again once they are.)
         if (!this.siteModelsAsked.has(id)) {
@@ -151,6 +181,19 @@ export class GrandController {
 
     interaction.siteMove = (propId) => {
       if (host.mode() !== "game") return null;
+      const bridge = this.siting?.bridge;
+      if (bridge && propId === this.siting!.prop)
+        return {
+          fp: bridgeFootprint(bridge.at.spans),
+          why: () => null,
+          snap: (x, z) => {
+            const at = nearestSpot(bridge.spots, x, z);
+            if (at && at !== bridge.at) this.layParts(at);
+            return at && at.pose;
+          },
+        };
+      // (Begun, the bridge stays where it is.)
+      if (isBridgeProp(game.props.get(propId)?.asset ?? "")) return null;
       if (this.siting && propId === this.siting.prop) {
         const g = grandOf(this.siting.id)!;
         const fp = this.siteFootprint(this.siting.id);
@@ -212,16 +255,17 @@ export class GrandController {
       });
       if (r !== "started") return audio.refuse();
       this.grandStarted(town, id);
-      hud.toast(`🚉 Grand Central is in the tray, Industries tab, Stations: place it by ${town.name}'s line and put it on a line. Tap to see it`, true, 8000, () => hud.openTray("industries", "Stations"));
+      hud.toast(tr("🚉 Grand Central is in the tray, Industries tab, Stations: place it by {town}'s line and put it on a line. Tap to see it", { town: town.name }), true, 8000, () => hud.openTray("industries", "Stations"));
       return;
     }
     if (this.siting) this.endSiting(true);
     const tapped = ++this.startsTapped;
+    if (id === "far-bridge") return this.siteBridge(town, tapped);
     try {
       await this.grandModels(id);
     } catch {
       if (tapped !== this.startsTapped) return;
-      hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
+      hud.toast(tr("Couldn't load the plans just now. Try again in a moment"), false, 3200);
       return;
     }
     if (tapped !== this.startsTapped) return;
@@ -230,7 +274,7 @@ export class GrandController {
     const fp = this.siteFootprint(id);
     const pose = fp ? siteSpot(game.world, town, fp, game.propLibrary.footprint) : null;
     if (!pose || !fp) {
-      hud.toast(`No room by ${town.name} for the ${g.name}: it needs a big clear, level space near the station`, false, 4200);
+      hud.toast(tr("No room by {town} for the {project}: it needs a big clear, level space near the station", { town: town.name, project: say(g.name) }), false, 4200);
       audio.refuse();
       return;
     }
@@ -242,9 +286,68 @@ export class GrandController {
     interaction.sitePending = prop.id;
     game.propsChanged();
     hud.hideCards();
-    this.siteBar.show(g.icon, g.name, town.name, grandCoins(game.world, g));
+    this.siteBar.show(g.icon, say(g.name), town.name, g.coins);
     this.frameSite(prop.id, fp);
     audio.tap();
+  }
+
+  /** The Bridge to the Far Shore's plans put up along the shore, to slide where the player likes (as `build` does the rest). */
+  private async siteBridge(town: Town, tapped: number): Promise<void> {
+    const { game, hud, audio, interaction } = this.host;
+    const g = grandOf("far-bridge")!;
+    try {
+      await Promise.all([0, g.stages.length].flatMap((k) => [siteAsset(g, k), `${BRIDGE_SPAN}-${k}`]).map((a) => game.propLibrary.load(a)));
+    } catch {
+      if (tapped !== this.startsTapped) return;
+      hud.toast(tr("Couldn't load the plans just now. Try again in a moment"), false, 3200);
+      return;
+    }
+    if (tapped !== this.startsTapped) return;
+    if (grandState(game.world, this.host.progress(), town, statusOf(game.world, town.id).level, g) !== "build") return audio.refuse();
+    const spots = bridgeSpots(game.world, game.propLibrary.footprint);
+    // (One with room for a straight off each end first, if there is one.)
+    const roomy = spots.filter((s) => s.roomy);
+    const at = nearestSpot(roomy.length > 0 ? roomy : spots, town.centre.x, town.centre.z);
+    if (!at) {
+      // (No land yet on the shore across from it: said, and shown where. Or it's all built over.)
+      const c = game.landscape.coast!;
+      const across = c.side === "n" || c.side === "s";
+      const shore = farPlots(c).slice(0, 2).map((p) => (across ? { px: p.px, pz: c.plot } : { px: c.plot, pz: p.pz }));
+      const lacking = shore.find((p) => !game.landscape.grid.hasPlot(p.px, p.pz));
+      hud.toast(lacking ? tr("The bridge starts from the beach across from the far shore: add that land by the sea first") : say(BRIDGE_NO_ROOM), false, 5200);
+      const look = lacking ?? shore[0];
+      this.host.flyTo({ x: (look.px + 0.5) * PLOT_WIDTH, z: (look.pz + 0.5) * PLOT_DEPTH });
+      audio.refuse();
+      return;
+    }
+    // (Slid as it'll be when it's done: its first stage is pegs in the water, too small to see from so far out.)
+    const prop = game.props.add(siteAsset(g, g.stages.length), { ...at.pose, y: 0 }, undefined, { scale: g.scale });
+    prop.draft = true;
+    this.siting = { id: "far-bridge", town, prop: prop.id, bridge: { spots, at, parts: [] } };
+    interaction.sitePending = prop.id;
+    this.layParts(at);
+    hud.hideCards();
+    this.siteBar.show(g.icon, say(g.name), town.name, g.coins, true);
+    this.frameSite(prop.id, bridgeFootprint(at.spans));
+    audio.tap();
+  }
+
+  /** The bridge's spans and far end, as models of the draft, where it stands now. */
+  private layParts(at: BridgeSpot): void {
+    const { game } = this.host;
+    const b = this.siting?.bridge;
+    if (!b) return;
+    b.at = at;
+    for (const id of b.parts) game.props.remove(id);
+    b.parts = bridgeParts(at).map(({ stem, pose }) => {
+      const p = game.props.add(`${stem}-${grandOf("far-bridge")!.stages.length}`, { ...pose, y: 0 });
+      p.draft = true;
+      return p.id;
+    });
+    // (Held, the near end's in the hand: still not drawn where it stood.)
+    game.propsChanged();
+    game.syncSiteTrees();
+    game.invalidate();
   }
 
   /** Placing's over: the bar down; `remove`, its draft site taken away too (Cancel, or another Start). */
@@ -255,6 +358,7 @@ export class GrandController {
     this.siteBar.hide();
     if (s && remove) {
       this.host.game.props.remove(s.prop);
+      for (const id of s.bridge?.parts ?? []) this.host.game.props.remove(id);
       this.host.game.propsChanged();
     }
     this.host.game.invalidate();
@@ -284,15 +388,17 @@ export class GrandController {
     const r = startGrand(game.world, progress, s.town, level, s.id, () => fit, (_asset, pose) => {
       game.props.move(s.prop, pose);
       delete p.draft;
+      for (const id of s.bridge?.parts ?? []) delete game.props.get(id)?.draft;
       return s.prop;
     });
     if (r !== "started") {
-      const coins = grandCoins(game.world, g);
-      hud.toast(progress.coins < coins ? `The ${g.name} needs ${coins} 🪙` : `The ${g.name} can't be started just now`, false, 3200);
+      const coins = g.coins;
+      hud.toast(progress.coins < coins ? tr("The {project} needs {coins} 🪙", { project: say(g.name), coins }) : tr("The {project} can't be started just now", { project: say(g.name) }), false, 3200);
       audio.refuse();
       return;
     }
     this.endSiting(false);
+    if (s.bridge) stageBridge(game.props, 0, this.putAsset);
     game.propsChanged();
     this.grandStarted(s.town, s.id);
     // (The city's card again, on its project: stage 1 under way, the goods it needs.)
@@ -310,8 +416,8 @@ export class GrandController {
     const { game, hud, audio } = this.host;
     const g = grandOf(id)!;
     hud.setCoins(this.host.progress().coins);
-    hud.toast(`${g.icon} The ${g.name} is planned for ${town.name}! Trains bring each stage's goods to its station`, true, 4200, () => this.showSite(id, town.id));
-    this.host.note({ kind: "milestone", text: `${g.icon} ${town.name} starts the ${g.name}`, place: this.grandPlace(id, town.id) ?? undefined }, 4200, true);
+    hud.toast(`${g.icon} ${tr("The {project} is planned for {town}! Trains bring each stage's goods to its station", { project: say(g.name), town: town.name })}`, true, 4200, () => this.showSite(id, town.id));
+    this.host.note({ kind: "milestone", text: `${g.icon} ${tr("{town} starts the {project}", { town: town.name, project: say(g.name) })}`, place: this.grandPlace(id, town.id) ?? undefined }, 4200, true);
     audio.tap();
     this.host.checkGoals(false);
     this.host.scheduleSave();
@@ -349,7 +455,7 @@ export class GrandController {
     }
     if (!best) return;
     this.host.flyTo({ x: best.centre.x, z: best.centre.z });
-    if (bestLevel < GRAND_LEVEL) hud.toast(`${best.name} is a ${statusOf(game.world, best.id).name}: grow a town into a City ★ to start a grand project`, false, 4200);
+    if (bestLevel < GRAND_LEVEL) hud.toast(tr("{town} is a {level}: grow a town into a City ★ to start a grand project", { town: best.name, level: say(statusOf(game.world, best.id).name) }), false, 4200);
     else {
       const station = game.economy.depotAtPiece(game.stations.get(best.id) ?? -1);
       if (station) interaction.openDepotCard(station.id);
@@ -382,15 +488,23 @@ export class GrandController {
     }
   }
 
+  /** A site's model changed where it stands. */
+  private readonly putAsset = (prop: number, asset: string): void => {
+    const { props } = this.host.game;
+    const p = props.get(prop);
+    if (!p) return;
+    props.remove(prop);
+    props.add(asset, { x: p.x, z: p.z, heading: p.heading, y: p.y }, prop, { scale: p.scale });
+  };
+
   /** Goods went into a grand project: its stages done move it on (its site's model swapped), and one finished pays out. */
   advance(): void {
     const { game, hud, audio, cloud } = this.host;
     const progress = this.host.progress();
     const events = advanceGrands(game.world, (prop, asset) => {
-      const p = game.props.get(prop);
-      if (!p) return;
-      game.props.remove(prop);
-      game.props.add(asset, { x: p.x, z: p.z, heading: p.heading, y: p.y }, prop, { scale: p.scale });
+      // (The Bridge to the Far Shore: every span with it.)
+      if (isBridgeProp(asset)) stageBridge(game.props, Number(asset.slice(asset.lastIndexOf("-") + 1)), this.putAsset);
+      else this.putAsset(prop, asset);
       game.propsChanged();
     });
     for (const e of events) {
@@ -411,7 +525,7 @@ export class GrandController {
       const at = this.grandPlace(e.id, e.townId) ?? undefined;
       if (e.kind === "stage") {
         const next = g.stages[e.stage];
-        this.host.note({ kind: "milestone", text: `${g.icon} ${g.name}: ${g.stages[e.stage - 1].name.replace(/^The /, "the ")} done! Next, ${next.name.replace(/^The /, "the ")}`, place: at }, 4200);
+        this.host.note({ kind: "milestone", text: `${g.icon} ${tr("{project}: {stage} done! Next, {next}", { project: say(g.name), stage: stageInside(g.stages[e.stage - 1].name), next: stageInside(next.name) })}`, place: at }, 4200);
         game.flourishes.add(game.landscapeView.flash(town ? [town.id] : []));
         audio.news("goal");
       } else this.grandEarned(e, at);
@@ -445,7 +559,7 @@ export class GrandController {
       if (e.local) for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
       else {
         grantRoyal(game.world, progress, ROYAL_GIFT);
-        hud.toast("👑 The Royal shed is in the tray, Industries tab, Stations: lay it by a line and the Royal Train stands inside, coupled. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
+        hud.toast(tr("👑 The Royal shed is in the tray, Industries tab, Stations: lay it by a line and the Royal Train stands inside, coupled. Tap to see it"), true, 6000, () => hud.openTray("industries", "Stations"));
       }
       // (Gifts' tiles show once they're owned: the tray's shown items worked out again.)
       hud.trayLearned();
@@ -453,19 +567,34 @@ export class GrandController {
     // The Flyer the same way: its engine and carriages into the toy box, and a tap to where they are.
     if (id === "flyer") {
       for (const [thing, n] of FLYER_GIFT) progress.add(thing, n);
-      hud.toast("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it", true, 6000, () => hud.openTray("trains"));
+      hud.toast(tr("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it"), true, 6000, () => hud.openTray("trains"));
       hud.trayLearned();
     }
+    // The bridge is open: the plot it lands on is the map's, its track laid over the sea.
+    if (id === "far-bridge") {
+      const got = openFarShore(game.world, (px, pz) => game.unlockPlot(px, pz, true));
+      game.trackChanged();
+      this.host.industriesChanged();
+      // (One town on the plot it lands on.)
+      const place = game.landscape.towns.find((x) => x.id === got?.towns[0])?.name;
+      if (place) hud.toast(tr("🌉 Welcome to {place}, over the sea! Lay track from both ends of the bridge", { place }), true, 6000);
+    }
+    // The museum opens the sticker book (main's `checkStickers` shows its tab from now on): what it pays, and a tap to it.
+    if (id === "museum") {
+      this.host.checkGoals(false);
+      const n = this.host.stickers();
+      hud.toast(trn(n, "🦕 Your sticker brings {coins} coins a month. Tap to see your sticker book", "🦕 Your {n} stickers bring {coins} coins a month. Tap to see your sticker book", { coins: n * MUSEUM_COINS }), true, 6000, () => goalsPanel.openStickers());
+    }
     const town = game.landscape.towns.find((t) => t.id === e.townId);
-    const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
+    const day = e.local ? `${tr("{town}'s {project} is finished!", { town: town?.name ?? tr("The city"), project: say(g.name) })} ${say(g.local)}` : say(g.day);
     this.host.note({ kind: "milestone", text: `🥇 ${day}`, place: at }, 6000, true);
-    hud.toast(`🥇 ${day}! (Achievements)`, true, 6000, () => goalsPanel.openAchievements(id));
+    hud.toast(tr("🥇 {day}! (Achievements)||the sentence said on its day, and where it's listed", { day }), true, 6000, () => goalsPanel.openAchievements(id));
     game.flourishes.add(game.landscapeView.flash(e.local ? [e.townId] : game.landscape.towns.map((t) => t.id)));
     if (at) this.host.flyTo(at);
     audio.news("grew");
   }
 
-  /** A second of play with grand projects on the map: the wheel's tickets as a month passes, fair week in July. */
+  /** A second of play with grand projects on the map: the wheel's tickets and the museum's visitors as a month passes, fair week in July. */
   tick(): void {
     const { game, hud } = this.host;
     const progress = this.host.progress();
@@ -475,15 +604,35 @@ export class GrandController {
     if (t.coins > 0) {
       progress.coins += t.coins;
       hud.setCoins(progress.coins);
-      this.host.note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: this.grandPlace("ferris-wheel") ?? undefined, format: (n) => `🎡 The wheel's tickets: +${n} coins` });
+      this.host.note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: this.grandPlace("ferris-wheel") ?? undefined, format: (n) => tr("🎡 The wheel's tickets: +{n} coins", { n }) });
       this.host.scheduleSave("progress");
+    }
+    const m = museumVisitors(game.world, this.host.stickers(), this.museumPaidTo, months);
+    this.museumPaidTo = m.paidTo;
+    if (m.coins > 0) {
+      progress.coins += m.coins;
+      hud.setCoins(progress.coins);
+      this.host.note({ kind: "event", key: "museum", qty: m.coins, text: "", place: this.grandPlace("museum") ?? undefined, format: (n) => tr("🦕 The museum's visitors: +{n} coins", { n }) });
+      this.host.scheduleSave("progress");
+    }
+    // The first train over the Bridge to the Far Shore: its scene, once (and the sticker, by the count).
+    if (!progress.counts.get(FAR_CROSSED) && isEarned(game.world, "far-bridge")) {
+      const at = this.crossing.look(game.world, game.sim.trains());
+      if (at) {
+        progress.counts.set(FAR_CROSSED, 1);
+        this.host.note({ kind: "milestone", text: tr("🌉 The first train is over the sea! The far shore pays half as much again for goods"), place: at }, 6000, true);
+        this.host.firstCrossing(at);
+        this.host.checkGoals(false);
+        this.host.scheduleSave();
+        this.host.scheduleSave("progress");
+      }
     }
     const fairs = fairTowns(game.world, dateOf(game.simSeconds).month);
     if (fairs.length > 0 && this.fairTold !== months) {
       this.fairTold = months;
       for (const fair of fairs) {
         const town = game.landscape.towns.find((x) => x.id === fair);
-        if (town) this.host.note({ kind: "milestone", text: `🎡 Fair week in ${town.name}! Crowds come by train all July`, place: { x: town.centre.x, z: town.centre.z } }, 4200);
+        if (town) this.host.note({ kind: "milestone", text: tr("🎡 Fair week in {town}! Crowds come by train all July", { town: town.name }), place: { x: town.centre.x, z: town.centre.z } }, 4200);
       }
     }
   }

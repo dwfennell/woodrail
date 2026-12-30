@@ -3,7 +3,7 @@ import { addTrackPoints, CELL, frameOf, MAX_HEIGHT, SITE_BODY, SITE_STRIP, world
 import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout } from "../track";
 import type { Progress } from "./progress";
 import type { World } from "./world";
-import { say } from "../i18n";
+import { type Msg, msg, say, tr } from "../i18n";
 
 /**
  * Secrets on the map, in play (spec docs/superpowers/specs/2026-11-05-character-and-goals.md, "Secret sites"; where
@@ -26,7 +26,7 @@ export const TOURIST_COUNT = "tourists";
 
 /** A secret's name (found) and its halt's. */
 export const secretName = (site: Pick<SecretSite, "kind">): string => say(SECRET_NAMES[site.kind].name);
-export const haltName = (site: Pick<SecretSite, "kind">): string => `${secretName(site)} halt`;
+export const haltName = (site: Pick<SecretSite, "kind">): string => tr("{place} halt", { place: secretName(site) });
 
 /**
  * Is a world point within `reach` of a hidden site (its body and its halt's bed, as `inSecretFootprint` keeps them)? A
@@ -145,35 +145,35 @@ export function secretAt(land: Landscape, x: number, z: number): SecretSite | un
 // ---- what the player is told -----------------------------------------------------------------------------------
 
 /** What a hidden site's card says it might be (the mist hides it). */
-const HINTS: Record<SecretSite["kind"], string> = {
-  "lost-mine": "An old headframe in the brambles, a glint in the rock. Lay track to it to find it.",
-  castle: "Broken walls on a mound, lost in the mist. Lay track to it to find it.",
-  lake: "Mist in a hollow, and the sound of falling water. Lay track to it to find it.",
-  shipwreck: "A dark hull on the sand, half buried. Lay track to it to find it.",
-  stones: "Great grey stones, fallen in a ring. Lay track to it to find it.",
-  footprint: "A pond in a very odd shape. Lay track to it to find it.",
-  summit: "The tallest hill on the map, a hotel waiting on its top. Its card says when it opens.",
+const HINTS: Record<SecretSite["kind"], Msg> = {
+  "lost-mine": msg("An old headframe in the brambles, a glint in the rock. Lay track to it to find it."),
+  castle: msg("Broken walls on a mound, lost in the mist. Lay track to it to find it."),
+  lake: msg("Mist in a hollow, and the sound of falling water. Lay track to it to find it."),
+  shipwreck: msg("A dark hull on the sand, half buried. Lay track to it to find it."),
+  stones: msg("Great grey stones, fallen in a ring. Lay track to it to find it."),
+  footprint: msg("A pond in a very odd shape. Lay track to it to find it."),
+  summit: msg("The tallest hill on the map, a hotel waiting on its top. Its card says when it opens."),
 };
 
 /** What's said when a site is found (its toast's second line). */
-const FOUND: Record<SecretSite["kind"], string> = {
-  "lost-mine": "The wheel turns again, and there's gold in the carts. Tourists ride out to its halt.",
-  castle: "Red roofs, banners, the drawbridge down to its own halt. Day-trippers ride out.",
-  lake: "The mist lifts: a waterfall, a temple on the island, swans. Its halt takes boating parties.",
-  shipwreck: "A whole galleon on the beach, and a chest of gold. Tourists ride out to see her.",
-  stones: "The stones stand again. Visitors come from every town.",
-  footprint: "Ducks on the pond, the giant's staff, a look-out tower. Families come to picnic.",
-  summit: "Its halt's laid on the peak: bring the hotel's goods up by train, a stage at a time.",
+const FOUND: Record<SecretSite["kind"], Msg> = {
+  "lost-mine": msg("The wheel turns again, and there's gold in the carts. Tourists ride out to its halt."),
+  castle: msg("Red roofs, banners, the drawbridge down to its own halt. Day-trippers ride out."),
+  lake: msg("The mist lifts: a waterfall, a temple on the island, swans. Its halt takes boating parties."),
+  shipwreck: msg("A whole galleon on the beach, and a chest of gold. Tourists ride out to see her."),
+  stones: msg("The stones stand again. Visitors come from every town."),
+  footprint: msg("Ducks on the pond, the giant's staff, a look-out tower. Families come to picnic."),
+  summit: msg("Its halt's laid on the peak: bring the hotel's goods up by train, a stage at a time."),
 };
 
 /** A hidden site's card: a guess at what it is, and how to find it. */
 export function hiddenCard(site: SecretSite): { title: string; text: string } {
-  return { title: `❔ ${SECRET_NAMES[site.kind].hidden}?`, text: HINTS[site.kind] };
+  return { title: tr("❔ {secret}?", { secret: say(SECRET_NAMES[site.kind].hidden) }), text: say(HINTS[site.kind]) };
 }
 
 /** What's said as a site is found: its toast. */
 export function foundText(site: SecretSite): string {
-  return `🌟 ${secretName(site)} found! ${FOUND[site.kind]} Join your line to its halt.`;
+  return `${tr("🌟 {secret} found!", { secret: secretName(site) })} ${say(FOUND[site.kind])} ${tr("Join your line to its halt.")}`;
 }
 
 /** The tourist-trip tier next to reach (`TOURIST_TIERS`), or null once all are. */

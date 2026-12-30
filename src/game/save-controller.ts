@@ -98,7 +98,7 @@ export class SaveController {
     // theirs, one they could undo. A new map, the game's own deliveries and growth, aren't.)
     // Said once, with the code: it's the way back to the railway, and where the browser may forget it, the only way.
     if (kind === "layout" && this.host.editor().canUndo && cloud?.autoOn() && cloud.code) {
-      const said = `Your railway now saves online. Your code: ${showCode(cloud.code)}. ${cloudWhere.mayForget ? keepCodeText(cloudWhere) : "It's in ☰ Cloud save."}`;
+      const said = `${tr("Your railway now saves online. Your code: {code}.", { code: showCode(cloud.code) })} ${cloudWhere.mayForget ? keepCodeText(cloudWhere) : tr("It's in ☰ Cloud save.||the code")}`;
       hud.toast(said, false, cloudWhere.mayForget ? 15000 : 8000, () => this.host.openCloudCard());
     }
     cloud?.edited(mode, kind);
@@ -150,9 +150,9 @@ export class SaveController {
     this.save();
     try {
       await navigator.clipboard.writeText(await mapText(this.host.mode()));
-      this.host.hud.toast("Copied — paste it to us");
+      this.host.hud.toast(tr("Copied — paste it to us"));
     } catch {
-      this.host.hud.toast("Couldn't copy the map here");
+      this.host.hud.toast(tr("Couldn't copy the map here"));
     }
   }
 

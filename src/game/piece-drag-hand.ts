@@ -38,6 +38,7 @@ import { geometryMiddle, GUIDE_REACH, HOLD_LIFT, mirrors, PLACE_GRID, TOUCH_LIFT
 import type { TunnelPlan } from "./tunnel-dig";
 import { DIG_TRAIN, type DigPlan } from "./underpass-dig";
 import { DEPOT_NAMES, freeMapDepot, INDUSTRY_ROLE } from "./world";
+import { mid, say, tr, trn } from "../i18n";
 
 export type DragPieceMode = Extract<Mode, { kind: "drag-piece" }>;
 
@@ -527,7 +528,7 @@ export class PieceDragHand {
     let outcome = dropOutcome({ blocked: final !== null, overTray: m.overTray, isNew });
     // (The map's own lumber yard or sawmill, moved, doesn't go in the box: it floats back to where it was.)
     if (outcome === "delete" && this.host.mapDepotOf(m.pieceId) !== -1) {
-      hud.toast(`The ${DEPOT_NAMES[m.type === "depot-forest" ? "forest" : "sawmill"].toLowerCase()} came with the map: it can't go in the box`);
+      hud.toast(tr("The {place} came with the map: it can't go in the box", { place: mid(say(DEPOT_NAMES[m.type === "depot-forest" ? "forest" : "sawmill"])) }));
       outcome = "return";
     }
     switch (outcome) {
@@ -554,11 +555,11 @@ export class PieceDragHand {
         if (bore?.kind === "bore") {
           const ids = bore.covers.length > 0 ? ed.replaceRun(bore.covers, bore.pieces) : ed.placeRun(bore.pieces);
           id = ids[0];
-          hud.toast("Dug a tunnel under the hill");
+          hud.toast(tr("Dug a tunnel under the hill"));
         } else if (ahead?.kind === "dig") {
           const ids = ed.placeRun(ahead.pieces);
           id = ids[0];
-          hud.toast("Dug an underpass under the bridge");
+          hud.toast(tr("Dug an underpass under the bridge"));
         } else if (dug?.kind === "dig") {
           ed.group(() => {
             const ids = ed.replaceRun(dug.covers, dug.pieces);
@@ -566,20 +567,20 @@ export class PieceDragHand {
             if (ids.length > 0 && g.layout.getPiece(ids[0])) id = lay();
           });
           if (id === -1 || !g.layout.getPiece(id)) {
-            hud.refuse(DIG_TRAIN);
+            hud.refuse(say(DIG_TRAIN));
             discard();
             this.host.onRefused();
             return;
           }
-          hud.toast("Dug an underpass so trains fit under");
+          hud.toast(tr("Dug an underpass so trains fit under"));
         } else id = lay();
         // (The next one from the tray turns on with the curve it meets again, till Flip's pressed for it.)
         if (isNew) {
           this.host.setFlipPressed(false);
           this.host.setFlipSeat(null);
         }
-        if (covers) hud.toast(covers.length === 1 ? "Straight back in the box" : `${covers.length} straights back in the box`);
-        else if (fill.length > 0) hud.toast(fill.length === 1 ? "A straight closes the gap" : "Straights close the gap");
+        if (covers) hud.toast(trn(covers.length, "Straight back in the box", "{n} straights back in the box"));
+        else if (fill.length > 0) hud.toast(fill.length === 1 ? tr("A straight closes the gap") : tr("Straights close the gap"));
         g.trackView.setHidden(id, true);
         setRim(g.mats.held, "#ffffff", 0);
         g.flourishes.add(
@@ -647,7 +648,7 @@ export class PieceDragHand {
         discard();
         g.layout.dropPiece(m.pieceId, m.from!.pose, m.from!.y);
         ed.remove(m.pieceId);
-        hud.toast("Back in the box");
+        hud.toast(tr("Back in the box"));
         return;
       }
     }

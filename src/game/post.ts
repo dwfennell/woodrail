@@ -1,3 +1,4 @@
+import { tr, trn } from "../i18n";
 import type { Economy } from "../economy";
 
 /**
@@ -56,9 +57,9 @@ export function hasPostOffice(economy: Economy): boolean {
 /** The town card's line about its post, or null before Post office is learned. */
 export function postLine(learned: boolean, mailWaiting: number, postHad: number, office = true): string | null {
   if (!learned) return null;
-  if (!office && mailWaiting === 0 && postHad === 0) return "Posts ✉️ mail once there's a post office";
-  const waiting = mailWaiting > 0 ? `${mailWaiting} ✉️ mail to send` : "Posts ✉️ mail";
+  if (!office && mailWaiting === 0 && postHad === 0) return tr("Posts ✉️ mail once there's a post office");
+  const waiting = mailWaiting > 0 ? tr("{n} ✉️ mail to send", { n: mailWaiting }) : tr("Posts ✉️ mail");
   const vans = postVansFor(postHad);
-  const got = vans > 0 ? `${vans === 1 ? "a post van" : `${vans} post vans`} on its streets` : "a mail van takes it to a post office";
+  const got = vans > 0 ? trn(vans, "a post van on its streets", "{n} post vans on its streets") : tr("a mail van takes it to a post office");
   return `${waiting} · ${got}`;
 }

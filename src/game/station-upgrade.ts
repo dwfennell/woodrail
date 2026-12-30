@@ -1,3 +1,4 @@
+import { type Msg, msg, tr } from "../i18n";
 import { FEAT_BUILDING, FEAT_NONE, FEAT_STATION, FEAT_TREE, SURF_GRASS, SURF_TOWN, type Landscape, type Town } from "../landscape";
 import { plotSlotOf } from "../landscape/edit";
 import { buildingPose, findBuilding, looksOf } from "../props/towns";
@@ -18,10 +19,10 @@ import { YARD_INSET, YARD_STEP } from "./depot-footprint";
 export const STATION_UPGRADES = ["kit-two-platform-station", "kit-grand-terminus"] as const;
 export type StationUpgrade = (typeof STATION_UPGRADES)[number];
 
-export const UPGRADE_NAMES: Record<StationUpgrade, string> = { "kit-two-platform-station": "Two-platform station", "kit-grand-terminus": "Terminus" };
+export const UPGRADE_NAMES: Record<StationUpgrade, Msg> = { "kit-two-platform-station": msg("Two-platform station"), "kit-grand-terminus": msg("Terminus") };
 
 /** What undo says while track is joined to a road the plain station hasn't. */
-export const UPGRADE_UNDO_REFUSED = "Take up the track joined to the station's new roads first";
+export const UPGRADE_UNDO_REFUSED = msg("Take up the track joined to the station's new roads first");
 
 /** An upgrade worked out (`planUpgrade`): the kit, and the houses that move out of its way, each to its lot. */
 export interface UpgradePlan {
@@ -117,17 +118,17 @@ export function planUpgrade(w: World, townId: number, type: StationUpgrade, chec
   const town = land.towns.find((t) => t.id === townId);
   const stationId = w.stations.get(townId);
   const piece = stationId === undefined ? undefined : w.layout.getPiece(stationId);
-  if (!town || stationId === undefined || !piece) return "There's no station here";
-  if (piece.type !== "station") return "This station is upgraded already";
-  if (!w.layout.canRetype(stationId, type)) return type === "kit-grand-terminus" ? "A terminus goes only at the end of a line: no track past the platform's far end" : "Take up the track joined to the station first";
+  if (!town || stationId === undefined || !piece) return tr("There's no station here");
+  if (piece.type !== "station") return tr("This station is upgraded already");
+  if (!w.layout.canRetype(stationId, type)) return type === "kit-grand-terminus" ? tr("A terminus goes only at the end of a line: no track past the platform's far end") : tr("Take up the track joined to the station first");
   const covered = coveredCells(land, type, piece.pose);
   const coveredSet = new Set(covered);
   const toMove: number[] = [];
   for (const i of covered) {
     if (g.feature[i] !== FEAT_BUILDING || toMove.includes(g.owner[i])) continue;
     const found = findBuilding(land, g.owner[i]);
-    if (!found || found.town.id !== townId) return "Another town's house is in the way";
-    if (!movableBuilding(land, found.building.id)) return "The town's landmark is in the way";
+    if (!found || found.town.id !== townId) return tr("Another town's house is in the way");
+    if (!movableBuilding(land, found.building.id)) return tr("The town's landmark is in the way");
     toMove.push(found.building.id);
   }
   const back: (() => void)[] = [];
@@ -135,7 +136,7 @@ export function planUpgrade(w: World, townId: number, type: StationUpgrade, chec
   try {
     for (const b of toMove) {
       const lot = freeLot(land, b, coveredSet, checker);
-      if (!lot) return `No free lot in ${town.name} for a house in the way`;
+      if (!lot) return tr("No free lot in {town} for a house in the way", { town: town.name });
       back.push(moveBuilding(land, b, lot));
       moves.push({ building: b, lot });
     }

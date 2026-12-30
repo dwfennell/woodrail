@@ -1,3 +1,4 @@
+import { type Msg, msg } from "../i18n";
 import { isHilliness, LEGACY_HILLS, type Hilliness } from "./hills";
 
 /**
@@ -13,11 +14,11 @@ export const DEFAULT_WATER: Water = "some";
 /** The water of a map saved before there was a choice (no `water` in its save): the rivers as they were made then. */
 export const LEGACY_WATER: Water = "some";
 
-export const WATER_LABEL: Record<Water, string> = { none: "None", some: "Some", lots: "Lots" };
-export const WATER_BLURB: Record<Water, string> = {
-  none: "No rivers or lakes at the start; a few far out",
-  some: "Rivers and the odd lake, as the land has always had",
-  lots: "Rivers everywhere, and more lakes",
+export const WATER_LABEL: Record<Water, Msg> = { none: msg("None||rivers and lakes"), some: msg("Some||rivers and lakes"), lots: msg("Lots||rivers and lakes") };
+export const WATER_BLURB: Record<Water, Msg> = {
+  none: msg("No rivers or lakes at the start; a few far out"),
+  some: msg("Rivers and the odd lake, as the land has always had"),
+  lots: msg("Rivers everywhere, and more lakes"),
 };
 
 export const isWaterSetting = (v: unknown): v is Water => typeof v === "string" && (WATER as readonly string[]).includes(v);

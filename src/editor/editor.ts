@@ -14,6 +14,7 @@ import {
   type SignalStyle,
   type WorldConnector,
 } from "../track";
+import { msg } from "../i18n";
 
 interface PieceRecord {
   id: number;
@@ -67,7 +68,7 @@ const NEAR_MISS_REACH = 45;
 const NEAR_MISS_ANGLE = (12 * Math.PI) / 180;
 
 /** Said when an undo or redo is refused because a train is on track it would take up or move (`Editor.onTrainOn`). */
-export const TRAIN_ON_TRACK = "A train is on that track";
+export const TRAIN_ON_TRACK = msg("A train is on that track");
 
 /** A piece to put down along with an edit. */
 export interface Placement {

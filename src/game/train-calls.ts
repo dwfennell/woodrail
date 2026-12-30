@@ -102,7 +102,7 @@ export class TrainCalls {
       // A train too long for a lift's platform: it turns back at the end, and the player is told why (once).
       // (Once a train, not on each approach: by its cars, as it comes back from turning round a new train.)
       if (e.kind === "lift-refused") {
-        if (this.tooLong.shouldTell(e.carIds, now, e.trainId)) hud.toast(TOO_LONG_MESSAGE);
+        if (this.tooLong.shouldTell(e.carIds, now, e.trainId)) hud.toast(say(TOO_LONG_MESSAGE));
       }
       if (e.kind === "turned") continue; // (a train turning round makes no sound: up to 20 a minute on a busy map)
       const p = this.carPoint(e.trainId, e.kind === "joint" ? e.bogie : 0);

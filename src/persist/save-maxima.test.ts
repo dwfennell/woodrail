@@ -20,7 +20,7 @@ import { MOST_STOREYS } from "../props/storeys";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
 import { SPECIALTIES, SPECIALTY_LEVEL } from "../game/specialty";
-import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
+import { GRANDS, planKey } from "../game/grand";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { Journal, JOURNAL_CAP } from "../game/journal";
@@ -177,15 +177,14 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     order: { month: 99999, kind: "chocolate", want: 12, got: 12, paid: true },
   });
   // Every town with every grand project (spec 2026-11-28-late-game-coin-sinks.md, A: one each per City ★, Grand
-  // Central one a map), each with goods in at its last stage, the late ones half again (harness shortcut: the plans
+  // Central one a map), each with goods in at its last stage (harness shortcut: the plans
   // written as `startGrand` makes them; building them by train is grand.test.ts's).
   for (const t of world.landscape.towns)
     for (const g of GRANDS) {
       if (g.id === "central" && e.grandPlans.size > 0 && [...e.grandPlans.values()].some((x) => x.id === "central")) continue;
-      const big = e.grandPlans.size >= FIRST_GRANDS;
       const last = g.stages.length - 1;
-      const want = stageWants(g.stages[last], { big });
-      e.grandPlans.set(planKey(g.id, t.id), { id: g.id, townId: t.id, stage: last, got: { ...want.goods }, prop: -1, ...(want.riders ? { riders: want.riders - 1 } : {}), ...(big ? { big } : {}) });
+      const want = g.stages[last];
+      e.grandPlans.set(planKey(g.id, t.id), { id: g.id, townId: t.id, stage: last, got: { ...want.goods }, prop: -1, ...(want.riders ? { riders: want.riders - 1 } : {}) });
     }
   // Every town known for something (harness shortcut: written as `specialise` does; the card's tap is e2e:grand's).
   world.landscape.towns.forEach((t, i) => e.specialties.set(t.id, { id: SPECIALTIES[i % SPECIALTIES.length].id, from: SPECIALTY_LEVEL }));
@@ -260,7 +259,6 @@ describe("a Game world at the game's maxima", () => {
     expect(data.imports).toEqual([[expect.any(Number), { planks: SHIP_LOADS }]]);
     expect(again.grandPlans).toEqual(data.grandPlans);
     expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
-    expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);
     expect(again.specialties).toEqual(data.specialties);
     expect(data.specialties!.length).toBe(world.landscape.towns.length);
     expect(again.fairs).toEqual(data.fairs);

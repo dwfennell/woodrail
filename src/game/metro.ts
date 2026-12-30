@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { CARGO } from "../economy/cargo";
 import { createSample, getPieceDef, pathLength, samplePath, TUNNEL_COVER, type PieceTypeId, type Pose } from "../track";
 import type { Sim, Train } from "../sim";
@@ -94,7 +95,7 @@ export function digPrice(p: Progress, onMap: number): number {
 /** "Digging under the town costs 80🪙: you have 30🪙", or null if the coins are there. */
 export function digRefusal(p: Progress, onMap: number): string | null {
   const price = digPrice(p, onMap);
-  return price > p.coins ? `Digging under the town costs ${price}🪙: you have ${p.coins}🪙` : null;
+  return price > p.coins ? tr("Digging under the town costs {price}🪙: you have {coins}🪙", { price, coins: p.coins }) : null;
 }
 
 /**

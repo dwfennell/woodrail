@@ -2,6 +2,7 @@ import { addTrackPoints, BUCKET, bucketKey, crossingStyleOf, FEAT_BUILDING, FEAT
 import { TRACK_WIDTH, type Layout, type PieceTypeId, type Pose } from "../track";
 import type { PlaceOn } from "./kinds";
 import type { PropStore } from "./store";
+import { msg, type Msg } from "../i18n";
 
 /** A model's ground footprint: a rectangle in its own frame (x forward), centred at (cx, cz), half sizes hw × hd. */
 export interface Footprint {
@@ -14,23 +15,23 @@ export interface Footprint {
 /** Why a prop can't stand somewhere. */
 export type PropBlock = "off-land" | "river" | "dry" | "building" | "station" | "depot" | "track" | "prop" | "uneven" | "yard" | "no-crossing" | "town" | "low" | "site";
 
-export const PROP_MESSAGES: Record<PropBlock, string> = {
-  "off-land": "That's past the edge of your land",
-  river: "That would sink in the river",
-  dry: "Boats go on the river",
-  building: "There's a house there",
-  station: "The station is in the way",
-  depot: "The depot is in the way",
-  track: "That's on the track",
-  prop: "Something's already there",
-  uneven: "Needs level ground — not over a hill's edge",
-  yard: "That's a depot's yard",
-  "no-crossing": "Drop it where the track crosses a road",
+export const PROP_MESSAGES: Record<PropBlock, Msg> = {
+  "off-land": msg("That's past the edge of your land"),
+  river: msg("That would sink in the river"),
+  dry: msg("Boats go on the river"),
+  building: msg("There's a house there"),
+  station: msg("The station is in the way"),
+  depot: msg("The depot is in the way"),
+  track: msg("That's on the track"),
+  prop: msg("Something's already there"),
+  uneven: msg("Needs level ground — not over a hill's edge"),
+  yard: msg("That's a depot's yard"),
+  "no-crossing": msg("Drop it where the track crosses a road"),
   // (A town's house in Game mode is told why by town-moves.ts: this is only its outline's red.)
-  town: "A house goes on one of its town's lots",
-  low: "Wind turbines go on a hilltop, where the wind blows",
+  town: msg("A house goes on one of its town's lots"),
+  low: msg("Wind turbines go on a hilltop, where the wind blows"),
   // (A grand project's site, moved: its own rule says why, `Interaction.siteMove`. This is only a fallback.)
-  site: "A grand project stays by its city, on open ground",
+  site: msg("A grand project stays by its city, on open ground"),
 };
 
 /**

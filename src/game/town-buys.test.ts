@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CARGO, type CargoKind } from "../economy/cargo";
 import { EARLY_PLANK_PRICE, PRICES, STAPLES } from "./towns";
 import { Progress } from "./progress";
 import { deliveredSoFar, payDelivery } from "./rewards";
@@ -66,5 +67,71 @@ describe("a town buys what it needs", () => {
     expect(keptText("unwanted", "bricks", "town", "Rookhurst")).toBe("Not dropping bricks: Rookhurst doesn't need bricks");
     expect(passSentence("Rookhurst", ["bricks"])).toEqual(["Rookhurst doesn't need 🧱 bricks: they ride on"]);
     expect(passSentence("Rookhurst", [])).toEqual([]);
+  });
+});
+
+/**
+ * Goods moved by hand, as a tap (`tapTarget`, then `moveCargo`) and a drag (`moveCargo`) do: what a town has bought stays
+ * on its platform (the user, 2026-12-30: "Keep goods bought"). Before, one plank tapped off and back on was sold without
+ * end, and grew the town.
+ */
+describe("goods a town has bought stay bought", () => {
+  /** A train of `cars` standing at the first town's station, `kind` × 2 on its wagon. */
+  function standing(kind: CargoKind | null, car: "timber" | "mailvan" = "timber") {
+    const g = game();
+    const town = g.w.landscape.towns[0];
+    const pieceId = g.w.stations.get(town.id)!;
+    const depot = g.w.economy.depotAtPiece(pieceId)!;
+    const r = g.w.sim.addTrain(["engine", car], { pieceId, pathIndex: 0, reversed: false, s: 150 });
+    if (r.kind !== "placed") throw new Error("no room for the train");
+    const wagon = g.w.sim.getTrain(r.trainId)!.cars[1].id;
+    if (kind) g.w.economy.setCargo(wagon, kind, 2);
+    const pile = (k: CargoKind) => ({ kind: "pile", depotId: depot.id, cargo: k }) as const;
+    const tap = (from: Parameters<typeof g.w.economy.tapTarget>[0]) => {
+      const to = g.w.economy.tapTarget(from);
+      const moved = !!to && g.w.economy.moveCargo(from, to);
+      g.life.update();
+      return moved;
+    };
+    return { ...g, town, depot, pile, tap, slot: { kind: "car", carId: wagon } as const };
+  }
+
+  it("a plank tapped onto the platform is paid for once, and neither a tap nor a drag takes it back", () => {
+    const { w, p, town, depot, pile, tap, slot } = standing("planks");
+    const coins = p.coins;
+    expect(tap(slot)).toBe(true);
+    const paid = p.coins - coins;
+    expect(paid).toBeGreaterThan(0);
+    // Room on the wagon beside it, and still it stays: a tap opens the town's card instead (`tapTarget` null).
+    expect(w.economy.carAccepts(slot.carId, "planks")).toBe(true);
+    for (let k = 0; k < 5; k++) expect(tap(pile("planks"))).toBe(false);
+    expect(w.economy.moveCargo(pile("planks"), slot)).toBe(false);
+    expect(depot.piles[CARGO.planks.index]).toBe(1);
+    expect(w.economy.cargoOf(slot.carId).count).toBe(1);
+    expect(receivedBy(w, town.id).planks).toBe(1);
+    expect(p.coins - coins).toBe(paid);
+    // The next one still goes down, and is paid for.
+    expect(tap(slot)).toBe(true);
+    expect(receivedBy(w, town.id).planks).toBe(2);
+    expect(p.coins - coins).toBeGreaterThan(paid);
+  });
+
+  it("a town's own mail still comes up by hand, and put back it isn't a delivery", () => {
+    const { w, town, depot, pile, tap, slot } = standing(null, "mailvan");
+    depot.piles[CARGO.mail.index] = 1;
+    expect(tap(pile("mail"))).toBe(true);
+    expect(w.economy.cargoOf(slot.carId)).toEqual({ kind: "mail", count: 1 });
+    expect(tap(slot)).toBe(true);
+    expect(depot.piles[CARGO.mail.index]).toBe(1);
+    expect(receivedBy(w, town.id).mail ?? 0).toBe(0);
+  });
+
+  it("in Sandbox, where nothing is sold, goods still move either way", () => {
+    const { w, life, depot, pile, tap, slot } = standing("planks");
+    life.clear();
+    expect(tap(slot)).toBe(true);
+    expect(tap(pile("planks"))).toBe(true);
+    expect(depot.piles[CARGO.planks.index]).toBe(0);
+    expect(w.economy.cargoOf(slot.carId).count).toBe(2);
   });
 });

@@ -284,6 +284,14 @@ export class TrainHand {
 
   beginCargoDrag(from: CargoSlot, cargo: CargoKind, pointerId: number): void {
     const g = this.host.game;
+    const pile = from.kind === "pile" ? g.economy.depot(from.depotId) : undefined;
+    if (pile && !g.economy.givesByHand(pile, cargo)) {
+      // Not lifted, and why: a town has bought it.
+      this.host.setMode({ kind: "idle" });
+      g.controls.enabled = true;
+      this.host.hud.refuse(tr("Sold: what a town buys stays there"));
+      return;
+    }
     this.host.clearSelection();
     this.host.hud.hideCards();
     const ghost = g.depotView.makeHeld(cargo);

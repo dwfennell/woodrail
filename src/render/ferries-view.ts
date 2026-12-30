@@ -1,7 +1,8 @@
 import { Frustum, Group, Matrix4, Mesh, Sphere, type Camera, type Object3D } from "three";
-import { deckSlide, FERRY_AT, FERRY_OUT, ferryPose, SLIP_LENGTH, type Ferries, type FerryTrip } from "../game/ferry";
+import { deckSlide, FERRY_AT, ferryPose, ferryWay, SLIP_LENGTH, type Ferries, type FerryTrip, type FerryWay } from "../game/ferry";
 import type { Economy } from "../economy";
-import type { Layout } from "../track";
+import type { Landscape } from "../landscape";
+import type { Layout, Pose } from "../track";
 import type { Sim } from "../sim";
 import { CAR_SPECS } from "../sim/cars";
 import { buildCarModel } from "./train-models";
@@ -29,6 +30,9 @@ interface Shown {
   deckKey: string;
   placed: string;
   seen: boolean;
+  /** Its way out to sea, and where its slip stood when it was worked out. */
+  way: FerryWay | null;
+  from: Pose | null;
 }
 
 const frustum = new Frustum();
@@ -66,7 +70,7 @@ export class FerriesView {
     this.hidden.clear();
   }
 
-  update(ferries: Ferries, economy: Economy, layout: Layout, sim: Sim, extra: number, camera: Camera, eye: AmbientEye | null): boolean {
+  update(ferries: Ferries, land: Landscape, economy: Economy, layout: Layout, sim: Sim, extra: number, camera: Camera, eye: AmbientEye | null): boolean {
     let draw = false;
     // (Kept and cleared, not made: this runs every frame.)
     const slips = this.slips;
@@ -80,7 +84,7 @@ export class FerriesView {
       slips.add(d.id);
       let s = this.shown.get(d.id);
       if (!s) {
-        s = { root: new Group(), ferry: null, deck: null, deckKey: "", placed: "", seen: true };
+        s = { root: new Group(), ferry: null, deck: null, deckKey: "", placed: "", seen: true, way: null, from: null };
         this.shown.set(d.id, s);
         this.group.add(s.root);
         void this.load().then((m) => {
@@ -95,11 +99,13 @@ export class FerriesView {
       for (const c of trip?.cars ?? []) aboard.add(c);
       this.dressDeck(s, trip, sim);
       const moving = !!trip && trip.phase !== "away";
-      const at = ferryPose(piece.pose, trip, moving ? extra : 0);
+      // (Its way out, worked out once for where its slip stands.)
+      if (trip && (!s.way || s.from !== piece.pose)) [s.way, s.from] = [ferryWay(land, piece.pose), piece.pose];
+      const at = ferryPose(piece.pose, trip, moving ? extra : 0, s.way ?? undefined);
       // (Rolling on or off: the train's copy slides between the slip's end and its place on the deck.)
       const slide = deckSlide(trip, moving ? extra : 0) * DECK_SLIDE;
       // (Far out, it sinks below the sea's sheet as it goes, over the horizon, not vanishing on the water in view.)
-      const y = FLOAT_Y - SINK_MM * Math.max(0, 1 - (FERRY_OUT - at.out) / SINK_RAMP);
+      const y = FLOAT_Y - SINK_MM * Math.max(0, 1 - at.left / SINK_RAMP);
       const sig = `${at.x.toFixed(1)},${at.z.toFixed(1)},${at.heading.toFixed(3)},${at.shown},${s.deckKey},${!!s.ferry},${slide.toFixed(1)},${y.toFixed(1)}`;
       if (sig === s.placed) continue;
       s.placed = sig;

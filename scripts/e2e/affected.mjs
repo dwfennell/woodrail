@@ -311,6 +311,9 @@ export const RULES = [
   ["src/lib/**", SMOKE],
   // (The words' layer, and what its suite reads: ☰, an industry's card, the status line. A language's own file: the suite.)
   ["src/i18n/*.ts", ["languages", ...SMOKE]],
+  ["src/ui/css-words.ts", ["languages"]],
+  // (The models' names for the translators' tools: nothing in the game imports it.)
+  ["src/catalogue/model-names.ts", []],
   [["src/i18n/lang/**", "tools/e2e/languages.mjs", "scripts/i18n/**"], ["languages"]],
   [["src/ui/hud.ts", "src/ui/depot-card.ts", "src/ui/feedback-sheet.ts", "src/game/engine-status.ts", "src/game/chains.ts"], ["languages"]],
   ["src/debug/**", ["copy-map"]],
@@ -417,7 +420,7 @@ export const RULES = [
   ["src/ui/map-view.ts", ["sites"]],
   ["src/ui/lines-view.ts", ["touch:route-ux-more,route-share,route-ring", "routes-ux"]],
   // The routes UX (option B, 2026-11-06): the line sheet, its words, health, the rings round places to tap.
-  [["src/ui/line-sheet.ts", "src/game/line-sheet-text.ts", "src/game/line-health.ts", "src/render/place-rings.ts", "src/economy/line-tally.ts"], ["routes-ux", TOUCH_ROUTES]],
+  [["src/ui/line-sheet.ts", "src/game/line-sheet-text.ts", "src/game/line-health.ts", "src/game/line-name.ts", "src/render/place-rings.ts", "src/economy/line-tally.ts"], ["routes-ux", TOUCH_ROUTES]],
   [["src/game/lines.ts", "src/game/interaction.ts", "src/main.ts", "src/persist/save.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts"], ["routes-ux"]],
   // A stop put into a running line (route-insert, 2026-11-16): where it fits, the sheet's and the card rail's +.
   [["src/game/lines.ts", "src/ui/line-sheet.ts", "src/main.ts"], ["route-insert"]],
@@ -586,6 +589,10 @@ export const RULES = [
   [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/main.ts"], ["airport"]],
   // Grand projects as achievements (spec 2026-11-05-character-and-goals.md): the projects, the city's card, the
   // Journal's Achievements tab, the stage models, rewards toward growth, and the site's prop.
+  // The Bridge to the Far Shore: a project's site, stages and track, and ships and the train ferry go round its land.
+  ["src/game/far-bridge.ts", ["grand", "places", "seaport", "water"]],
+  // What a plot costs: the land card's.
+  ["src/game/land-price.ts", ["landscaping", "sites", "plots-ready"]],
   [["src/game/grand.ts", "src/game/grand-controller.ts", "src/catalogue/assets/flyer.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
   // Town fairs (spec 2026-11-28-late-game-coin-sinks.md, C).
   [["src/game/fairs.ts", "src/game/place-row.ts", "src/ui/places-row.ts", "src/game/passengers.ts", "src/game/town-life.ts", "src/main.ts"], ["fairs"]],

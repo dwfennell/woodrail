@@ -1,3 +1,4 @@
+import { tr, trn } from "../i18n";
 import type { DepotState } from "../economy";
 import type { Town } from "../landscape";
 import { MONTH_S } from "./calendar";
@@ -77,12 +78,12 @@ export function fairTile(world: Pick<World, "economy">, p: Progress, town: Town,
   const coins = fairCoins(level);
   const r = world.economy.fairs.get(town.id);
   const months = (s: number) => Math.max(1, Math.ceil(s / MONTH_S));
-  if (r && r.left > 0) return { state: "on", coins, note: "🎠 The fair is on", left: r.left };
-  if (r && r.year > 0) return { state: "rested", coins, note: `Another in ${months(r.year)} ${months(r.year) === 1 ? "month" : "months"}`, left: r.year };
-  if (p.bestLevel < TREATS_OPEN_LEVEL) return { state: "closed", coins, note: "When a town is a City", left: 0 };
-  if (coinsShort(p) > 0) return { state: "saving", coins, note: "Research first", left: 0 };
-  if (p.coins < coins) return { state: "short", coins, note: `Needs ${coins} 🪙`, left: 0 };
-  return { state: "hold", coins, note: `Hold a fair · ${coins} 🪙`, left: 0 };
+  if (r && r.left > 0) return { state: "on", coins, note: tr("🎠 The fair is on"), left: r.left };
+  if (r && r.year > 0) return { state: "rested", coins, note: trn(months(r.year), "Another in {n} month||a fair", "Another in {n} months||a fair"), left: r.year };
+  if (p.bestLevel < TREATS_OPEN_LEVEL) return { state: "closed", coins, note: tr("When a town is a City"), left: 0 };
+  if (coinsShort(p) > 0) return { state: "saving", coins, note: tr("Research first"), left: 0 };
+  if (p.coins < coins) return { state: "short", coins, note: tr("Needs {coins} 🪙", { coins }), left: 0 };
+  return { state: "hold", coins, note: tr("Hold a fair · {coins} 🪙", { coins }), left: 0 };
 }
 
 /**

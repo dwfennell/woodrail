@@ -2,7 +2,7 @@
    (scripts/icon-font.py, which also writes this unicode-range). Each draws the character it stands for (🪙, 📘, ⏱, the
    goods; planks have no emoji, so they're U+E000), so strings keep their emoji and screen readers their words. Listed
    first wherever a font is named, it draws only these characters; everything else is Nunito's. */
-@font-face { font-family: "Woodrail Icons"; src: url("./assets/woodrail-icons.woff2") format("woff2"); unicode-range: U+2194, U+23F1, U+23F3, U+2601, U+2693, U+2699, U+26A0, U+26A1, U+26AB, U+26BD, U+26CF, U+26EA, U+26F0, U+26F2, U+26F3, U+26F5, U+2709, U+2713, U+2728, U+2754, U+2795, U+2B06, U+2B07, U+E000, U+FE0E, U+FE0F, U+1F306, U+1F309, U+1F30A, U+1F31F, U+1F333, U+1F337, U+1F33C, U+1F33E, U+1F34E, U+1F35E, U+1F366, U+1F36B, U+1F36C, U+1F37D, U+1F381, U+1F393, U+1F39F, U+1F3A0, U+1F3A1, U+1F3A8, U+1F3AB, U+1F3AC, U+1F3AD, U+1F3AF, U+1F3D6, U+1F3D7, U+1F3D9, U+1F3DA, U+1F3DB, U+1F3DF, U+1F3E1, U+1F3E5, U+1F3ED, U+1F41E, U+1F41F, U+1F451, U+1F49B, U+1F4A1, U+1F4A7, U+1F4D8, U+1F4DA, U+1F4E6, U+1F4EC, U+1F4EE, U+1F512, U+1F514, U+1F525, U+1F527, U+1F529, U+1F5BC, U+1F5D1, U+1F5FA, U+1F60A, U+1F682, U+1F683, U+1F689, U+1F68C, U+1F690, U+1F697, U+1F69C, U+1F69E, U+1F6A2, U+1F6A6, U+1F6A7, U+1F6A9, U+1F6AB, U+1F6DD, U+1F6E2, U+1F6E3, U+1F6E4, U+1F947, U+1F956, U+1F95B, U+1F9C0, U+1F9C3, U+1F9D1, U+1F9F0, U+1F9F1, U+1F9F3, U+1F9F8, U+1F9FD, U+1FA91, U+1FA93, U+1FA99, U+1FA9A, U+1FA9F, U+1FAA8, U+1FAB5, U+1FAD8, U+1FAD9; font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Woodrail Icons"; src: url("./assets/woodrail-icons.woff2") format("woff2"); unicode-range: U+2194, U+23F1, U+23F3, U+2601, U+2693, U+2699, U+26A0, U+26A1, U+26AB, U+26BD, U+26CF, U+26EA, U+26F0, U+26F2, U+26F3, U+26F5, U+2709, U+2713, U+2728, U+2754, U+2795, U+2B06, U+2B07, U+E000, U+FE0E, U+FE0F, U+1F306, U+1F309, U+1F30A, U+1F31F, U+1F333, U+1F337, U+1F33C, U+1F33E, U+1F34E, U+1F35E, U+1F366, U+1F36B, U+1F36C, U+1F37D, U+1F381, U+1F393, U+1F39F, U+1F3A0, U+1F3A1, U+1F3A8, U+1F3AB, U+1F3AC, U+1F3AD, U+1F3AF, U+1F3D6, U+1F3D7, U+1F3D9, U+1F3DA, U+1F3DB, U+1F3DF, U+1F3E1, U+1F3E5, U+1F3ED, U+1F41E, U+1F41F, U+1F451, U+1F49B, U+1F4A1, U+1F4A7, U+1F4D8, U+1F4DA, U+1F4E6, U+1F4EC, U+1F4EE, U+1F512, U+1F514, U+1F525, U+1F527, U+1F529, U+1F5BC, U+1F5D1, U+1F5FA, U+1F60A, U+1F682, U+1F683, U+1F689, U+1F68C, U+1F690, U+1F697, U+1F69C, U+1F69E, U+1F6A2, U+1F6A6, U+1F6A7, U+1F6A9, U+1F6AB, U+1F6DD, U+1F6E2, U+1F6E3, U+1F6E4, U+1F947, U+1F956, U+1F95B, U+1F995, U+1F9C0, U+1F9C3, U+1F9D1, U+1F9F0, U+1F9F1, U+1F9F3, U+1F9F8, U+1F9FD, U+1FA91, U+1FA93, U+1FA99, U+1FA9A, U+1FA9F, U+1FAA8, U+1FAB5, U+1FAD8, U+1FAD9; font-weight: 100 900; font-display: block; }
 :root {
   --ink: #2b2118;
   --paper: #f6efe3;
@@ -120,18 +120,18 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .actions .chip { --c: var(--dark); --d: var(--dark-cut); width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 9px; color: var(--paint-ink);
   background: var(--sheen), var(--c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--d), var(--top-drop); }
 .actions .chip.research-btn { --c: var(--blue); --d: var(--blue-cut); }
-.actions .chip[aria-label^="Map"], .actions .chip[aria-label^="Add land"] { --c: var(--green); --d: var(--green-cut); }
-.actions .chip[aria-label^="Undo"], .actions .chip[aria-label^="Redo"], .actions .chip.speed { --c: var(--yellow); --d: var(--yellow-cut); color: var(--wood-ink); }
-.actions .chip[aria-label^="Pause"], .actions .chip[aria-label^="Resume"] { --c: var(--red); --d: var(--red-cut); }
+.actions .chip.top-land { --c: var(--green); --d: var(--green-cut); }
+.actions .chip.top-undo, .actions .chip.speed { --c: var(--yellow); --d: var(--yellow-cut); color: var(--wood-ink); }
+.actions .chip.top-pause { --c: var(--red); --d: var(--red-cut); }
 .actions .chip.speed { width: auto; padding: 0 10px; font-family: var(--display); font-weight: 400; font-size: 17px; }
 /* Icons sit on the painted face's centre, not the box's: lifted half the 4 px cut edge. Undo's and Redo's arrows carry
    their weight low (measured 2 px below their neighbours' ink), so 2 px more. */
 .actions .chip .ui-icon, .actions .chip svg { transform: translateY(-2px); }
-.actions .chip[aria-label^="Undo"] svg, .actions .chip[aria-label^="Redo"] svg { transform: translateY(-4px); }
+.actions .chip.top-undo svg { transform: translateY(-4px); }
 .actions .chip:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -2px 0 var(--d), 0 3px 3px -2px rgba(40, 22, 6, 0.5); }
 /* Its panel open (the map, the board): the block stays pressed in. */
 .actions .chip.active { color: var(--paint-ink); text-shadow: none; background: var(--sheen), var(--c); transform: translateY(2px); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.3), inset 0 -2px 0 var(--d), 0 0 0 2px var(--beech-hi); }
-.actions .chip.active[aria-label^="Undo"], .actions .chip.active[aria-label^="Redo"], .actions .chip.active.speed { color: var(--wood-ink); }
+.actions .chip.active.top-undo, .actions .chip.active.speed { color: var(--wood-ink); }
 /* (Undo with nothing to undo: the block unpainted, its picture faded, still solid against the grass.) */
 .actions .chip:disabled { opacity: 1; color: rgba(58, 42, 28, 0.35); background: var(--sheen), var(--maple); box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 3px 3px -2px rgba(40, 22, 6, 0.3); }
 .chip.text { font-size: 15px; }
@@ -211,12 +211,14 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .tray-item.attention { position: relative; box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--yellow), var(--tile-drop); }
 /* Ready to place with a tap on the floor: a green ring and a little "tap" tag. */
 .tray-item.armed { box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--green), var(--tile-drop); position: relative; }
-.tray-item.armed::after { content: "ready"; position: absolute; top: 4px; left: 50%; transform: translateX(-50%); background: var(--green); color: var(--paint-ink); font-size: 10px; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
+/* The words the tray, the sticker book and the research board take from here are set on <html>, in the player's
+   language (src/ui/css-words.ts). */
+.tray-item.armed::after { content: var(--say-ready); position: absolute; top: 4px; left: 50%; transform: translateX(-50%); background: var(--green); color: var(--paint-ink); font-size: 10px; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
 /* With a count or a price in the corner, "ready" goes under it (on top, it hid what the next tap costs). */
 .tray-item.armed:has(.have)::after { top: 27px; left: auto; right: 6px; transform: none; }
 /* Carried (clicked, following the mouse over the map: click there to place it), marked apart from "ready" (QA). */
 .tray-item.armed.carried { box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--blue), var(--tile-drop); }
-.tray-item.armed.carried::after { content: "placing"; background: var(--blue); }
+.tray-item.armed.carried::after { content: var(--say-placing); background: var(--blue); }
 .tray-item .icon { width: 74px; height: 60px; display: grid; place-items: center; }
 .tray-item .icon svg { width: 76%; height: 76%; }
 .tray-item .icon img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(80, 50, 20, 0.22)); pointer-events: none; }
@@ -852,6 +854,8 @@ html:not([lang="en"]) .engine-actions .engine-actions-gap { display: none; }
 .title-buttons .chip { flex: 1; justify-content: center; }
 .title-buttons .title-games { flex-basis: 100%; }
 .title-buttons .title-games[hidden] { display: none; }
+/* (Longer words than English's: a button grows to two lines or three, rather than spill over its edges.) */
+html:not([lang="en"]) :is(.title-buttons, .games-buttons, .games-load, .games-row, .cloud-card) .chip { height: auto; min-height: 44px; padding-top: 5px; padding-bottom: 8px; line-height: 1.15; }
 /* A quiet way in for a railway saved on another device (a build with a cloud): a small pill under the cards, not a
    third big button. Its card opens over the title, in the middle. */
 .title-foot { display: flex; justify-content: center; }
@@ -1134,7 +1138,7 @@ html:not([lang="en"]) .engine-actions .engine-actions-gap { display: none; }
 .sticker.got { background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); color: var(--wood-ink); }
 .sticker.got .sticker-icon { filter: none; opacity: 1; }
 .sticker.picked { box-shadow: var(--tile-face), 0 0 0 3px var(--wood-ink); }
-.sticker.new::after { content: "New"; position: absolute; top: -4px; right: -2px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--sheen), var(--yellow); color: var(--wood-ink); box-shadow: inset 0 -2px 0 var(--yellow-cut); }
+.sticker.new::after { content: var(--say-new); position: absolute; top: -4px; right: -2px; font-size: 10px; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--sheen), var(--yellow); color: var(--wood-ink); box-shadow: inset 0 -2px 0 var(--yellow-cut); }
 .sticker-name { overflow-wrap: anywhere; }
 .sticker-ticket { margin: 0 2px; min-height: 2.6em; font-size: 13.5px; line-height: 1.3; color: var(--wood-ink-soft); }
 .sticker-ticket b { color: var(--wood-ink); }
@@ -1306,6 +1310,7 @@ html:not([lang="en"]) .engine-actions .engine-actions-gap { display: none; }
 .map-view.compact .map-glyph { display: inline; margin-left: 4px; font-size: 12px; }
 .map-bar { position: absolute; left: 50%; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 150px); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 8px 12px 16px; border-radius: 10px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--top-drop); color: var(--wood-ink); white-space: nowrap; }
 .map-bar span { font-size: 13px; font-weight: 700; color: #6a5340; }
+html:not([lang="en"]) .map-bar { max-width: calc(100% - 24px); box-sizing: border-box; flex-wrap: wrap; justify-content: center; width: max-content; }
 .hud.map-open .goals, .hud.map-open .tray, .hud.board-open .goals, .hud.board-open .tray, .hud.board-open .tray-orient { visibility: hidden; }
 .hud.map-open .map-bar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 16px); }
 
@@ -1445,6 +1450,9 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .town-tabs { display: flex; gap: 3px; padding: 4px; border-radius: 10px; background: var(--groove); box-shadow: var(--groove-sh); }
 .town-tab { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-family: var(--display); font-weight: 400; font-size: 15px; letter-spacing: 0.02em; line-height: 1; color: var(--wood-ink-soft); cursor: pointer; white-space: nowrap; }
 .town-tab.on { background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); color: var(--wood-ink); }
+html:not([lang="en"]) .town-tab { flex: 1 1 auto; padding: 0 2px; font-size: 14px; letter-spacing: 0; gap: 3px; }
+html:not([lang="en"]) .town-tabs { flex-wrap: wrap; }
+html:not([lang="en"]) .town-tab { min-width: max-content; }
 /* Ready here (a project to start, a place to build): a yellow peg on its tab. Not yet: a hole. */
 .town-peg, .town-hole { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
 .town-peg { background: var(--peg-yellow); box-shadow: var(--peg-drop); }
@@ -1522,6 +1530,7 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .grand-price.short { color: var(--stamp-brown); box-shadow: inset 0 0 0 1.3px rgba(90, 58, 26, 0.6); }
 .grand-mark { max-width: 46%; overflow: hidden; text-overflow: ellipsis; color: var(--stamp-brown); box-shadow: inset 0 0 0 1.3px rgba(90, 58, 26, 0.6); }
 .grand-mark.earned, .grand-mark.building { color: var(--stamp-green-ink); box-shadow: inset 0 0 0 1.5px var(--stamp-green); }
+html:not([lang="en"]) .grand-mark { height: auto; min-height: 24px; padding: 3px 7px; white-space: normal; line-height: 1.15; box-sizing: border-box; }
 /* The Journal's "Build it in": a maple row per town (ready ones with a peg, first); a tap opens its card there. */
 .ach-cities { display: flex; flex-direction: column; gap: 6px; margin: 2px 10px 10px 48px; }
 .ach-cities-k { margin: 0; font-family: var(--display); font-size: 12.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--wood-ink-soft); }
@@ -1687,9 +1696,9 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .bp-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; list-style: none; cursor: pointer; font-size: 13px; font-weight: 800; color: var(--wood-ink-soft); }
 .bp-more > summary::-webkit-details-marker { display: none; }
 .bp-more-hint { display: flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; background: var(--groove); box-shadow: var(--groove-sh); font-size: 12.5px; color: var(--wood-ink-soft); }
-.bp-more-hint::after { content: "More"; }
+.bp-more-hint::after { content: var(--say-more); }
 .bp-more-hint::before { content: ""; width: 7px; height: 7px; margin-top: -3px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
-.bp-more[open] .bp-more-hint::after { content: "Less"; }
+.bp-more[open] .bp-more-hint::after { content: var(--say-less); }
 .bp-more[open] .bp-more-hint::before { margin-top: 3px; transform: rotate(-135deg); }
 .bp-more[open] > summary { margin-bottom: 6px; }
 .bp-key { width: 12px; height: 12px; border-radius: 50%; margin-left: 8px; }
@@ -1704,6 +1713,7 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .bp-facts { display: flex; flex-direction: column; gap: 6px; }
 .bp-fact, .bp-full-cost { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 700; color: var(--wood-ink); line-height: 1.35; }
 .bp-fact > b, .bp-full-cost > b { flex: none; width: 60px; font-size: 12px; font-weight: 800; color: var(--wood-ink-soft); }
+html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width: 72px; }
 .bp-fact-body { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .bp-fact.bp-makes { align-items: center; }
 .bp-req { padding: 1px 7px; border-radius: 8px; background: #e7eef8; color: #2a4f80; font-size: 12.5px; }
@@ -2208,6 +2218,8 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .lines-head { display: flex; align-items: center; gap: 8px; color: var(--wood-ink); min-height: 44px; padding-right: 40px; }
 .lines-head b { font-family: var(--display); font-size: 24px; font-weight: 400; letter-spacing: 0.02em; line-height: 1; }
 .lines-count { font-size: 13.5px; font-weight: 700; color: var(--wood-ink-soft); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:not([lang="en"]) .lines-head { flex-wrap: wrap; }
+html:not([lang="en"]) .lines-count { order: 1; flex-basis: 100%; }
 .lines-head .lines-new { flex: 0 0 auto; }
 /* + New line: the panel's one painted block. */
 .lines-view .chip.lines-new { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.02em; background: var(--sheen), #23722f; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 #164a1e, var(--block-drop); }
@@ -2521,6 +2533,8 @@ html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .gs-card .gs-car { display: flex; align-items: flex-end; height: 42px; }
 .gs-card .gs-car svg { display: block; height: 100%; width: auto; max-width: 100%; }
 .gs-card .gs-amount { font-size: 16px; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
+html:not([lang="en"]) .gs-card { padding-inline: 5px; }
+html:not([lang="en"]) .gs-card .gs-amount { font-size: 15px; letter-spacing: -0.01em; }
 .gs-card .gs-line { font-size: 12.5px; font-weight: 700; line-height: 1.25; color: #6a4f34; overflow-wrap: anywhere; }
 .gs-card.gs-boost { border-color: #8fb3df; }
 .gs-card.gs-rare { border-color: #c9a86a; }

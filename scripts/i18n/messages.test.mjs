@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LANGUAGES } from "../../src/i18n/choose";
 import { otherWords } from "./glossary.mjs";
@@ -38,6 +39,11 @@ describe("the game's sentences", () => {
     const list = known();
     const fresh = allUnmoved().filter((u) => !list.has(u.text)).map((u) => `${u.file}:${u.line}: ${u.text}`);
     expect(fresh, "say these with tr (docs/agents/languages.md), or if no player sees one, put `// not shown: <why>` above it").toEqual([]);
+  });
+
+  it("aren't what a style goes by: a button found by its English name loses its look in every other language", () => {
+    const css = readFileSync(new URL("../../src/style.css", import.meta.url), "utf8");
+    expect(css.match(/\[(?:title|aria-label|alt|placeholder|data-title)[*^$~|]?=[^\]]*\]/g) ?? []).toEqual([]);
   });
 
   it("are the whole game before a language is offered", () => {

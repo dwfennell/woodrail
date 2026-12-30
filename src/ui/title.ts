@@ -1,7 +1,9 @@
 import type { GameMode } from "../game/modes";
-import { savedWhen, type TitleOffer } from "../persist/cloud-known";
+import { type Msg, msg, say, tr } from "../i18n";
+import { railwaySize, savedWhen, type TitleOffer } from "../persist/cloud-known";
 import type { PieceTypeId } from "../track";
 import { blockWord } from "./blocks";
+import { sayCssWords } from "./css-words";
 
 export interface TitleHandlers {
   /** Play a mode: carry on with its autosave, or start it afresh. */
@@ -29,23 +31,26 @@ export interface TitleOptions {
 
 /** The pictures on the cards: a piece (carved before the title shows) and a train. */
 export const TITLE_ART_PIECE: PieceTypeId = "switch-3way";
+// not shown: its key on the tray
 export const TITLE_ART_TRAIN = "Full train";
 
-const CARDS: { mode: GameMode; name: string; blurb: string; fresh: string; freshTitle: string; art: string; beta?: boolean }[] = [
+const CARDS: { mode: GameMode; name: Msg; blurb: Msg; goTitle: Msg; fresh: Msg; freshTitle: Msg; art: string; beta?: boolean }[] = [
   {
     mode: "sandbox",
-    name: "Sandbox",
-    blurb: "Build anything, anywhere. Every piece, every train, no rules.",
-    fresh: "New map",
-    freshTitle: "Start a new landscape of towns, hills and rivers",
+    name: msg("Sandbox"),
+    blurb: msg("Build anything, anywhere. Every piece, every train, no rules."),
+    goTitle: msg("Carry on with your sandbox railway"),
+    fresh: msg("New map"),
+    freshTitle: msg("Start a new landscape of towns, hills and rivers"),
     art: `piece:${TITLE_ART_PIECE}`,
   },
   {
     mode: "game",
-    name: "Game",
-    blurb: "Connect the towns and keep them supplied, one goal at a time.",
-    fresh: "New game",
-    freshTitle: "Start the goals from the beginning on the starter map",
+    name: msg("Game"),
+    blurb: msg("Connect the towns and keep them supplied, one goal at a time."),
+    goTitle: msg("Carry on with your game railway"),
+    fresh: msg("New game"),
+    freshTitle: msg("Start the goals from the beginning on the starter map"),
     art: `train:${TITLE_ART_TRAIN}`,
     beta: true,
   },
@@ -63,6 +68,8 @@ export class TitleScreen {
 
   constructor(parent: HTMLElement, handlers: TitleHandlers, opts: TitleOptions = {}) {
     this.handlers = handlers;
+    // (Made as the game is, its language in: the words the tray, the sticker book and the research board take from CSS.)
+    sayCssWords();
     this.root.className = "title-screen";
     this.root.hidden = true;
     this.root.innerHTML = `
@@ -78,18 +85,18 @@ export class TitleScreen {
       card.className = `title-card mode-${c.mode}`;
       card.innerHTML = `
         <span class="title-art"></span>
-        <h2>${c.name}${c.beta ? ` <span class="beta">Beta</span>` : ""}</h2>
-        <p>${c.blurb}</p>
+        <h2>${say(c.name)}${c.beta ? ` <span class="beta">${tr("Beta")}</span>` : ""}</h2>
+        <p>${say(c.blurb)}</p>
         <div class="title-buttons"></div>`;
       const art = card.querySelector<HTMLElement>(".title-art")!;
       const url = opts.thumbnails?.get(c.art);
       if (url) art.style.backgroundImage = `url(${url})`;
       const buttons = card.querySelector(".title-buttons")!;
-      const go = button("Continue", `Carry on with your ${c.name.toLowerCase()} railway`, "chip text primary", () => handlers.play(c.mode, false));
-      const fresh = button(c.fresh, c.freshTitle, "chip text", () => handlers.play(c.mode, true));
+      const go = button(tr("Continue"), say(c.goTitle), "chip text primary", () => handlers.play(c.mode, false));
+      const fresh = button(say(c.fresh), say(c.freshTitle), "chip text", () => handlers.play(c.mode, true));
       buttons.append(go, fresh);
       if (c.mode === "game" && handlers.games) {
-        this.gamesBtn = button("Your games", "Every game kept on this device: open, rename, copy or delete one", "chip text title-games", () => handlers.games!());
+        this.gamesBtn = button(tr("Your games"), tr("Every game kept on this device: open, rename, copy or delete one"), "chip text title-games", () => handlers.games!());
         this.gamesBtn.hidden = true;
         buttons.append(this.gamesBtn);
       }
@@ -109,7 +116,7 @@ export class TitleScreen {
         note.textContent = opts.cloudNote;
         foot.append(note);
       }
-      foot.append(button("☁ Load with a code", "Carry on with a railway saved online: type its code (three words and four numbers)", `title-cloud${opts.cloudNote ? " main" : ""}`, () => handlers.loadCloud!()));
+      foot.append(button(`☁ ${tr("Load with a code")}`, tr("Carry on with a railway saved online: type its code (three words and four numbers)"), `title-cloud${opts.cloudNote ? " main" : ""}`, () => handlers.loadCloud!()));
       foot.classList.toggle("noted", !!opts.cloudNote);
       foot.hidden = false;
     }
@@ -146,8 +153,9 @@ export class TitleScreen {
       row.replaceChildren();
       row.hidden = !o || !this.handlers.continueCloud;
       if (!o || row.hidden) continue;
-      const what = `${o.desc ? `${o.desc}, ` : ""}saved ${savedWhen(o.savedAt, now)}`;
-      const b = button("☁ Continue from cloud", o.newer ? "Saved by a newer version of the game: update this one to open it" : `Carry on with your railway saved online (${what})`, "title-cloud-go", async () => {
+      const when = savedWhen(o.savedAt, now);
+      const what = o.desc ? tr("{pieces}, saved {when}", { pieces: railwaySize(o.desc), when }) : tr("saved {when}", { when });
+      const b = button(`☁ ${tr("Continue from cloud")}`, o.newer ? tr("Saved by a newer version of the game: update this one to open it") : tr("Carry on with your railway saved online ({what})", { what }), "title-cloud-go", async () => {
         if (b.disabled) return;
         b.disabled = true;
         b.classList.add("busy");
@@ -173,7 +181,7 @@ export class TitleScreen {
       b.disabled = o.newer;
       const sub = document.createElement("span");
       sub.className = "title-cloud-when";
-      sub.textContent = o.newer ? "Saved by a newer version: update the game to open it" : what;
+      sub.textContent = o.newer ? tr("Saved by a newer version: update the game to open it") : what;
       b.append(sub);
       row.append(b);
     }

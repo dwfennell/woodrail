@@ -1,4 +1,5 @@
 import { explainer, type Explainer, type ExplainerId } from "./explainers";
+import { mid, say, tr } from "../i18n";
 
 /**
  * The "Learn more" sheet: an explainer (explainers.ts) as a card over the game, its sections each a heading, a few
@@ -44,8 +45,8 @@ export class ExplainerSheet {
     x.type = "button";
     x.className = "close explainer-x";
     x.textContent = "✕";
-    x.title = "Close";
-    x.setAttribute("aria-label", "Close");
+    x.title = tr("Close");
+    x.setAttribute("aria-label", tr("Close"));
     x.addEventListener("click", (e) => {
       e.stopPropagation();
       this.hide();
@@ -57,7 +58,7 @@ export class ExplainerSheet {
     this.back = document.createElement("button");
     this.back.type = "button";
     this.back.className = "chip text primary explainer-back";
-    this.back.textContent = "Back";
+    this.back.textContent = tr("Back||closes this sheet, or goes to the one before");
     this.back.addEventListener("click", (e) => {
       e.stopPropagation();
       const last = this.trail.pop();
@@ -96,11 +97,11 @@ export class ExplainerSheet {
   }
 
   private draw(x: Explainer): void {
-    this.titleEl.textContent = x.title;
+    this.titleEl.textContent = say(x.title);
     const parts: HTMLElement[] = [];
     const intro = document.createElement("p");
     intro.className = "explainer-intro";
-    intro.textContent = x.intro;
+    intro.textContent = say(x.intro);
     parts.push(intro);
     for (const s of x.sections) {
       const sec = document.createElement("section");
@@ -108,15 +109,15 @@ export class ExplainerSheet {
       const pic = document.createElement("div");
       pic.className = "explainer-picture";
       pic.setAttribute("role", "img");
-      pic.setAttribute("aria-label", s.alt);
+      pic.setAttribute("aria-label", say(s.alt));
       // (Our own drawings, from explainers.ts: no outside text goes in here.)
       pic.innerHTML = s.picture;
       const h = document.createElement("h3");
       h.className = "explainer-heading";
-      h.textContent = s.heading;
+      h.textContent = say(s.heading);
       const p = document.createElement("p");
       p.className = "explainer-text";
-      p.textContent = s.text;
+      p.textContent = say(s.text);
       sec.append(pic, h, p);
       parts.push(sec);
     }
@@ -128,7 +129,7 @@ export class ExplainerSheet {
         b.type = "button";
         b.className = "learn-more explainer-see";
         b.dataset.explainer = id;
-        b.textContent = `More about ${explainer(id).title.toLowerCase()}`;
+        b.textContent = tr("More about {topic}", { topic: mid(say(explainer(id).title)) });
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           if (this.shownId) this.trail.push(this.shownId);

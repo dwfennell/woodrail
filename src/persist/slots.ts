@@ -10,6 +10,7 @@
  * that doesn't fit is taken out again, the player told there's no room. Packing a game takes a moment, and the cloud may
  * park another meanwhile: the index is read again after it, and changed and written with nothing awaited between.
  */
+import { languageCode, type Msg, msg, tr } from "../i18n";
 import { err, ok, type Result } from "../lib/result";
 import { LEGACY_HILLS } from "../landscape/hills";
 import { LEGACY_WATER, mapCode } from "../landscape/water";
@@ -26,10 +27,16 @@ export const NAME_MAX = 40;
 /** Deleted games remembered (so the cloud never brings one back). */
 const DELETED_MAX = 50;
 
-export const NO_ROOM = "No room for another game on this device: delete one in Your games first";
-export const UNREADABLE = "That game couldn't be read";
+export const NO_ROOM = msg("No room for another game on this device: delete one in Your games first");
+export const UNREADABLE = msg("That game couldn't be read");
 /** What a game this build couldn't open is renamed to begin with, parked in Your games (`keepUnreadable`). */
+// not shown: as saved; `gameLabel` says it
 export const UNREADABLE_PREFIX = "Couldn't open: ";
+/** The names the game gives, as saved (`gameLabel` says them): a railway with no better name, and the first map. */
+// not shown: as saved
+const A_RAILWAY = "A railway";
+// not shown: as saved
+const STARTER_MAP = "Starter map";
 
 export interface GameEntry {
   id: string;
@@ -75,9 +82,9 @@ const randomId = (): string => Array.from({ length: 8 }, () => "abcdefghijklmnop
 
 /** A game's name from its map: "Starter map" (the first game's), or its map code (what ☰ shows, a seed box takes). */
 export function nameOfLand(l: { seed?: unknown; starter?: unknown; hills?: unknown; water?: unknown; coast?: unknown }): string {
-  if (typeof l.seed !== "number") return "A railway";
+  if (typeof l.seed !== "number") return A_RAILWAY;
   // (Every Game map is starter-style: only the starter map's own seed is the starter map.)
-  if (l.starter && l.seed === STARTER_SEED) return "Starter map";
+  if (l.starter && l.seed === STARTER_SEED) return STARTER_MAP;
   return mapCode({ seed: l.seed, hills: (typeof l.hills === "string" ? l.hills : LEGACY_HILLS) as never, water: (typeof l.water === "string" ? l.water : LEGACY_WATER) as never, coast: !!l.coast });
 }
 
@@ -85,10 +92,32 @@ export function nameOfLand(l: { seed?: unknown; starter?: unknown; hills?: unkno
 export function nameOfSave(raw: string | null | undefined): string {
   try {
     const l = (JSON.parse(raw ?? "null") as { landscape?: Parameters<typeof nameOfLand>[0] } | null)?.landscape;
-    return l ? nameOfLand(l) : "A railway";
+    return l ? nameOfLand(l) : A_RAILWAY;
   } catch {
-    return "A railway";
+    return A_RAILWAY;
   }
+}
+
+/** What a copy's name and a pasted map's end with, in brackets, as saved. */
+const COPY = "copy";
+// not shown: as saved
+const FROM_TEXT = "from text";
+
+/**
+ * A game's name as it's shown. The names the game gives are saved in English (they're matched here and in the cloud's
+ * copies) and said in the player's language; one the player typed is theirs, and stays.
+ */
+export function gameLabel(name: string): string {
+  if (languageCode() === "en") return name;
+  if (name.startsWith(UNREADABLE_PREFIX)) return tr("Couldn't open: {name}", { name: gameLabel(name.slice(UNREADABLE_PREFIX.length)) });
+  if (name.endsWith(` (${COPY})`)) return tr("{name} (copy)", { name: gameLabel(name.slice(0, -COPY.length - 3)) });
+  if (name.endsWith(` (${FROM_TEXT})`)) return tr("{name} (from text)", { name: gameLabel(name.slice(0, -FROM_TEXT.length - 3)) });
+  if (name === A_RAILWAY) return tr("A railway");
+  if (name === STARTER_MAP) return tr("Starter map");
+  // (A game begun whose map isn't made yet: `beginNew`.)
+  // not shown: as saved
+  if (name === "New game") return tr("New game");
+  return name;
 }
 
 export const cleanName = (name: string): string => name.replace(/\s+/g, " ").trim().slice(0, NAME_MAX);
@@ -153,7 +182,7 @@ export class SlotStore {
       if (!v || v.v !== 1 || !Array.isArray(v.games)) return null;
       const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
       const games = v.games.flatMap((g: Partial<GameEntry>) =>
-        g && typeof g.id === "string" && g.id ? [{ id: g.id, name: typeof g.name === "string" ? g.name : "A railway", created: num(g.created), played: num(g.played), playMs: num(g.playMs), goals: num(g.goals), coins: num(g.coins) }] : [],
+        g && typeof g.id === "string" && g.id ? [{ id: g.id, name: typeof g.name === "string" ? g.name : A_RAILWAY, created: num(g.created), played: num(g.played), playMs: num(g.playMs), goals: num(g.goals), coins: num(g.coins) }] : [],
       );
       const open = typeof v.open === "string" ? v.open : null;
       return { v: 1, open, games, deleted: Array.isArray(v.deleted) ? v.deleted.filter((d): d is string => typeof d === "string") : [] };
@@ -214,7 +243,7 @@ export class SlotStore {
       let e = i.games.find((g) => g.id === id);
       if (!e) {
         const t = this.now();
-        e = { id, name: cleanName(tag?.name || nameOfSave(raw)) || "A railway", created: t, played: t, playMs: 0, ...this.factsOf((k) => this.get(k)) };
+        e = { id, name: cleanName(tag?.name || nameOfSave(raw)) || A_RAILWAY, created: t, played: t, playMs: 0, ...this.factsOf((k) => this.get(k)) };
         i.games.push(e);
       }
       i.deleted = i.deleted.filter((d) => d !== id);
@@ -316,7 +345,7 @@ export class SlotStore {
    * Open a parked game: the open one parked first, then this one's keys written into the live keys (and its parked copy
    * let go). The page should start again on them (`reloadInto`).
    */
-  async open(id: string): Promise<Result<void, string>> {
+  async open(id: string): Promise<Result<void, Msg>> {
     const i0 = this.index();
     if (i0.open === id) return ok(undefined);
     const packed = this.get(parkedKey(id));
@@ -349,12 +378,12 @@ export class SlotStore {
    * A new game: the open one parked, the live keys cleared but for the new game's tag. Its id, or why not (no room:
    * nothing changed). The caller then makes its map and saves it into the live keys, as a new game always did.
    */
-  async beginNew(name: string): Promise<Result<string, string>> {
+  async beginNew(name: string): Promise<Result<string, Msg>> {
     if (!(await this.park())) return err(NO_ROOM);
     const i = this.index();
     const id = this.freshId(i);
     const t = this.now();
-    const clean = cleanName(name) || "A railway";
+    const clean = cleanName(name) || A_RAILWAY;
     i.games.push({ id, name: clean, created: t, played: t, playMs: 0, goals: 0, coins: 0 });
     i.open = id;
     for (const k of this.keys.live) this.remove1(k);
@@ -401,11 +430,11 @@ export class SlotStore {
   /** The open game loaded after all: "Couldn't open: " taken off its name again. */
   noteReadable(): void {
     const e = this.openEntry();
-    if (e && e.name.startsWith(UNREADABLE_PREFIX)) this.rename(e.id, e.name.slice(UNREADABLE_PREFIX.length) || "A railway");
+    if (e && e.name.startsWith(UNREADABLE_PREFIX)) this.rename(e.id, e.name.slice(UNREADABLE_PREFIX.length) || A_RAILWAY);
   }
 
   /** A copy of a game, parked beside it ("… (copy)"), its picture too. Its id, or why not (nothing changed). */
-  async copy(id: string): Promise<Result<string, string>> {
+  async copy(id: string): Promise<Result<string, Msg>> {
     let i = this.index();
     const src = i.games.find((g) => g.id === id);
     if (!src) return err(UNREADABLE);
@@ -417,7 +446,7 @@ export class SlotStore {
     }
     if (!keys || keys[this.keys.save] === undefined) return err(UNREADABLE);
     const copyId = this.freshId(i);
-    const name = cleanName(`${src.name.replace(/ \(copy\)$/, "").slice(0, NAME_MAX - 7)} (copy)`);
+    const name = cleanName(`${src.name.replace(/ \(copy\)$/, "").slice(0, NAME_MAX - 7)} (${COPY})`);
     keys[this.keys.session] = withTag(keys[this.keys.session], { id: copyId, name });
     const packed = await packKeys(keys);
     try {
@@ -444,7 +473,7 @@ export class SlotStore {
    * A game from elsewhere (a "Copy map for a bug report" text pasted in Your games) parked beside the others under a
    * new id, never in place of one: only the game's own keys of it are kept. Its id, or why not (nothing changed).
    */
-  async add(from: Readonly<Record<string, string>>, label = "from text"): Promise<Result<{ id: string; name: string }, string>> {
+  async add(from: Readonly<Record<string, string>>, label = FROM_TEXT): Promise<Result<{ id: string; name: string }, Msg>> {
     const keys: Keys = {};
     for (const k of this.keys.live) if (typeof from[k] === "string") keys[k] = from[k];
     if (keys[this.keys.save] === undefined) return err(UNREADABLE);
@@ -484,7 +513,7 @@ export class SlotStore {
    * keys for the open one (the page should start again on them), else its parked copy. The caller kept what it was
    * first. Why not, or ok (on no room, nothing's changed).
    */
-  async replace(id: string, from: Readonly<Record<string, string>>): Promise<Result<void, string>> {
+  async replace(id: string, from: Readonly<Record<string, string>>): Promise<Result<void, Msg>> {
     let i = this.index();
     let e = i.games.find((g) => g.id === id);
     if (!e) return err(UNREADABLE);

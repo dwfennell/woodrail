@@ -1,4 +1,5 @@
 import type { Situation } from "./situation-tips";
+import { tr } from "../i18n";
 
 /**
  * Situation help's "The game is paused" (detector #5, spec docs/superpowers/specs/2026-11-18-situation-help.md): a
@@ -18,13 +19,22 @@ export const PAUSE_GRACE_S = 10;
 /** Paused this long (wall s) while laying track: said. */
 export const PAUSED_BUILDING_S = 120;
 
+/** The tip (its words are getters: said as they're read, not as the module loads). */
 export const PAUSED: Situation = {
   id: "paused",
   key: "paused",
-  title: "The game is paused",
-  short: "Paused",
-  text: "Trains stand still while it's paused. Tap the play button to run them.",
-  toast: "The game is paused",
+  get title() {
+    return tr("The game is paused");
+  },
+  get short() {
+    return tr("Paused");
+  },
+  get text() {
+    return tr("Trains stand still while it's paused. Tap the play button to run them.");
+  },
+  get toast() {
+    return tr("The game is paused");
+  },
   fixed: "",
 };
 

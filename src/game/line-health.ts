@@ -1,3 +1,4 @@
+import { type Msg, msg } from "../i18n";
 import type { TrainState } from "./engine-status";
 
 /**
@@ -21,7 +22,7 @@ export function lineHealth(states: readonly TrainState[]): LineHealth {
 }
 
 /** The pill's words: "Moving", "Waiting", "Stuck: needs you", "No trains". */
-export const HEALTH_WORDS: Readonly<Record<LineHealth, string>> = { moving: "Moving", waiting: "Waiting", stuck: "Stuck: needs you", none: "No trains" };
+export const HEALTH_WORDS: Readonly<Record<LineHealth, Msg>> = { moving: msg("Moving"), waiting: msg("Waiting"), stuck: msg("Stuck: needs you"), none: msg("No trains") };
 
 /** Lines in the list, problems first: stuck, then no trains, then waiting, then moving; by name within each. */
 export const HEALTH_ORDER: Readonly<Record<LineHealth, number>> = { stuck: 0, none: 1, waiting: 2, moving: 3 };

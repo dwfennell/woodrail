@@ -1,3 +1,4 @@
+import { type Msg, msg } from "../i18n";
 import type { CargoKind } from "../economy/cargo";
 import { covers, minus, plus, times, total, type Bag } from "../economy/goods";
 import { specialWants, type Specialised, type SpecialtyId } from "./specialty";
@@ -9,19 +10,22 @@ import { BANK_SHARE, smileShare } from "./places";
  * it adds when it does.
  */
 export interface TownLevel {
-  readonly name: string;
+  readonly name: Msg;
   readonly wants: Bag;
   readonly houses: number;
 }
 
 export const TOWN_LEVELS: readonly TownLevel[] = [
-  { name: "Hamlet", wants: { planks: 4 }, houses: 2 },
-  { name: "Village", wants: { planks: 8 }, houses: 3 },
+  { name: msg("Hamlet"), wants: { planks: 4 }, houses: 2 },
+  { name: msg("Village"), wants: { planks: 8 }, houses: 3 },
   // A town wants flour to become a city: the farm chain (Harvesters → Farming → Mills) is the mid-game.
-  { name: "Town", wants: { planks: 14, flour: 6 }, houses: 3 },
+  { name: msg("Town"), wants: { planks: 14, flour: 6 }, houses: 3 },
   // A city wants stone to grow on (quarries are researched at a school beside a city: its library wing).
-  { name: "City", wants: { planks: 22, flour: 12, stone: 10 }, houses: 4 },
+  { name: msg("City"), wants: { planks: 22, flour: 12, stone: 10 }, houses: 4 },
 ];
+
+/** The city's name with its stars, past the table (five at most). */
+const STARRED: readonly Msg[] = [msg("City ★"), msg("City ★★"), msg("City ★★★"), msg("City ★★★★"), msg("City ★★★★★")];
 
 /** Past the table, each level wants this much more than the one before: demand keeps rising. */
 const GROWTH = 1.5;
@@ -35,13 +39,13 @@ export function townLevel(n: number): TownLevel {
   // city ★★ tools too.
   const iron = beyond >= 1 ? { iron: Math.round(10 * GROWTH ** (beyond - 1)), furniture: Math.round(6 * GROWTH ** (beyond - 1)) } : {};
   const tools = beyond >= 2 ? { tools: Math.round(4 * GROWTH ** (beyond - 2)) } : {};
-  return { name: `${last.name} ${"★".repeat(Math.min(beyond, 5))}`, wants: { ...times(last.wants, GROWTH ** beyond), ...iron, ...tools }, houses: last.houses };
+  return { name: STARRED[Math.min(beyond, STARRED.length) - 1], wants: { ...times(last.wants, GROWTH ** beyond), ...iron, ...tools }, houses: last.houses };
 }
 
 export interface TownStatus {
   /** 0 = hamlet. */
   level: number;
-  name: string;
+  name: Msg;
   /** What it wants to grow again, and how much of that it has had since it last grew. */
   wants: Bag;
   got: Bag;
@@ -138,6 +142,9 @@ export function payFor(kind: CargoKind, status: TownStatus): number {
   const price = kind === "planks" && status.level <= 1 ? EARLY_PLANK_PRICE : kind === "flour" && status.level <= 2 ? EARLY_FLOUR_PRICE : (PRICES[kind] ?? 0);
   return (status.wants[kind] ?? 0) > 0 || FULL_PAY.has(kind) || (status.specialty === "market" && FOODS.has(kind)) ? price : Math.ceil(price / 2);
 }
+
+/** Coins for a plot of the far shore, however much land the map has (spec 2026-12-24-far-shore.md). */
+export const FAR_PLOT_PRICE = 600;
 
 /**
  * Coins for the next plot of land: dearer the more land you have (a new game's land is four plots); with a bank, a

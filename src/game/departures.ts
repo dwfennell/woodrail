@@ -1,3 +1,4 @@
+import { lineLabel } from "./line-name";
 import type { Economy } from "../economy";
 
 /** One row of a big station's departure board: a line's colour and "Red line → Mill". */
@@ -28,7 +29,7 @@ export function departures(economy: Pick<Economy, "lineIdOf" | "lines" | "routeO
     let to = -1;
     for (let k = 1; k < n && to < 0; k++) if (route.stops[(i + k) % n].depotId !== depotId) to = route.stops[(i + k) % n].depotId;
     if (to < 0) continue;
-    due.push({ lineId, engine, row: { colour: line.colour, text: `${line.name} → ${nameOf(to)}` } });
+    due.push({ lineId, engine, row: { colour: line.colour, text: `${lineLabel(line.name)} → ${nameOf(to)}` } });
   }
   due.sort((a, b) => a.lineId - b.lineId || a.engine - b.engine);
   const rows: BoardRow[] = [];

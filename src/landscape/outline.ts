@@ -1,3 +1,6 @@
+import { farDistance, farPlots, type Coast } from "./coast";
+import { CELL, extentOf } from "./grid";
+
 /** Outlines of grid regions (rivers, roads) as polygons in grid units: x = column, z = row, cell corners on integers. */
 
 export interface LoopPoint {
@@ -119,4 +122,12 @@ export function loopArea(loop: Loop): number {
   let s = 0;
   for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) s += loop[j].x * loop[i].z - loop[i].x * loop[j].z;
   return s / 2;
+}
+
+/** The far shore's outline (`farDistance`), its corners rounded, in the world's mm: for the open sea's sheet to go round. */
+export function farShoreLoops(c: Coast): Loop[] {
+  const e = extentOf(farPlots(c));
+  return traceRegions((col, row) => farDistance(c, e.col0 + col, e.row0 + row) > 0, e.col1 - e.col0, e.row1 - e.row0).map((loop) =>
+    smoothLoop(loop).map((q) => ({ x: (e.col0 + q.x) * CELL, z: (e.row0 + q.z) * CELL })),
+  );
 }

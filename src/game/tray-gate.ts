@@ -1,7 +1,7 @@
 import { aOrAn, total } from "../economy/goods";
 import type { CarLook } from "../sim";
 import type { PieceTypeId } from "../track";
-import { costTag, refundText, trayCostTag } from "../ui/cost-tag";
+import { costTag, moreNeeded, refundText, trayCostTag } from "../ui/cost-tag";
 import type { TrayItem } from "../ui/tray-catalogue";
 import type { AppContext } from "./app-context";
 import { costOf, craftNow, craftShort, lacking, makeNote, uncraft, workshops } from "./crafting";
@@ -15,7 +15,7 @@ import { ROAD_COINS, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from ".
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./supply";
 import { techOf } from "./tech";
 import { isFree, isGift, LOOK_TECH, ruleOf, thingName, thingsFor, type ThingId, type ThingItem } from "./things";
-import { type Msg, say } from "../i18n";
+import { languageCode, mid, say, tr, trn, type Msg } from "../i18n";
 
 /** A tray tile's badge (Game mode): how many are left, what the next costs, or locked. */
 export type TrayBadge = { text: string; empty: boolean; attention?: boolean; craft?: boolean; locked?: boolean };
@@ -117,17 +117,16 @@ export class TrayGate {
     if (lack.size === 0) return true;
     // One thing short: by its own name; more (a train's wagons): by the tray item's.
     const one = lack.size === 1 ? [...lack.values()][0] : 0;
-    const label = one === 1 ? ruleOf([...lack.keys()][0])!.label : "label" in item && typeof item.label === "string" ? item.label : "That";
+    const label = one === 1 ? thingName([...lack.keys()][0]) : "label" in item && typeof item.label === "string" ? say(item.label as Msg) : tr("That||a thing from the tray");
     // (A second engine before Signals: what it can't do yet, said as it's made. Asked before it's owned.)
     const engineNote = lack.has("car:engine") ? makeNote(progress, "car:engine") : null;
     const why = make ? craftNow(game.world, progress, lack) : craftShort(game.world, progress, lack);
     if (why === "no-workshop") {
-      hud.toast(`No ${label.toLowerCase()} left. Place your workshop (Industries tab) to make more`, false, 3600);
+      hud.toast(tr("No {thing} left. Place your workshop (Industries tab) to make more", { thing: mid(label) }), false, 3600);
       return false;
     }
     if (why) {
-      const short = [total(why.goods) > 0 ? `${costTag(why.goods)} more at the workshop` : "", why.coins > 0 ? `${costTag({}, why.coins)} more` : ""].filter(Boolean).join(" and ");
-      hud.toast(`${label}: needs ${short}`, false, 3600);
+      hud.toast(tr("{thing}: needs {cost}", { thing: label, cost: moreNeeded(why.goods, why.coins) }), false, 3600);
       return false;
     }
     if (!make) return true;
@@ -138,8 +137,10 @@ export class TrayGate {
     const cost = costOf(lack, game.world);
     this.pieceRefund = this.pieceMade ? refundText(one === 1 ? label : describeThings([...lack]), cost.goods, cost.coins) : "";
     // "a switch", "3 flatbed wagons", or a whole train by its name.
-    const made = one === 1 ? aOrAn(label.toLowerCase()) : one > 1 ? describeThings([...lack]).toLowerCase() : label.toLowerCase();
-    const said = `Made ${made}: ${[total(cost.goods) > 0 ? `${costTag(cost.goods)} from the workshop` : "", cost.coins > 0 ? costTag({}, cost.coins) : ""].filter(Boolean).join(" and ")}${engineNote ? `. ${engineNote}` : ""}`;
+    const thing = one > 1 ? mid(describeThings([...lack])) : one === 1 && languageCode() === "en" ? aOrAn(mid(label)) : mid(label);
+    const coins = cost.coins > 0 ? costTag({}, cost.coins) : "";
+    const price = total(cost.goods) === 0 ? coins : coins ? tr("{goods} from the workshop and {coins}", { goods: costTag(cost.goods), coins }) : tr("{goods} from the workshop", { goods: costTag(cost.goods) });
+    const said = `${tr("Made {thing}: {price}", { thing, price })}${engineNote ? `. ${engineNote}` : ""}`;
     // A train's is said once it's on the track (dropped off it, nothing's made after all).
     if (this.trainMade) this.trainSaid = said;
     else if (this.pieceMade) this.pieceSaid = said;
@@ -167,10 +168,10 @@ export class TrayGate {
     // (A signal mark: locked till Signals is learned, as its tray badge says; its note and toast open Research there.)
     if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: thingName("piece:signal") };
     // (Raise and Lower, the Track tab's Landscaping shelf: locked till Landscaping is learned.)
-    if (mode === "game" && item.kind === "tool") return this.host.canLandscape() ? null : { tech: LANDSCAPING, label: techOf(LANDSCAPING)!.label };
+    if (mode === "game" && item.kind === "tool") return this.host.canLandscape() ? null : { tech: LANDSCAPING, label: say(techOf(LANDSCAPING)!.label) };
     if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return null;
     const look = this.lockedLook(item);
-    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? say(item.label as Msg) : techOf(look)!.label };
+    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? say(item.label as Msg) : say(techOf(look)!.label) };
     for (const id of thingsFor(item as ThingItem).keys()) {
       const tech = ruleOf(id)?.tech;
       if (tech && !progress.knows(id)) return { tech, label: thingName(id) };
@@ -213,7 +214,7 @@ export class TrayGate {
       progress.roads += buy;
       progress.coins = Math.max(0, progress.coins - buy * ROAD_COINS);
       hud.setCoins(progress.coins);
-      hud.toast(`Laid ${buy === 1 ? "a square of road" : `${buy} squares of road`}: ${buy * ROAD_COINS}🪙`, false, 2200);
+      hud.toast(trn(buy, "Laid a square of road: {cost}🪙", "Laid {n} squares of road: {cost}🪙", { cost: buy * ROAD_COINS }), false, 2200);
     }
     hud.refreshTrayBadges();
   }
@@ -228,11 +229,11 @@ export class TrayGate {
       return spare > 0 ? { text: String(spare), empty: false } : { text: `${ROAD_COINS}🪙`, empty: false, craft: true };
     }
     // (A signal mark: free once Signals is learned, signals spec §4.)
-    if (item.kind === "signal") return progress.knows("piece:signal") ? null : { text: "Locked", empty: true, locked: true };
-    if (item.kind === "tool") return this.lockOf(item) ? { text: "Locked", empty: true, locked: true } : null;
+    if (item.kind === "signal") return progress.knows("piece:signal") ? null : { text: tr("Locked"), empty: true, locked: true };
+    if (item.kind === "tool") return this.lockOf(item) ? { text: tr("Locked"), empty: true, locked: true } : null;
     if (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop") return null;
     const needs = thingsFor(item as ThingItem);
-    if ([...needs.keys()].some((id) => !progress.knows(id)) || this.lockedLook(item)) return { text: "Locked", empty: true, locked: true };
+    if ([...needs.keys()].some((id) => !progress.knows(id)) || this.lockedLook(item)) return { text: tr("Locked"), empty: true, locked: true };
     // (Free things, a crossing style among them once it's learned: no count.)
     if ([...needs.keys()].every(isFree)) return null;
     let n = Infinity;

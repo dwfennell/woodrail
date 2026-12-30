@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { titleOffers, type TitleOffer } from "../persist/cloud-known";
 import { SAVE_VERSION } from "../persist/save";
 import type { TitleScreen } from "../ui/title";
@@ -59,13 +60,13 @@ export class TitleController {
    */
   async continueCloud(offer: TitleOffer): Promise<string | void> {
     if (!cloud) return;
-    const offline = "Can't reach the cloud right now. Try again soon.";
+    const offline = tr("Can't reach the cloud right now. Try again soon.");
     if (offer.current) {
       const res = await cloud.takeNewer(offer.mode);
       if (!res.ok && res.error === "elsewhere") return this.host.openElsewhere();
       // (Not this device's own started instead: it'd be taken for the cloud's.)
-      if (!res.ok && res.error === "room") return "Couldn't bring it back: there's no room on this device";
-      if (!res.ok) return res.error === "offline" ? offline : res.error === "newer" ? "Saved by a newer Woodrail: reload the page to update, then try again" : "Still saving: try again in a moment";
+      if (!res.ok && res.error === "room") return tr("Couldn't bring it back: there's no room on this device");
+      if (!res.ok) return res.error === "offline" ? offline : res.error === "newer" ? tr("Saved by a newer Woodrail: reload the page to update, then try again") : tr("Still saving: try again in a moment");
       if (res.changed) {
         try {
           if (res.note) sessionStorage.setItem(CLOUD_NOTE_KEY, JSON.stringify({ mode: offer.mode, note: res.note }));
@@ -90,9 +91,9 @@ export class TitleController {
       cloud.known.forget(offer.code);
       // (Redrawn a moment later: the message is read first.)
       setTimeout(this.showCloudOffers, 4000);
-      return "That railway isn't saved online any more";
+      return tr("That railway isn't saved online any more");
     }
-    return res.error === "newer" ? "Saved by a newer Woodrail: reload the page to update, then try again" : res.error === "tries" ? "Too many tries from here: wait a minute, then try again" : offline;
+    return res.error === "newer" ? tr("Saved by a newer Woodrail: reload the page to update, then try again") : res.error === "tries" ? tr("Too many tries from here: wait a minute, then try again") : offline;
   }
 
   /**
@@ -163,6 +164,7 @@ export class TitleController {
           [canvas, glide.train],
         ] as const) {
           el.style.transition = "transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.4s";
+          // not shown: a style
           el.style.transform = `translateY(${Math.round(dy)}px)`;
         }
         canvas.style.opacity = withTrain ? "" : "0";

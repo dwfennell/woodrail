@@ -1,7 +1,7 @@
 import { goodsName, GOODS_ICON } from "../economy/cargo";
 import { goodKind, HaulLog, RIDERS, type HaulLine, type VehicleLog } from "../economy/history";
 import { RIDER_ICON } from "../game/train-summary";
-import { mid } from "../i18n";
+import { mid, tr, trn } from "../i18n";
 
 /**
  * A train's or boat's History sheet's words (spec docs/superpowers/specs/2026-11-28-delivery-history.md, "The view"),
@@ -36,7 +36,7 @@ export const SUMMARY_S = 3600;
 
 /** "3 🪵 logs", "1 🧑 person". */
 export function amountText(good: number, n: number): string {
-  if (good === RIDERS) return `${n} ${RIDER_ICON} ${n === 1 ? "person" : "people"}`;
+  if (good === RIDERS) return trn(n, "{n} {icon} person", "{n} {icon} people", { icon: RIDER_ICON });
   const kind = goodKind(good);
   if (!kind) return `${n}`;
   return `${n} ${GOODS_ICON[kind]} ${mid(goodsName(kind))}`;
@@ -55,15 +55,14 @@ export function spanText(s: number): string {
 /** How long ago `at` was, at `now` (game seconds). */
 export function agoText(at: number, now: number): string {
   const s = now - at;
-  return s < 45 ? "just now" : `${spanText(s)} ago`;
+  return s < 45 ? tr("just now") : tr("{time} ago", { time: spanText(s) });
 }
 
 /** A line's words, places named by `nameOf` (−1: none). */
 export function lineText(l: HaulLine, nameOf: (depotId: number) => string): string {
   const what = amountText(l.good, l.n);
-  if (!l.drop) return `Picked up ${what}${l.place >= 0 ? ` → ${nameOf(l.place)}` : ""}`;
-  const parts = [`Dropped ${what}`];
-  if (l.place >= 0) parts[0] += ` from ${nameOf(l.place)}`;
+  if (!l.drop) return tr("Picked up {goods}", { goods: what }) + (l.place >= 0 ? ` → ${nameOf(l.place)}` : "");
+  const parts = [l.place >= 0 ? tr("Dropped {goods} from {place}", { goods: what, place: nameOf(l.place) }) : tr("Dropped {goods}", { goods: what })];
   if (l.rode > 0 && l.n > 0) parts.push(spanText(l.rode / l.n));
   return parts.join(" · ");
 }
@@ -71,16 +70,15 @@ export function lineText(l: HaulLine, nameOf: (depotId: number) => string): stri
 /** The sheet's view of `log` at game time `now`. */
 export function historyView(log: VehicleLog | undefined, now: number, nameOf: (depotId: number) => string): HistoryView {
   const visits = (log?.visits() ?? []).filter((v) => v.lines.length > 0);
-  if (visits.length === 0) return { summary: "Nothing moved yet: what it picks up and drops off shows here, newest first.", visits: [] };
+  if (visits.length === 0) return { summary: tr("Nothing moved yet: what it picks up and drops off shows here, newest first."), visits: [] };
   const { loads, people, coins } = HaulLog.summary(log, now - SUMMARY_S);
-  const span = now < SUMMARY_S ? "So far" : "Last hour";
-  const moved = [loads > 0 || people === 0 ? `${loads} ${loads === 1 ? "load" : "loads"}` : "", people > 0 ? `${people} ${people === 1 ? "person" : "people"}` : ""].filter(Boolean).join(", ");
-  const summary = `${span}: ${moved} dropped off${coins > 0 ? ` · +${coins}🪙` : ""}`;
+  const moved = [loads > 0 || people === 0 ? trn(loads, "{n} load", "{n} loads") : "", people > 0 ? trn(people, "{n} person", "{n} people") : ""].filter(Boolean).join(", ");
+  const summary = (now < SUMMARY_S ? tr("So far: {moved} dropped off", { moved }) : tr("Last hour: {moved} dropped off", { moved })) + (coins > 0 ? ` · +${coins}🪙` : "");
   return {
     summary,
     visits: visits.map((v) => ({
       depotId: v.depotId,
-      name: v.depotId >= 0 ? nameOf(v.depotId) : "A place since taken up",
+      name: v.depotId >= 0 ? nameOf(v.depotId) : tr("A place since taken up"),
       ago: agoText(v.at, now),
       // (Drops first, as the crane does them.)
       lines: [...v.lines].sort((a, b) => Number(b.drop) - Number(a.drop)).map((l) => ({ drop: l.drop, text: lineText(l, (id) => (id >= 0 ? nameOf(id) : "")), coins: l.coins })),

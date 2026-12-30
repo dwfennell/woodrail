@@ -1,5 +1,6 @@
 // The EFF short word list 1 (https://www.eff.org/dice, CC BY 3.0), cut to 1024 words fit to give a child: sync codes
 // are three of these and four digits (about 43 bits; see sync-code.ts).
+// not shown: a code's words, typed on another device: the same in every language
 export const WORDS: readonly string[] = `
 acorn acre acts afar agent agile ahead aim ajar alarm alien alike alive aloe aloft aloha alone ample amuse angel
 anger angle ankle apple april apron aqua area arena argue arise armor aroma array art ashen ashes atlas atom attic

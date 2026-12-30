@@ -1,3 +1,4 @@
+import { colourLabel, lineLabel } from "./line-name";
 import { Vector3 } from "three";
 import { CARGO, GOODS_ICON, isStore as isStoreRole, RECIPES, storeModeOf, type CargoKind, type RouteStopDef } from "../economy";
 import type { Editor } from "../editor/editor";
@@ -56,7 +57,7 @@ import { planIcons } from "./route-plan-text";
 import { lostStopName, lostStopWords, placeName, routeStops } from "./route-stops";
 import { stripCars } from "./train-strip";
 import { givesBlockText, storeBlockText, storeStopText } from "./warehouse-text";
-import { say, tr } from "../i18n";
+import { say, tr, trn } from "../i18n";
 
 const JOIN_SHOWN = 3;
 const LEAVE_ASK_MS = 4000;
@@ -189,10 +190,10 @@ export class RoutesController {
         if (action) return this.sheetEdit((l) => ((l[k].action = action), action === "drop" && delete l[k].waitFill));
         // Neither: the train passes by (a via point on the way from the stop before), where it can.
         const piece = g.economy.depot(st.depotId)?.pieceId;
-        if (line.stops.length <= 2 || piece === undefined || !g.layout.getPiece(piece)) return this.host.hud.toast("A stop must drop or pick up: pass by needs 3 stops or more", false, 2500);
+        if (line.stops.length <= 2 || piece === undefined || !g.layout.getPiece(piece)) return this.host.hud.toast(tr("A stop must drop or pick up: pass by needs 3 stops or more"), false, 2500);
         this.sheetEdit((l) => this.passBy(l, k));
         this._stopPicked = -1;
-        this.host.hud.toast(`Passes by ${placeName(g.world, st.depotId)} now, without stopping`, false, 2500);
+        this.host.hud.toast(tr("Passes by {place} now, without stopping", { place: placeName(g.world, st.depotId) }), false, 2500);
       },
       wait: (k) => this.sheetEdit((l) => (l[k].waitFill = !l[k].waitFill)),
       move: (k, to) => this.moveSheetStop(k, to),
@@ -243,7 +244,7 @@ export class RoutesController {
           l.push(st);
         });
         const stops = g.economy.lines.get(this._sheetLine)?.stops ?? [];
-        this.justAdded = { key: this.stopsKey(stops), k: stops.length - 1, text: `Moved ${placeName(g.world, depotId)} to the end, after ${placeName(g.world, stops.at(-2)?.depotId ?? -1)}`, toEnd: false };
+        this.justAdded = { key: this.stopsKey(stops), k: stops.length - 1, text: tr("Moved {place} to the end, after {before}", { place: placeName(g.world, depotId), before: placeName(g.world, stops.at(-2)?.depotId ?? -1) }), toEnd: false };
         this.showSheet();
       },
       addedUndo: () => {
@@ -265,7 +266,9 @@ export class RoutesController {
       },
       rename: (name) => {
         this.sheetRenaming = false;
-        if (this._sheetLine !== -1 && name.trim()) {
+        // (The name the game gave it, left as it was shown: not a name typed.)
+        const was = this.host.game.economy.lines.get(this._sheetLine)?.name ?? "";
+        if (this._sheetLine !== -1 && name.trim() && name.trim() !== lineLabel(was)) {
           renameLine(this.host.game.economy, this._sheetLine, name);
           this.host.linesCtrl().linesChanged();
         }
@@ -324,9 +327,9 @@ export class RoutesController {
           return;
         }
         this.sheetDeleteAsked = false;
-        const name = line.name;
+        const name = lineLabel(line.name);
         this.routeEdit(() => deleteLine(g.economy, line.id));
-        this.host.hud.toast(`${name} deleted: its trains go anywhere now (Undo brings it back)`, false, 3000);
+        this.host.hud.toast(tr("{line} deleted: its trains go anywhere now (Undo brings it back)", { line: name }), false, 3000);
         this.host.linesCtrl().linesChanged();
         this._sheetLine = -1;
         this.donePlanning();
@@ -356,7 +359,7 @@ export class RoutesController {
         const found = g.sim.findCar(engine);
         const car = found?.train.cars[found.index];
         if (car && car.lever === 0 && line.stops.length >= 2 && found.train.cars.every((c) => c.kind !== "engine" || c.lever === 0)) g.sim.setLever(engine, car.facing);
-        this.host.hud.toast(`${g.sim.nameOf(engine)} runs ${line.name} now`, false, 2500);
+        this.host.hud.toast(tr("{train} runs {line} now", { train: g.sim.nameOf(engine), line: lineLabel(line.name) }), false, 2500);
         this.host.linesCtrl().linesChanged();
         this.showSheet();
       },
@@ -465,10 +468,6 @@ export class RoutesController {
     l.splice(k, 1);
   }
 
-  private cantGetBy(n: number): string {
-    return n === 1 ? "its other train can't get by" : `its other ${n} trains can't get by`;
-  }
-
   private takeTrainOff(engine: number): void {
     const g = this.host.game;
     const line = lineOf(g.economy, engine);
@@ -488,13 +487,19 @@ export class RoutesController {
         this.host.linesCtrl().linesChanged();
       },
     );
-    const name = g.sim.nameOf(engine);
+    const off = { train: g.sim.nameOf(engine), line: lineLabel(line.name) };
     const train = g.sim.findCar(engine)?.train;
     if (train && train.speed < 1) {
       const blocks = inTheWayOf(g.economy, engine, line.id);
-      this.host.hud.toast(blocks.length > 0 ? `${name} is off ${line.name}, stopped on its track: ${this.cantGetBy(blocks.length)}. Move it, or Undo puts it back` : `${name} is off ${line.name}, stopped and run by hand (Undo puts it back)`, false, blocks.length > 0 ? 6000 : 3000);
+      this.host.hud.toast(
+        blocks.length > 0
+          ? trn(blocks.length, "{train} is off {line}, stopped on its track: its other train can't get by. Move it, or Undo puts it back", "{train} is off {line}, stopped on its track: its other {n} trains can't get by. Move it, or Undo puts it back", off)
+          : tr("{train} is off {line}, stopped and run by hand (Undo puts it back)", off),
+        false,
+        blocks.length > 0 ? 6000 : 3000,
+      );
     } else {
-      this.host.hud.toast(`${name} is off ${line.name}, stopped and run by hand (Undo puts it back)`, false, 3000);
+      this.host.hud.toast(tr("{train} is off {line}, stopped and run by hand (Undo puts it back)", off), false, 3000);
       this.watchParked(engine, line.id);
     }
     this.host.linesCtrl().linesChanged();
@@ -509,7 +514,7 @@ export class RoutesController {
       if (train.speed >= 1) return this.watchParked(engine, lineId, tries - 1);
       const line = g.economy.lines.get(lineId);
       const blocks = inTheWayOf(g.economy, engine, lineId);
-      if (line && blocks.length > 0) this.host.hud.toast(`${g.sim.nameOf(engine)} stopped on ${line.name}'s track: ${this.cantGetBy(blocks.length)}. Move it, or Undo puts it back`, false, 6000);
+      if (line && blocks.length > 0) this.host.hud.toast(trn(blocks.length, "{train} stopped on {line}'s track: its other train can't get by. Move it, or Undo puts it back", "{train} stopped on {line}'s track: its other {n} trains can't get by. Move it, or Undo puts it back", { train: g.sim.nameOf(engine), line: lineLabel(line.name) }), false, 6000);
     }, 500);
   }
 
@@ -574,7 +579,7 @@ export class RoutesController {
   private moveSheetStop(k: number, to: number): void {
     const line = this.host.game.economy.lines.get(this._sheetLine);
     if (!line || to < 0 || to >= line.stops.length || to === k) return;
-    if (wouldRepeat(line.stops.map((st) => st.depotId), k, to)) return this.host.hud.toast("Not there: the same place twice in a row is one stop", false, 2500);
+    if (wouldRepeat(line.stops.map((st) => st.depotId), k, to)) return this.host.hud.toast(tr("Not there: the same place twice in a row is one stop"), false, 2500);
     if (!this.dragHintSeen) {
       this.dragHintSeen = true;
       this.host.saveFlag(DRAG_HINT_KEY);
@@ -617,7 +622,7 @@ export class RoutesController {
     if (!line || line.stops.length < 2) return;
     if (trainsOn(g.economy, id).length === 0) {
       this.routeEdit(() => editLineById(g.economy, id, reverseStops));
-      this.host.hud.toast(`${line.name} runs the other way round now`, false, 2500);
+      this.host.hud.toast(tr("{line} runs the other way round now", { line: lineLabel(line.name) }), false, 2500);
       linesCtrl.linesChanged();
       return;
     }
@@ -636,9 +641,9 @@ export class RoutesController {
     if (r.ring) this.host.onRingReversed();
     if (r.stuck.length > 0) {
       linesCtrl.lineNotes.set(id, { order: linesCtrl.stopOrder(id), engines: r.stuck.map((s) => s.engine), text: linesCtrl.notTurnedText(r.stuck) });
-      this.host.hud.toast(`${line.name} runs the other way round now, but ${r.stuck.length === 1 ? "one train" : `${r.stuck.length} trains`} couldn't be turned round: see why under it in Lines`, false, 4000);
-    } else if (r.turned.length > 0) this.host.hud.toast(`${line.name} runs the other way round now: ${r.turned.length === 1 ? "its train turned round" : `its ${r.turned.length} trains turned round`}`, false, 2500);
-    else this.host.hud.toast(`${line.name} runs the other way round now`, false, 2500);
+      this.host.hud.toast(trn(r.stuck.length, "{line} runs the other way round now, but one train couldn't be turned round: see why under it in Lines", "{line} runs the other way round now, but {n} trains couldn't be turned round: see why under it in Lines", { line: lineLabel(line.name) }), false, 4000);
+    } else if (r.turned.length > 0) this.host.hud.toast(trn(r.turned.length, "{line} runs the other way round now: its train turned round", "{line} runs the other way round now: its {n} trains turned round", { line: lineLabel(line.name) }), false, 2500);
+    else this.host.hud.toast(tr("{line} runs the other way round now", { line: lineLabel(line.name) }), false, 2500);
     linesCtrl.linesChanged();
   }
 
@@ -679,7 +684,8 @@ export class RoutesController {
     if (!line) return "";
     const goods = [...new Set(g.economy.routePlan(line.stops).flatMap((p) => p.picks))];
     const loads = loadsWords(g.economy.lineLoadsLately(id));
-    const what = goods.length === 0 ? "" : `Carries ${goods.slice(0, 3).map(goodWords).join(", ")}${goods.length > 3 ? ` +${goods.length - 3} more` : ""}`;
+    const named = goods.slice(0, 3).map(goodWords).join(", ");
+    const what = goods.length === 0 ? "" : goods.length > 3 ? tr("Carries {goods} +{n} more", { goods: named, n: goods.length - 3 }) : tr("Carries {goods}", { goods: named });
     return [what, loads].filter(Boolean).join(" · ");
   }
 
@@ -804,24 +810,24 @@ export class RoutesController {
     if (this.justAdded && (!line || this.stopsKey(stops) !== this.justAdded.key)) this.justAdded = null;
     if (this.insertAt > stops.length) this.insertAt = -1;
     const hint = this.viaAsked
-      ? "Now tap the track or place to pass by"
+      ? tr("Now tap the track or place to pass by")
       : this.insertAt > 0
         ? this.insertAt < stops.length
-          ? `Now tap a place: it goes between ${stopNames[this.insertAt - 1]} and ${stopNames[this.insertAt]}`
-          : `Now tap a place: it goes at the end, after ${stopNames[this.insertAt - 1]}`
+          ? tr("Now tap a place: it goes between {place} and {next}", { place: stopNames[this.insertAt - 1], next: stopNames[this.insertAt] })
+          : tr("Now tap a place: it goes at the end, after {place}", { place: stopNames[this.insertAt - 1] })
         : stops.length === 0
-          ? "Tap places on the map (a station, a town or an industry), in the order to visit them"
+          ? tr("Tap places on the map (a station, a town or an industry), in the order to visit them")
           : insertAfter
-            ? `Places you tap now go after ${insertAfter}`
+            ? tr("Places you tap now go after {place}", { place: insertAfter })
             : this.sheetFits && stops.length >= 2
-              ? "Tap a place to add it where it fits, or + to choose where"
+              ? tr("Tap a place to add it where it fits, or + to choose where")
               : stops.length === 1
-                ? "Tap + or a place on the map to add the next stop"
-                : "Tap places on the map to add stops, or a stop above for its options";
+                ? tr("Tap + or a place on the map to add the next stop")
+                : tr("Tap places on the map to add stops, or a stop above for its options");
     const warnings = [...(line ? this.blockedTexts(stops, plan) : [])];
     const lostNames = [...new Set(stops.filter((st) => !names.some((x) => x.depotId === st.depotId)).map((st) => lostStopName(g.world, st.depotId)))];
     for (const n of lostNames) warnings.push(lostStopWords(n));
-    const notes = line && engines.length > 1 ? [`Changes the line for all ${engines.length} of its trains`] : [];
+    const notes = line && engines.length > 1 ? [tr("Changes the line for all {n} of its trains", { n: engines.length })] : [];
     const engineCard = this.host.engineCard();
     const trains: SheetTrain[] = engines.flatMap((e) => {
       const found = g.sim.findCar(e);
@@ -838,6 +844,7 @@ export class RoutesController {
           here: !!route?.at,
           health: h === "none" ? "moving" : h,
           where: heading >= 0 ? whereWords(stopNames[heading], !!route?.at) : "",
+          stopName: heading >= 0 ? stopNames[heading] : "",
           cars: stripCars(found.train.cars, g.economy),
         },
       ];
@@ -846,7 +853,7 @@ export class RoutesController {
     const free: SheetFree[] = line
       ? this.freeCached(line.id).map((e) => {
           const at = engineCard.trainPlace(e);
-          return { engine: e, name: g.sim.nameOf(e), where: at ? `near ${at}` : "free" };
+          return { engine: e, name: g.sim.nameOf(e), where: at ? tr("near {place}", { place: at }) : tr("free||a train on no line") };
         })
       : [];
     const health = line ? this.healthOf(line.id) : "none";
@@ -854,7 +861,7 @@ export class RoutesController {
     const colour = line?.colour ?? nextColour(g.economy).colour;
     this.lineSheet.show({
       id: line?.id ?? -1,
-      name: line?.name ?? "",
+      name: lineLabel(line?.name ?? ""),
       colour,
       ink: inkOn(colour),
       focus: this.sheetTab,
@@ -865,7 +872,7 @@ export class RoutesController {
       trains,
       free,
       health,
-      healthWords: HEALTH_WORDS[health],
+      healthWords: say(HEALTH_WORDS[health]),
       summary,
       carries: line ? this.carriesWords(line.id) : "",
       hint,
@@ -878,7 +885,7 @@ export class RoutesController {
       palette: this.sheetPalette,
       renaming: this.sheetRenaming,
       deleteAsked: this.sheetDeleteAsked,
-      palettes: LINE_COLOURS,
+      palettes: LINE_COLOURS.map((c) => ({ colour: c.colour, name: colourLabel(c.name) })),
       nameMax: LINE_NAME_MAX,
       forTrain: this._sheetEngine !== -1 && !line ? g.sim.nameOf(this._sheetEngine) : "",
     });
@@ -958,6 +965,7 @@ export class RoutesController {
     const g = this.host.game;
     const line = g.economy.lines.get(this._sheetLine);
     const scale = ribbonScale(g.camera.position.distanceTo(g.controls.target), g.canvas.clientHeight || 1, g.camera.fov);
+    // not shown: a key
     const key = `alone|${scale}|${this._sheetLine}|${g.trackVersion}|${g.layout.switchesVersion}.${g.layout.signalsVersion}|${line ? `${line.colour}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${this._planning}|${this.insertAt}|${this.viaAsked}`;
     if (key === this.ribbonKey) return true;
     this.ribbonKey = key;
@@ -1045,14 +1053,14 @@ export class RoutesController {
       const swatch = document.createElement("i");
       swatch.className = "route-swatch";
       swatch.style.background = line.colour;
-      label.append(swatch, Object.assign(document.createElement("span"), { className: "route-line-text", textContent: line.name }));
-      if (riders > 1) label.append(Object.assign(document.createElement("span"), { className: "route-riders", textContent: `· ${riders} trains` }));
+      label.append(swatch, Object.assign(document.createElement("span"), { className: "route-line-text", textContent: lineLabel(line.name) }));
+      if (riders > 1) label.append(Object.assign(document.createElement("span"), { className: "route-riders", textContent: `· ${trn(riders, "{n} train", "{n} trains")}` }));
       label.classList.add("route-line-name");
       label.append(Object.assign(document.createElement("span"), { className: "route-line-edit", textContent: "✎" }));
       label.setAttribute("role", "button");
-      label.title = "Lines: every line; tap this one to rename it, recolour it or reverse it";
+      label.title = tr("Lines: every line; tap this one to rename it, recolour it or reverse it");
       label.addEventListener("click", () => this.host.linesCtrl().openLines());
-    } else label.textContent = "Route";
+    } else label.textContent = tr("Route");
     head.append(label);
     const reach =
       !line && g.economy.lines.size > 0
@@ -1071,7 +1079,7 @@ export class RoutesController {
           })()
         : [];
     if (!line && reach.length > 0) {
-      const run = button("Run a line…", "route-join-open", "Put this train on a line that already runs near it", () => {
+      const run = button(tr("Run a line…"), "route-join-open", tr("Put this train on a line that already runs near it"), () => {
         this.joinOpen = this.joinOpen === carId ? -1 : carId;
         this.showRoute();
       });
@@ -1080,28 +1088,28 @@ export class RoutesController {
     } else if (!line) {
       const any = document.createElement("span");
       any.className = "route-none";
-      any.textContent = "Goes anywhere, works at every stop";
+      any.textContent = tr("Goes anywhere, works at every stop");
       head.append(any);
     }
     const tools = document.createElement("span");
     tools.className = "route-head-tools";
     if (line)
       tools.append(
-        button("Leave line", "route-leave route-off", `Take this train off ${line.name}: it stops and is run by hand; the line stays`, () => {
+        button(tr("Leave line"), "route-leave route-off", tr("Take this train off {line}: it stops and is run by hand; the line stays", { line: lineLabel(line.name) }), () => {
           this.takeTrainOff(carId);
           this.showRoute();
           this.routeChanged();
           this.host.scheduleSave();
         }),
       );
-    tools.append(button(line ? "Edit" : "Plan a route", "route-plan", "Tap stations and depots to add them as stops, in order (and track, to go that way)", () => this.setPlanning(true)));
+    tools.append(button(line ? tr("Edit") : tr("Plan a route"), "route-plan", tr("Tap stations and depots to add them as stops, in order (and track, to go that way)"), () => this.setPlanning(true)));
     head.append(tools);
     box.append(head);
     if (!line && this.joinOpen === carId && reach.length > 0) {
       const join = document.createElement("div");
       join.className = "route-join";
       for (const { l } of reach.slice(0, JOIN_SHOWN)) {
-        const b = button(l.name, "route-join-line", `Run this train on ${l.name}`, () => {
+        const b = button(lineLabel(l.name), "route-join-line", tr("Run this train on {line}", { line: lineLabel(l.name) }), () => {
           this.joinOpen = -1;
           this.routeEdit(() => joinLine(g.economy, carId, l.id));
           this.showRoute();
@@ -1111,7 +1119,7 @@ export class RoutesController {
         b.style.setProperty("--line", l.colour);
         join.append(b);
       }
-      if (reach.length > JOIN_SHOWN) join.append(button("All lines…", "route-join-all", "Every line, in the Lines list", () => this.host.linesCtrl().openLines()));
+      if (reach.length > JOIN_SHOWN) join.append(button(tr("All lines…"), "route-join-all", tr("Every line, in the Lines list"), () => this.host.linesCtrl().openLines()));
       box.append(join);
     }
     if (line) {
@@ -1128,7 +1136,7 @@ export class RoutesController {
           strip.append(eng);
         }
         const name = nameOf(st.depotId);
-        const chip = button("", "route-chip", `${name}: tap for this stop's options`, () => {
+        const chip = button("", "route-chip", tr("{place}: tap for this stop's options", { place: name }), () => {
           this.setPlanning(true);
           this._stopPicked = k;
           this.viaPicked = null;
@@ -1145,7 +1153,7 @@ export class RoutesController {
         chip.append(Object.assign(document.createElement("span"), { className: "route-num", textContent: `${k + 1}` }));
         const icons = plan[k] ? planIcons(plan[k]) : "";
         chip.append(Object.assign(document.createElement("span"), { className: "route-goods", textContent: icons }));
-        chip.setAttribute("aria-label", `Stop ${k + 1}, ${name}${icons ? `: ${icons}` : ""}`);
+        chip.setAttribute("aria-label", tr("Stop {n}, {place}", { n: k + 1, place: name }) + (icons ? `: ${icons}` : ""));
         chip.dataset.stop = String(k);
         chip.classList.toggle("next", next === k);
         if (next === k) chip.setAttribute("aria-current", "step");
@@ -1172,14 +1180,16 @@ export class RoutesController {
         const where = document.createElement("div");
         where.className = "route-where";
         const goods = plan[next] ? planIcons(plan[next]) : "";
-        where.append(r?.at ? "At " : "Going to ", Object.assign(document.createElement("b"), { textContent: nameOf(line.stops[next].depotId) }), goods ? ` · ${goods}` : "");
+        // (Its name in bold, wherever the sentence has it.)
+        const [before, after] = (r?.at ? tr("At {place}||a train", { place: "\0" }) : tr("Going to {place}||a train", { place: "\0" })).split("\0");
+        where.append(before, Object.assign(document.createElement("b"), { textContent: nameOf(line.stops[next].depotId) }), after + (goods ? ` · ${goods}` : ""));
         box.append(where);
       }
       const storeHint = !this.storeHintSeen && line.stops.some((st) => this.isStoreAt(st.depotId));
       if ((!this.stopHintSeen || storeHint) && this._stopPicked === -1 && !this.viaPicked) {
         const hint = document.createElement("div");
         hint.className = "route-hint";
-        hint.textContent = storeHint ? "Tap the warehouse stop to set whether it drops or picks up there" : "Tap a stop for options";
+        hint.textContent = storeHint ? tr("Tap the warehouse stop to set whether it drops or picks up there") : tr("Tap a stop for options");
         box.append(hint);
       }
       for (const text of this.blockedTexts(line.stops, plan)) box.append(Object.assign(document.createElement("div"), { className: "route-warn route-store-block", textContent: text }));
@@ -1194,7 +1204,7 @@ export class RoutesController {
       if (addId !== -1 && !line.stops.some((st) => st.depotId === addId) && g.economy.depot(addId)) {
         const row = document.createElement("div");
         row.className = "route-fix";
-        const add = button(`Add ${nameOf(addId)}`, "route-add-stop", `Make ${nameOf(addId)} a stop on this line`, () => {
+        const add = button(tr("Add {place}", { place: nameOf(addId) }), "route-add-stop", tr("Make {place} a stop on this line", { place: nameOf(addId) }), () => {
           edit((l) => {
             const at = Math.min(r?.next ?? l.length, l.length);
             if (l[at - 1]?.depotId !== addId && l[at % l.length]?.depotId !== addId) l.splice(at, 0, { depotId: addId, action: "auto" });
@@ -1205,7 +1215,7 @@ export class RoutesController {
         box.append(row);
       }
       if (this.wayNote.carId === carId && performance.now() < this.wayNote.until) {
-        box.append(Object.assign(document.createElement("div"), { className: "route-hint route-way-changed", textContent: "Goes another way now: the track changed" }));
+        box.append(Object.assign(document.createElement("div"), { className: "route-hint route-way-changed", textContent: tr("Goes another way now: the track changed") }));
       }
       if (this.cantReachText) {
         const warn = document.createElement("div");
@@ -1341,7 +1351,7 @@ export class RoutesController {
     const addVia = (pieceId: number): boolean => {
       const stops = sheetStops();
       if (stops.length === 0) {
-        hud.toast("Tap a place first, then the track to go by");
+        hud.toast(tr("Tap a place first, then the track to go by"));
         return true;
       }
       // Attach to the armed + peg's leg or the expanded stop's outgoing leg if one is open; else the last stop.
@@ -1356,11 +1366,11 @@ export class RoutesController {
         return true;
       }
       if ((stops[target].via?.length ?? 0) >= MAX_VIAS) {
-        hud.toast("That's plenty of via points for one stop");
+        hud.toast(tr("That's plenty of via points for one stop"));
         return true;
       }
       this.sheetEdit((l) => (l[target].via = [...(l[target].via ?? []), pieceId]));
-      hud.toast("Passes by here: the train goes this way, without stopping");
+      hud.toast(tr("Passes by here: the train goes this way, without stopping"));
       this.viaPicked = null;
       this.viaAsked = false;
       this.insertAt = -1;
@@ -1395,10 +1405,11 @@ export class RoutesController {
             const n = stops.length;
             const before = placeName(g.world, stops[(at - 1 + n) % n].depotId);
             const between = at < n - 1;
-            const text = between ? `Added ${placeName(g.world, depotId)} between ${before} and ${placeName(g.world, stops[at + 1].depotId)}` : `Added ${placeName(g.world, depotId)} at the end, after ${before}`;
+            const place = placeName(g.world, depotId);
+            const text = between ? tr("Added {place} between {before} and {next}", { place, before, next: placeName(g.world, stops[at + 1].depotId) }) : tr("Added {place} at the end, after {before}", { place, before });
             this.justAdded = { key: this.stopsKey(stops), k: at, text, toEnd: smart && between };
           }
-          if (at !== -1 && stopApart(g.economy, sheetStops(), at)) hud.toast(`No track joins ${placeName(g.world, depotId)} to the rest of this line: join them, or trains can't get there`);
+          if (at !== -1 && stopApart(g.economy, sheetStops(), at)) hud.toast(tr("No track joins {place} to the rest of this line: join them, or trains can't get there", { place: placeName(g.world, depotId) }));
           this.sheetTab = "stops";
           this.showSheet();
           requestAnimationFrame(() => this.frameSheet());
@@ -1558,7 +1569,7 @@ export class RoutesController {
           lit = true;
           if (lapMm < was.mm - 1 && this.toldShortcut !== g.trackVersion) {
             this.toldShortcut = g.trackVersion;
-            this.host.hud.toast(`${line.name} line found a shortcut`);
+            this.host.hud.toast(tr("{line} found a shortcut", { line: lineLabel(line.name) }));
           }
         }
       }
@@ -1575,16 +1586,16 @@ export class RoutesController {
       const order = line.stops.map((_, i) => (next + i) % n);
       const out = order.find((k) => unreachable(k) && apart(k)) ?? (unreachable(next) ? next : (order.find((k) => unreachable(k) && !unreachable((k - 1 + n) % n)) ?? order.find((k) => unreachable(k)) ?? -1));
       if (out !== -1) {
-        const name = names.find((st) => st.depotId === line.stops[out].depotId)?.name ?? "a stop";
+        const name = names.find((st) => st.depotId === line.stops[out].depotId)?.name ?? tr("a stop");
         const before = out === next ? [front] : stopCursors(g.layout, pieces[(out - 1 + n) % n]);
         const turnOnly = !pinnedFor.has(out) && before.some((c) => legFromCursor(g.layout, c, pieces[out]) !== null);
         this.cantReachText = apart(out)
           ? tr("Can't reach {place}: no track joins it to the track this train is on. {fix}", { place: name, fix: say(APART_FIX) })
           : pinnedFor.has(out)
-            ? `Can't reach ${name}: a pinned switch sends trains the other way. Hold its lever to unpin it`
+            ? tr("Can't reach {place}: a pinned switch sends trains the other way. Hold its lever to unpin it", { place: name })
             : turnOnly
-              ? `Can't reach ${name} on the way the train comes: it only turns round at the end of the track`
-              : `Can't reach ${name}: no track leads there`;
+              ? tr("Can't reach {place} on the way the train comes: it only turns round at the end of the track", { place: name })
+              : tr("Can't reach {place}: no track leads there", { place: name });
         const spot = this.host.pieceSpot(pieces[out]);
         if (!this._planning && this.nudgedFor !== carId && spot) {
           this.nudgedFor = carId;

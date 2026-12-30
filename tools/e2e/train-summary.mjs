@@ -7,6 +7,8 @@
 // card's Empty is greyed ("Stop the train first") and a tap tips nothing out; stopped, the wagon card's Empty tips its logs out ("Tipped out 3 🪵"), the card
 // says "Empty" and the button goes. Last, the engine card's Delete cargo: a first tap asks ("Delete cargo? Tap again") and
 // throws nothing away; a second does, and the wagon stays empty standing and as Go sends the train off.
+// And planks at a town's station: a tap on them sells one, paid for once; what the town has bought stays there, a tap on
+// it opening the town's card and a drag saying why.
 //
 // Usage: npm run e2e:train-summary [-- <out dir>]   (default out: e2e-out/train-summary)
 import { existsSync, mkdirSync } from "node:fs";
@@ -392,6 +394,102 @@ if (!setup.error) {
     { engine, wagon },
   );
   check("…and stay gone: the wagon empty standing, and as Go sends the train off", stood === 0 && left.went && left.x !== from && left.most === 0 && left.count === 0, JSON.stringify({ stood, from, ...left }));
+}
+
+// 12. Goods a town has bought stay bought. (Setup: the train put at the first town's station, two planks on its flatbed.)
+if (!setup.error) {
+  const sale = await p.evaluate(() => {
+    const w = window.woodrail;
+    for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
+    const pieceId = w.world.stations.get(w.world.landscape.towns[0].id);
+    const r = w.sim.addTrain(["engine", "timber"], { pieceId, pathIndex: 0, reversed: false, s: 150 });
+    if (r.kind !== "placed") return { error: r.kind };
+    const wagon = w.sim.getTrain(r.trainId).cars[1].id;
+    w.economy.setCargo(wagon, "planks", 2);
+    w.hud.hideCards();
+    w.invalidate();
+    return { wagon, depot: w.economy.depotAtPiece(pieceId).id };
+  });
+  check("setup: two planks on a flatbed at a town's station", !sale.error, JSON.stringify(sale));
+  if (!sale.error) {
+    await lookAt(sale.wagon, 260);
+    /** Where a finger's touch is taken as the planks on the wagon ("car") or on the platform ("pile"): only aims. */
+    const planksAt = async (on) => {
+      await settle();
+      return p.evaluate(
+        ({ on, sale }) => {
+          const w = window.woodrail;
+          for (let y = 60; y < innerHeight - 60; y += 5)
+            for (let x = 5; x < innerWidth - 5; x += 5) {
+              if (document.elementFromPoint(x, y) !== w.canvas) continue;
+              const hit = w.interaction.pick(x, y, true);
+              if (hit?.kind === "cargo" && hit.cargo === "planks" && hit.slot.kind === on && (on === "car" ? hit.slot.carId === sale.wagon : hit.slot.depotId === sale.depot)) return { x, y };
+            }
+          return null;
+        },
+        { on, sale },
+      );
+    };
+    /**
+     * Glide to the platform's planks: they're off to the side of the wagon. (Setup: the town's half minute till it uses
+     * one up starts again, so a slow page doesn't lose the plank while it's looked for.)
+     */
+    const lookAtPile = () =>
+      p.evaluate((depot) => {
+        const w = window.woodrail;
+        w.economy.depot(depot).timer = 0;
+        const at = w.depotView.piles().find((q) => q.depotId === depot && q.cargo === "planks");
+        w.director.glideTo(new w.camera.position.constructor(at.x, 0, at.z), 260, { duration: 0.1 });
+      }, sale.depot);
+    const now = () =>
+      p.evaluate(({ wagon, depot }) => {
+        const w = window.woodrail;
+        const d = w.economy.depot(depot);
+        return { aboard: w.economy.cargoOf(wagon).count, sold: w.economy.delivered.get(d.townId) ?? 0, pile: d.piles.reduce((n, k) => n + k, 0), coins: document.querySelector(".coins")?.textContent, card: w.interaction.trainHand.selectedDepot };
+      }, sale);
+    const was = await now();
+    const onWagon = await planksAt("car");
+    if (onWagon) await p.touchscreen.tap(onWagon.x, onWagon.y);
+    await p.waitForFunction(({ wagon }) => window.woodrail.economy.cargoOf(wagon).count === 1, sale, { timeout: 10000 }).catch(() => {});
+    await p.waitForTimeout(1000);
+    const sold = await now();
+    check("a tap on the planks aboard sells one to the town, for coins", !!onWagon && sold.aboard === 1 && sold.sold === was.sold + 1 && sold.coins !== was.coins, JSON.stringify({ onWagon, was, sold }));
+    await lookAtPile();
+    const onPile = await planksAt("pile");
+    if (onPile) await p.touchscreen.tap(onPile.x, onPile.y);
+    await p.waitForFunction((d) => window.woodrail.interaction.trainHand.selectedDepot === d, sale.depot, { timeout: 10000 }).catch(() => {});
+    const kept = await now();
+    check("a tap on what the town bought leaves it there and opens the town's card", !!onPile && kept.card === sale.depot && kept.aboard === 1 && kept.pile === sold.pile && kept.sold === sold.sold && kept.coins === sold.coins, JSON.stringify({ onPile, kept }));
+    await shot("5-bought-card");
+    // A drag (a finger rested on it, then moved).
+    await p.evaluate(() => (window.woodrail.interaction.clearSelection?.(), window.woodrail.hud.hideCards()));
+    await lookAtPile();
+    const from = await planksAt("pile");
+    // (Seen, not only in the page: drawn, and on the screen. Watched from before the touch: it's up for two seconds or so.)
+    const seen = p
+      .waitForFunction(
+        () => {
+          const el = [...document.querySelectorAll("body *")].find((e) => e.children.length === 0 && e.textContent === "Sold: what a town buys stays there");
+          const r = el?.getBoundingClientRect();
+          return !!r && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && el.checkVisibility({ opacityProperty: true });
+        },
+        null,
+        { timeout: 20000 },
+      )
+      .then(() => true, () => false);
+    if (from) {
+      const cdp = await ctx.newCDPSession(p);
+      const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+      await touch("touchStart", from.x, from.y);
+      await Promise.race([seen, p.waitForTimeout(5000)]);
+      await shot("6-bought-drag");
+      for (let k = 1; k <= 6; k++) await touch("touchMove", from.x + 8 * k, from.y + 8 * k);
+      await touch("touchEnd");
+    }
+    const said = await seen;
+    const after = await now();
+    check("a drag doesn't lift it either, and says why", !!from && said && after.aboard === 1 && after.pile === sold.pile && after.sold === sold.sold && after.coins === sold.coins, JSON.stringify({ from, said, after }));
+  }
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

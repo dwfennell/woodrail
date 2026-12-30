@@ -14,8 +14,8 @@ describe("the fine-woodblock finish", () => {
   // (Each change replaces one of three's own includes: an upgrade that renamed one would drop it without a word.)
   it("finds its places in three's shader, on top of the rows' colours", () => {
     const s = compiled(stained(withRowColours(new MeshPhysicalMaterial({ vertexColors: true })), null, { shingles: true }));
-    for (const code of ["varying vec3 vStainAt;", "vStainRoof = (", "vStainAt = position;", "rowColour(vColor.rgb)"]) expect(s.vertexShader).toContain(code);
-    for (const code of ["uniform sampler2D stainWood;", "float figure =", "float course =", "material.roughness = max("]) expect(s.fragmentShader).toContain(code);
+    for (const code of ["varying vec3 vStainAt;", "vStainRoof = ", "vStainAt = position;", "rowColour(vColor.rgb)"]) expect(s.vertexShader).toContain(code);
+    for (const code of ["uniform sampler2D stainWood;", "float figure =", "float course =", "float seam =", "material.roughness = max("]) expect(s.fragmentShader).toContain(code);
     expect(s.uniforms).toHaveProperty("stainWood");
     expect(s.uniforms).toHaveProperty("rowVariants");
   });

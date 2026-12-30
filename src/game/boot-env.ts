@@ -1,4 +1,5 @@
 import { CrashReporter } from "../feedback/crash";
+import { type Msg, msg } from "../i18n";
 import { mapSettingsOf } from "../landscape";
 import { mapCode, parseMapCode, type MapSettings } from "../landscape/water";
 import { BackupStore } from "../persist/backups";
@@ -33,13 +34,13 @@ export type CloudNotes = Partial<Record<GameMode, SyncNote>>;
 /** A cloud note to say after a reload (`CloudSync.onTaken`), in session storage. */
 export const CLOUD_NOTE_KEY = "woodrail.cloud.note";
 
-/** What a cloud check did to a mode's railway, as a toast. */
-export const CLOUD_NOTES: Record<Exclude<SyncNote, null>, string> = {
-  "took-cloud": "Loaded your newer railway from the cloud. The one from this device is kept: ☰ Cloud save to bring it back.",
-  "kept-here": "Kept this railway: it's newer than the cloud's. The cloud's copy is kept too: ☰ Cloud save to bring it back.",
-  "both-changed": "This railway was changed on another device too. You're playing the newer one; the other is kept: ☰ Cloud save to bring it back.",
-  "other-game": "A game from your other device is in Your games (☰ Your games).",
-  newer: "Your railway online was saved by a newer Woodrail: reload the page to update, and carry on with it.",
+/** What a cloud check did to a mode's railway, as a toast (`say`). */
+export const CLOUD_NOTES: Record<Exclude<SyncNote, null>, Msg> = {
+  "took-cloud": msg("Loaded your newer railway from the cloud. The one from this device is kept: ☰ Cloud save to bring it back."),
+  "kept-here": msg("Kept this railway: it's newer than the cloud's. The cloud's copy is kept too: ☰ Cloud save to bring it back."),
+  "both-changed": msg("This railway was changed on another device too. You're playing the newer one; the other is kept: ☰ Cloud save to bring it back."),
+  "other-game": msg("A game from your other device is in Your games (☰ Your games)."),
+  newer: msg("Your railway online was saved by a newer Woodrail: reload the page to update, and carry on with it."),
 };
 
 /** A one-off flag kept in the browser (a hint seen); false where storage isn't there. */

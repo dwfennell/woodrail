@@ -9,6 +9,7 @@
  * again only when the stored text isn't the text this page last wrote or loaded (a string compare).
  */
 import { STARTER_SEED } from "../game/world";
+import { tr } from "../i18n";
 
 /** What the guard compares of a railway. */
 export interface RailFacts {
@@ -58,15 +59,15 @@ export function tripOf(stored: RailFacts | null, next: RailFacts): Exclude<Trip,
 export function tripText(trip: Trip, kept: boolean, name: string): string {
   const why =
     trip === "starter"
-      ? "the starter map was about to be saved over it"
+      ? tr("the starter map was about to be saved over it")
       : trip === "seed"
-        ? "a different map was about to be saved over it"
+        ? tr("a different map was about to be saved over it")
         : trip === "empty"
-          ? "a much smaller railway was about to be saved over it"
-          : "a save that doesn't read was about to be saved over";
+          ? tr("a much smaller railway was about to be saved over it")
+          : tr("a save that doesn't read was about to be saved over");
   return kept
-    ? `“${name}” is kept safe: ${why}. Find it in ☰ Your games, Earlier versions.`
-    : `“${name}” wasn't saved over: ${why}, and there's no room to keep a copy. This game won't be saved: please tell us (☰ Report a bug).`;
+    ? tr("“{name}” is kept safe: {why}. Find it in ☰ Your games, Earlier versions.", { name, why })
+    : tr("“{name}” wasn't saved over: {why}, and there's no room to keep a copy. This game won't be saved: please tell us (☰ Report a bug).", { name, why });
 }
 
 export class WriteGuard {
