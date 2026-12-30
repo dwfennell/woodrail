@@ -5,7 +5,7 @@ The pictures and their order: `itch-builds.md`. Keep this file the same as the p
 
 **Short description:** Build a wooden toy railway, carry goods from forest to town, and watch the towns grow.
 
-**Languages** (Metadata): English, German, French, Spanish.
+**Languages** (Metadata): English, German, French, Spanish (itch's "Spanish; Castilian").
 
 ---
 
@@ -35,3 +35,7 @@ A cathedral, a great wheel, a dinosaur museum, the fastest train in the game, an
 - In English, German, French and Spanish (☰, then Language). All but English were translated by machine: if something reads wrong, tell us from the same menu.
 - Some pictures, sounds and words were made with AI tools.
 - Still growing: new versions come out often, and the devlog says what's new.
+
+Want to know what an industry makes or what a research step unlocks? The [Woodrail wiki](https://dwfennell.github.io/woodrail/wiki/) has a page for every industry, engine, wagon and research step.
+
+If you say yes when the game asks, it shares anonymous play stats (how far people get, and any errors) to help improve it. You can change that any time from the menu.
