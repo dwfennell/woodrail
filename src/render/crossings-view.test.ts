@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MeshStandardMaterial } from "three";
+import { MeshStandardMaterial, PerspectiveCamera } from "three";
 import type { SimSnapshot } from "../sim";
+import { AmbientEye } from "./ambient";
 import { CrossingsView } from "./crossings-view";
 import type { Materials } from "./materials";
 
@@ -23,7 +24,41 @@ const arms = (v: CrossingsView) => {
   return out;
 };
 
+/** The frame's view from a camera 1 m above (x, z), looking straight down, on a phone-high page. */
+const eyeOver = (x: number, z: number): AmbientEye => {
+  const camera = new PerspectiveCamera(30, 390 / 844, 10, 20000);
+  camera.position.set(x, 1000, z);
+  camera.lookAt(x, 0, z);
+  camera.updateMatrixWorld(true);
+  const eye = new AmbientEye();
+  eye.set(camera, 844);
+  return eye;
+};
+
 describe("level crossings view", () => {
+  it("barriers moving out of view ask for no frame: they still come down, and say their shadows are stale", () => {
+    const gates = [
+      { x: -44, z: 30, y: 0, dx: 1, dz: 0, ax: 0, az: -1 },
+      { x: 44, z: -30, y: 0, dx: -1, dz: 0, ax: 0, az: 1 },
+    ];
+    const crossing = { x: 0, z: 0, y: 0, gates, squares: [] };
+    // (Looked at: each step that moves an arm asks for a frame.)
+    const seen = new CrossingsView(mats);
+    seen.setCrossings([crossing]);
+    expect(seen.update(carAt(0, 0), 0.1, eyeOver(0, 0))).toBe(true);
+    expect(seen.shadowsStale).toBe(false);
+    // (The camera 20 m away: none, and the arms end down all the same.)
+    const unseen = new CrossingsView(mats);
+    unseen.setCrossings([crossing]);
+    const far = eyeOver(20000, 0);
+    let asked = false;
+    for (let i = 0; i < 20; i++) asked = unseen.update(carAt(0, 0), 0.1, far) || asked;
+    expect(asked).toBe(false);
+    expect(unseen.shadowsStale).toBe(true);
+    expect(arms(unseen).every((r) => r === 0)).toBe(true);
+  });
+
+
   it("a crossing still on the map keeps its posts and arms as they are when the list is set again", () => {
     const v = new CrossingsView(mats);
     const gates = (x: number) => [

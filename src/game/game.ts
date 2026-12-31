@@ -1194,11 +1194,13 @@ export class Game {
       this.trainView.syncNames();
       this.invalidate();
     }
-    let active = this.crossingsView.update(this.snapshot, dt);
+    // (The frame's view first: last frame's camera. A camera move draws anyway, and the next frame looks again.)
+    this.ambientEye.set(this.camera, this.sizedH);
+    // (Barriers coming down for a train nobody is looking at draw nothing: every caster's shadow went with each frame.)
+    let active = this.crossingsView.update(this.snapshot, dt, this.ambientEye);
     // Ambient motion (an industry's saw and motes, boats, road vehicles) asks for frames only on screen and big enough
     // to see (`AmbientEye`), and alone is drawn at the ambient rate (`AMBIENT_FRAME_MS`). Its view: last frame's camera
     // (a camera move draws anyway, and the next frame looks again).
-    this.ambientEye.set(this.camera, this.sizedH);
     let ambient = false;
     // (Of those, what moves with the trains' kind of thing, drawn over the still casters' shadows kept (`ShadowSplit`,
     // `movers`): the trains and their loads, the boats on the rivers, the turbines' rotors, the people at the stations
@@ -1337,12 +1339,13 @@ export class Game {
     if (moved || this.woken) {
       active = true;
       // A boat (or a harbour's derrick) moved unseen: its shadow may still be drawn where it was, now coming into view.
-      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale || this.depotView.shadowsStale) {
+      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale || this.depotView.shadowsStale || this.crossingsView.shadowsStale) {
         this.boats.shadowsStale = false;
         this.riverBoats.shadowsStale = false;
         this.ferriesView.shadowsStale = false;
         this.yardsView.shadowsStale = false;
         this.depotView.shadowsStale = false;
+        this.crossingsView.shadowsStale = false;
         this.shadowsMoving = true;
         this.invalidate();
       }
