@@ -260,6 +260,79 @@ describe("a tow under way", () => {
     expect(wet / frames.length).toBeGreaterThan(0.98);
   });
 
+  /** The most any hull moves (mm) and turns (degrees) between two frames, every pose a real place. */
+  function worst(frames: { x: number; z: number; heading: number }[][]): { jump: number; turn: number } {
+    let jump = 0;
+    let turn = 0;
+    frames.forEach((f, k) => {
+      f.forEach((p, i) => {
+        expect(Number.isFinite(p.x + p.z + p.heading), `frame ${k}, hull ${i}`).toBe(true);
+        const q = frames[k - 1]?.[i];
+        if (!q) return;
+        jump = Math.max(jump, Math.hypot(p.x - q.x, p.z - q.z));
+        turn = Math.max(turn, (turned(q.heading, p.heading) * 180) / Math.PI);
+      });
+    });
+    return { jump, turn };
+  }
+
+  it("stays put on a route whose last stop is its first, and sails on from there (its tow vanished: NaN)", () => {
+    const { A, B, fleet } = setup();
+    const boat = fleet.launch(A)!;
+    boat.barges = MAX_BARGES;
+    fleet.addStop(boat.id, B);
+    fleet.addStop(boat.id, A);
+    expect(boat.stops.map((s) => s.depotId)).toEqual([A, B, A]);
+    const frames = [];
+    for (let calls = 0; calls < 7; ) {
+      for (let k = 0; k < HZ; k++) frames.push(fleet.poses(boat, boat.docked ? 0 : k / HZ));
+      calls += fleet.tick(1).filter((e) => e.kind === "docked").length;
+    }
+    const { jump, turn } = worst(frames);
+    expect(jump).toBeLessThan((BOAT_SPEED * 1.3) / HZ);
+    expect(turn).toBeLessThan(7);
+    // Loaded again tied up there, not having been seen to sail in: still somewhere.
+    boat.docked = true;
+    boat.from = 2;
+    worst([new Fleet((fleet as unknown as { world: () => World }).world).poses(boat)]);
+  });
+
+  it("two landings facing each other over one mooring, or a little way apart: the tow is there, and ties up without a leap", () => {
+    for (const apart of [0, 10, 60, 100, 150, 200, 300]) {
+      const { w, a, fleet, A } = setup();
+      const id = w.layout.addPiece("kit-landing", { x: a.x + 120 + apart, z: a.z + 100, heading: Math.PI }, 0);
+      syncIndustries(w, true);
+      const boat = fleet.launch(A)!;
+      boat.barges = MAX_BARGES;
+      fleet.addStop(boat.id, w.economy.depotAtPiece(id)!.id);
+      const frames = [];
+      for (let s = 0; s < 80; s++) {
+        for (let k = 0; k < HZ; k++) frames.push(fleet.poses(boat, boat.docked ? 0 : k / HZ));
+        fleet.tick(1);
+      }
+      const { jump, turn } = worst(frames);
+      // (A hop of a second or two, a turn round in it, is quick; it leapt up to 552 mm and 180 degrees.)
+      expect(jump, `${apart} mm apart`).toBeLessThan(25);
+      expect(turn, `${apart} mm apart`).toBeLessThan(40);
+    }
+  });
+
+  it("sails on as it was when a stop is added to its route on the way", () => {
+    const { w, a, A, B, fleet } = setup();
+    const boat = fleet.launch(A)!;
+    boat.barges = MAX_BARGES;
+    fleet.addStop(boat.id, B);
+    const C = landingAt(w, riverRun(w).find((r) => waterAt(w.landscape, r) === waterAt(w.landscape, a) && Math.hypot(r.x - a.x, r.z - a.z) > 700)!);
+    for (let i = 0; i < DOCK_SECONDS + 4; i++) {
+      fleet.tick(1);
+      fleet.poses(boat);
+    }
+    const was = fleet.poses(boat);
+    expect(boat.docked).toBe(false);
+    expect(fleet.addStop(boat.id, C)).toBeNull();
+    expect(fleet.poses(boat)).toEqual(was);
+  });
+
   it("takes as long over a trip as it did, slowing to its dock and getting going from it", () => {
     expect([tripDone(0, 60), tripDone(60, 60), tripDone(90, 60)]).toEqual([0, 1, 1]);
     expect(tripDone(30, 60)).toBeCloseTo(0.5, 9);

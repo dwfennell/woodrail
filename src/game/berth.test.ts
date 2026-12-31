@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import USER_MAP from "../../docs/agents/reports/2026-11-30-summit-halt-not-a-stop.txt?raw";
 import { isWater, SURF_RIVER, SURF_SEA } from "../landscape";
 import { loadBugMap } from "../play/bugmap";
-import { BOAT_HULL, berthFor, hullFits, hullOnWater, SHIP_HULL } from "./berth";
+import { BOAT_HULL, berthFor, hullFits, hullOnWater, hullPoints, QUAY_FACE, SHIP_HULL } from "./berth";
+import { harbourCourse, poseOn } from "./boat-course";
 import { depotPoint, harbourWays, QUAY } from "./harbours";
 import { coastWorld } from "./harbours-testing";
 import { siteWhy } from "./industries";
@@ -63,6 +64,44 @@ describe("berths (2026-11-30: \"docking looks pretty trash too\")", () => {
         expect(hullFits(w.landscape, w.layout, b!, b!.heading, hull)).toBe(true);
         expect(alongside(b!.heading, pose)).toBe(true);
       }
+    }
+  });
+
+  it("sailing in and out, a ship clears the quay it lies at and turns steadily, and lies parallel at its berth", () => {
+    // (2026-12-31: turned by its own length, a ship swung its stern through the office and the derrick's foot.)
+    const w = coastWorld();
+    const row: string[] = [];
+    for (const [hull, turn] of [[SHIP_HULL, 1.2], [BOAT_HULL, 3]] as const) {
+      let over = 0;
+      let worst = 0;
+      for (const pose of harbourSites(w)) {
+        const ways = harbourWays(w.landscape, w.layout, pose, hull)!;
+        const c = Math.cos(pose.heading);
+        const s = Math.sin(pose.heading);
+        for (const leaving of [false, true]) {
+          // (Backing out, a boat keeps its heading till it's clear: `BoatsView`'s.)
+          if (leaving && !ways.berth!.depart) continue;
+          const course = harbourCourse(leaving ? ways.out : ways.in, hull.len, leaving);
+          const at = poseOn(course, leaving ? 0 : course.length);
+          expect(Math.hypot(at.x - ways.berth!.x, at.z - ways.berth!.z)).toBeLessThan(0.01);
+          expect(alongside(at.heading, pose), "parallel at its berth").toBe(true);
+          let last = Number.NaN;
+          for (let d = 0; d <= course.length; d += 3) {
+            const q = poseOn(course, d);
+            if (d > 0) worst = Math.max(worst, (Math.abs(q.heading - last) * 180) / Math.PI / 3);
+            last = q.heading;
+            for (const h of hullPoints(q, q.heading, hull, 40)) {
+              const t = (h.x - pose.x) * c + (h.z - pose.z) * s;
+              const l = -(h.x - pose.x) * s + (h.z - pose.z) * c;
+              if (t > 10 && t < 206 && l > 0) over = Math.max(over, QUAY_FACE - l);
+            }
+          }
+        }
+      }
+      row.push(`${hull.len}: ${over.toFixed(1)} mm over the quay, ${worst.toFixed(2)} degrees a mm`);
+      // (17 mm at most before, by its box: its bow and stern are rounder. A rowing boat's way itself crosses some quays.)
+      if (hull === SHIP_HULL) expect(over, row.join("; ")).toBeLessThan(18);
+      expect(worst, row.join("; ")).toBeLessThan(turn);
     }
   });
 

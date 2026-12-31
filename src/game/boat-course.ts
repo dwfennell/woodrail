@@ -65,13 +65,13 @@ function resample(pts: readonly Point[], step: number): Point[] {
   return out;
 }
 
-/** Iron a line of squares as the river's outline is (`smoothLoop`), the two points at each end held. */
-function iron(pts: readonly Point[]): Point[] {
+/** Iron a line of squares as the river's outline is (`smoothLoop`), the first `first` points and the last `last` held. */
+function iron(pts: readonly Point[], first = 2, last = 2): Point[] {
   let out = pts.slice();
   for (let k = 0; k < 16; k++) {
     const f = k % 2 === 0 ? 0.5 : -0.53;
     const p = out;
-    out = p.map((q, i) => (i < 2 || i > p.length - 3 ? q : { x: q.x + f * ((p[i - 1].x + p[i + 1].x) / 2 - q.x), z: q.z + f * ((p[i - 1].z + p[i + 1].z) / 2 - q.z) }));
+    out = p.map((q, i) => (i < first || i >= p.length - last ? q : { x: q.x + f * ((p[i - 1].x + p[i + 1].x) / 2 - q.x), z: q.z + f * ((p[i - 1].z + p[i + 1].z) / 2 - q.z) }));
   }
   for (let pass = 0; pass < 4; pass++) {
     const next = [out[0]];
@@ -130,14 +130,39 @@ function tail(pts: readonly Point[], d: number): Point[] {
   return pts.slice(k);
 }
 
-/** The course of a trip out along `leg`, by a tow that came in along `came` (null: nowhere). `wet`: is a point on water? */
-export function courseFrom(came: readonly Point[] | null, leg: readonly Point[], wet: (x: number, z: number) => boolean): Course {
-  const before = came ? tail(came, TRAIL) : [];
-  const start = came ? lengthOf(before) : 0;
+/** A leg shorter than this (mm) goes nowhere: two docks with one mooring, or a route's last stop and its first the same. */
+const NOWHERE = 24;
+
+/** Does a leg go anywhere (is it long enough to sail)? */
+export const goesSomewhere = (leg: readonly Point[]): boolean => lengthOf(leg) >= NOWHERE;
+
+/** The line a tow on a course lies on, back from its dock: the one it leaves, or (`end`) the one it comes to. */
+export function trailOf(c: Course, end: boolean): Point[] {
+  const last = end ? c.xs.length - 1 : Math.round(c.start / c.step);
+  const out: Point[] = [];
+  for (let k = Math.max(0, last - Math.ceil(TRAIL / c.step)); k <= last; k++) out.push({ x: c.xs[k], z: c.zs[k] });
+  return out;
+}
+
+/** Is a course's dock (the one it leaves, or, `end`, the one it comes to) the one at `p`? */
+export function docksAt(c: Course, end: boolean, p: Point): boolean {
+  const k = end ? c.xs.length - 1 : Math.round(c.start / c.step);
+  return Math.hypot(c.xs[k] - p.x, c.zs[k] - p.z) < NOWHERE;
+}
+
+/**
+ * The course of a trip out along `leg`, by a tow lying back along `came` (null: nowhere known). `wet`: is a point on
+ * water? A leg that goes nowhere leaves the tow where it lies; null if there's nowhere to lie either.
+ */
+export function courseFrom(came: readonly Point[] | null, leg: readonly Point[], wet: (x: number, z: number) => boolean): Course | null {
+  const before = came && goesSomewhere(came) ? tail(came, TRAIL) : null;
+  if (!goesSomewhere(leg)) return before && courseOver(before, lengthOf(before), HULL_REACH);
+  const start = before ? lengthOf(before) : 0;
   let pts: Point[];
   const off = facing(leg);
-  const inward = came ? facing(came, true) : off;
-  if (!came || off.x * inward.x + off.z * inward.z > 0) pts = [...before, ...leg];
+  const inward = before ? facing(before, true) : off;
+  if (!before) pts = [...leg];
+  else if (off.x * inward.x + off.z * inward.z > 0) pts = [...before, ...leg];
   else {
     // Back the way it came: on along the dock, round, and out beside the tow, on whichever side has the water.
     const dock = leg[0];
@@ -171,20 +196,25 @@ export function courseFrom(came: readonly Point[] | null, leg: readonly Point[],
     });
     pts = [...before, ...turn, ...shifted];
   }
+  return courseOver(pts, start, HULL_REACH);
+}
+
+/** A course over a line, a hull reaching `reach` mm either side of its middle. */
+function courseOver(pts: readonly Point[], start: number, reach: number): Course {
   const even = resample(pts, STEP);
   const length = lengthOf(pts);
   return {
     xs: Float64Array.from(even, (p) => p.x),
     zs: Float64Array.from(even, (p) => p.z),
-    headings: headingsOf(even),
+    headings: headingsOf(even, reach),
     step: length / (even.length - 1),
     length,
     start,
   };
 }
 
-/** The way a hull faces at each point of a line: the line's own turn, averaged over `HULL_REACH` ahead and behind. */
-function headingsOf(pts: readonly Point[]): Float64Array {
+/** The way a hull faces at each point of a line: the line's own turn, averaged over `mm` ahead and behind. */
+function headingsOf(pts: readonly Point[], mm: number): Float64Array {
   const n = pts.length - 1;
   /** Each step's direction, unwound. */
   const dir = new Float64Array(n);
@@ -192,7 +222,7 @@ function headingsOf(pts: readonly Point[]): Float64Array {
     const h = Math.atan2(pts[k + 1].z - pts[k].z, pts[k + 1].x - pts[k].x);
     dir[k] = k === 0 ? h : dir[k - 1] + Math.atan2(Math.sin(h - dir[k - 1]), Math.cos(h - dir[k - 1]));
   }
-  const reach = Math.round(HULL_REACH / STEP);
+  const reach = Math.max(1, Math.round(mm / STEP));
   return Float64Array.from(pts, (_, k) => {
     let sum = 0;
     // (Past either end it runs straight on.)
@@ -213,6 +243,56 @@ export function poseOn(c: Course, d: number): Pose {
     z: c.zs[k] + (c.zs[k + 1] - c.zs[k]) * f,
     heading: c.headings[k] + (c.headings[k + 1] - c.headings[k]) * g,
   };
+}
+
+/** Boats looked this far ahead and behind before hulls had lengths (mm): the least a hull reaches. */
+const LEAST_REACH = 30;
+/** The least way (mm) a boat takes to swing off its berth's line. */
+const LEAST_SWING = 120;
+/** From a berth to past the quay's far end and a hull's half length more (mm). */
+const PAST_QUAY = 260;
+
+/**
+ * The course of a boat calling at a harbour (a ship, a rowing boat: `len` long) over its way by the squares, from its
+ * berth (`leaving`) or to it. Beside its quay (the way's straight run there, a hull's length) it lies along it till
+ * it's clear, then swings onto its way over a length more: a long hull turning sooner sweeps the quay with its stern.
+ */
+export function harbourCourse(way: readonly Point[], len: number, leaving: boolean): Course {
+  // (Worked from the berth out, and turned about for one coming in.)
+  const out = leaving ? [...way] : [...way].reverse();
+  const quay = Math.hypot(out[1].x - out[0].x, out[1].z - out[0].z);
+  const alongside = quay >= len * 0.9 && out.length > 2;
+  let line: Point[];
+  if (alongside) {
+    const run = resample(out.slice(0, 2), quay / 3);
+    line = iron([...run, ...resample(out.slice(1), SQUARE).slice(1)], 3, 2);
+  } else line = iron(resample(out, SQUARE));
+  if (!leaving) line.reverse();
+  const c = courseOver(line, 0, Math.max(LEAST_REACH, len * 0.4));
+  if (!alongside) return c;
+  const n = c.headings.length - 1;
+  const lies = Math.atan2(line[1].z - line[0].z, line[1].x - line[0].x);
+  const end = Math.atan2(line[line.length - 1].z - line[line.length - 2].z, line[line.length - 1].x - line[line.length - 2].x);
+  // (The berth's line, unwound as the headings are.)
+  const at = leaving ? 0 : n;
+  const raw = leaving ? lies : end;
+  const berth = raw + Math.round((c.headings[at] - raw) / (2 * Math.PI)) * 2 * Math.PI;
+  // (Where the way doubles back past the quay, it goes by stern first, as one backing out does, and turns once it's by:
+  // turned on the way's bend, a long hull swept the quay.)
+  const swing = Math.max(LEAST_SWING, len);
+  /** How nearly the way runs along the berth's line `d` mm from it: 1 ahead, −1 back past it. */
+  const runs = (d: number) => {
+    const k = Math.min(n, Math.round(d / c.step));
+    return Math.cos(c.headings[leaving ? k : n - k] - berth);
+  };
+  let hold = quay;
+  // (As far as it runs straight back: a river's next bend it takes bow first.)
+  if (runs(quay + swing) < -0.5) for (hold = quay + swing; hold < 2 * quay + PAST_QUAY && runs(hold) < -0.8; ) hold += STEP;
+  for (let k = 0; k <= n; k++) {
+    const u = Math.max(0, Math.min(1, ((leaving ? k : n - k) * c.step - hold) / swing));
+    if (u < 1) c.headings[k] = berth + (c.headings[k] - berth) * u * u * (3 - 2 * u);
+  }
+  return c;
 }
 
 /** Seconds a boat takes to get going, and to slow to its dock. */
