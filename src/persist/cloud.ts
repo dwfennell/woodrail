@@ -617,7 +617,9 @@ export class CloudSync {
   private async reconcile(code: string, mode: GameMode, when: "start" | "before-put" | "asked"): Promise<SyncNote | "wait"> {
     const head = await this.o.backend.head(code, mode);
     if (!head.ok) {
-      if (head.status === 0) this.setStatus({ kind: "offline" });
+      // (As the game starts, any answer but the copy's is "not reached": turned away for too many lookups (429) or a
+      // server's error left the status "saving", and `start` then said "Saved online just now" of a copy never seen.)
+      if (head.status === 0 || when === "start") this.setStatus({ kind: "offline" });
       return null;
     }
     const m = this.meta.modes[mode];

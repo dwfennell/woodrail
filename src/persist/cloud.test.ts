@@ -257,6 +257,21 @@ describe("cloud saves", () => {
     expect(b.store.getItem("s.save")).toBe('{"version":13,"text":"b\'s own sandbox"}');
   });
 
+  it("starting while the cloud turns lookups away doesn't say it's saved online", async () => {
+    const cloud = new FakeCloud();
+    const a = device(cloud);
+    await a.sync.enable();
+    a.save("sandbox", "a's sandbox");
+    a.sync.edited("sandbox");
+    await a.sync.flush();
+    expect(a.sync.status.kind).toBe("synced");
+    // (The page opened again: the same storage, and the Worker's limit on lookups reached.)
+    const again = device(cloud, a.store);
+    cloud.tooManyTries = true;
+    await again.sync.start();
+    expect(again.sync.status.kind).toBe("offline");
+  });
+
   it("says why a code won't do", async () => {
     const cloud = new FakeCloud();
     const b = device(cloud);
