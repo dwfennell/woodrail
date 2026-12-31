@@ -2,7 +2,7 @@ import { tr } from "../i18n";
 import { capAt, CARGO, CARGO_KINDS, POSTAL, RECIPES, storeLetsIn, storeLetsOut, type BoatState, type BoatStop, type BoatStopAction, type CargoKind, type DepotState, type Economy } from "../economy";
 import { isWater, type Landscape } from "../landscape";
 import type { Layout, Pose } from "../track";
-import { courseFrom, legBetween, poseOn, tripDone, type Course } from "./boat-course";
+import { courseFrom, docksAt, goesSomewhere, legBetween, poseOn, trailOf, tripDone, type Course } from "./boat-course";
 import { berthFor, hullFits, hullPoints, QUAY_FACE, QUAY_MID, SHIP_HULL, type Hull } from "./berth";
 import { depotPoint, QUAY, smooth } from "./harbours";
 import type { World } from "./world";
@@ -227,8 +227,8 @@ interface Way {
 export class Fleet {
   /** Ways between docks, by "from>to", with the docks' poses and the land's revision they were found for. */
   private readonly ways = new Map<string, Way>();
-  /** Each boat's course now (by boat), and the ways it was made from: made again when either is another. */
-  private readonly courses = new Map<number, { came: Way | null; way: Way; course: Course }>();
+  /** Each boat's course now (by boat), and the way it's over: made again when that's another, its tow left where it lies. */
+  private readonly courses = new Map<number, { way: Way; course: Course | null }>();
   /** When the boats were last moved on (game seconds), so the view can place them between ticks. */
   tickedAt = 0;
 
@@ -265,6 +265,7 @@ export class Fleet {
 
   /** Take a boat apart (its goods go with it): the card's Scrap. */
   scrap(boatId: number): void {
+    this.courses.delete(boatId);
     this.economy.boats.delete(boatId);
   }
 
@@ -351,17 +352,29 @@ export class Fleet {
     const at = b.stops[b.from].depotId;
     const way = this.wayBetween(at, b.stops[this.nextOf(b)].depotId);
     if (!way.leg) return null;
-    const prev = this.wayBetween(b.stops[(b.from - 1 + b.stops.length) % b.stops.length].depotId, at);
-    const came = prev.leg ? prev : null;
-    const hit = this.courses.get(b.id);
-    if (hit && hit.way === way && hit.came === came) return hit.course;
+    const had = this.courses.get(b.id);
+    if (had && had.way === way) return had.course;
     const g = this.world().landscape.grid;
-    const course = courseFrom(came && came.leg, way.leg, (x, z) => {
+    const course = courseFrom(this.trailAt(b, way.leg[0], had?.course ?? null), way.leg, (x, z) => {
       const cell = g.cellAtWorld(x, z);
       return cell !== -1 && isWater(g.surface[cell]);
     });
-    this.courses.set(b.id, { came, way, course });
+    this.courses.set(b.id, { way, course });
     return course;
+  }
+
+  /**
+   * The line a boat's tow lies on at (or as it left) its dock at `p`: as it sailed in on the course it `had`, or, not
+   * seen sailing (a map just loaded), the way from the last of its stops before this one that's somewhere else.
+   */
+  private trailAt(b: BoatState, p: Point, had: Course | null): Point[] | null {
+    if (had) for (const end of [b.docked, !b.docked]) if (docksAt(had, end, p)) return trailOf(had, end);
+    const n = b.stops.length;
+    for (let k = 1; k < n; k++) {
+      const { leg } = this.wayBetween(b.stops[(b.from - k + n) % n].depotId, b.stops[b.from].depotId);
+      if (leg && goesSomewhere(leg)) return leg;
+    }
+    return null;
   }
 
   /** How far along its course a boat's tug is (mm), `extra` seconds after the last tick: at its dock till it sails. */
@@ -394,6 +407,9 @@ export class Fleet {
     }
     const m = mooring(this.world(), b.stops[b.from]?.depotId ?? b.home) ?? mooring(this.world(), b.home);
     if (!m) return out;
+    // (Between docks on one mooring, facing each other over a river: it lies as at its first, not end for end each call.)
+    const first = b.stops.length > 1 && mooring(this.world(), b.stops[0].depotId);
+    if (first && Math.hypot(first.x - m.x, first.z - m.z) < 100) m.heading = first.heading;
     for (let i = 0; i <= b.barges; i++) out.push({ x: m.x - Math.cos(m.heading) * spacing(i), z: m.z - Math.sin(m.heading) * spacing(i), heading: m.heading });
     return out;
   }
@@ -435,7 +451,7 @@ export class Fleet {
       }
       if (!live(b.home)) b.home = b.stops[0]?.depotId ?? -1;
       if (b.stops.length === 0) {
-        economy.boats.delete(b.id);
+        this.scrap(b.id);
         continue;
       }
       if (!b.going || b.stops.length < 2) {
