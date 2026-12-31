@@ -248,11 +248,31 @@ export function boot(name, opts = {}) {
       return check(label, n === 0, `${n} frames`);
     },
     /**
+     * The tray's start-up pictures all drawn and saved, at most `ms` (said, if they never are). They're drawn a few at
+     * a time after the title's up, nothing on screen changing, so a still scene doesn't mean they're done.
+     */
+    async picturesDrawn(p, ms = 120000) {
+      const done = await p.evaluate((ms) => Promise.race([window.woodrail.trayThumbnailsSaved().then(() => true), new Promise((r) => setTimeout(r, ms, false))]), ms);
+      if (!done) console.log(`  (the tray's pictures still not all drawn after ${ms / 1000} s)`);
+      return done;
+    },
+    /**
+     * The page reloaded (`p.reload()`). In WebKit, the tray's pictures are waited for first:
+     * each is read by a FileReader (src/render/thumbnails.ts), and WebKit reports one cut off by a reload as a page
+     * error, "Cannot load blob:http://… due to access control checks." (Playwright cuts it to "ttp://…"). A player sees
+     * nothing of it: the page is going, and a picture not saved is drawn on the next visit. The error itself is never
+     * let off: at any time, it fails "no page errors".
+     */
+    async reloadPage(p) {
+      if (o.browser === "webkit") await e2e.picturesDrawn(p);
+      await p.reload();
+    },
+    /**
      * A player's reload: the game saves on the way out (`pagehide`, synchronously, as any reload), then back into
      * `mode` as a player comes back (Continue), settled.
      */
     async reload(p, mode = "game") {
-      await p.reload();
+      await e2e.reloadPage(p);
       if (mode === "game") await e2e.openGame(p);
       else {
         await e2e.titleShown(p);

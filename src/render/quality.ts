@@ -17,11 +17,13 @@ export interface QualitySettings {
   readonly lean: boolean;
   /** Leanest: lean, and its drawing was lost even so (`noteContextLost(true)`): the least the game draws with (`leanestOf`). */
   readonly leanest: boolean;
+  /** High was chosen here, but this phone lost its drawing since: lean Battery saver for a while (`stepsDown`). */
+  readonly steppedDown: boolean;
 }
 
 const TIERS: Record<QualityTier, QualitySettings> = {
-  high: { tier: "high", shadowMapSize: 4096, maxPixelRatio: 2, minPixelRatio: 1.5, ambientOcclusion: true, depthOfField: true, sceneSamples: 4, lean: false, leanest: false },
-  mobile: { tier: "mobile", shadowMapSize: 2048, maxPixelRatio: 2, minPixelRatio: 1.5, ambientOcclusion: false, depthOfField: false, sceneSamples: 4, lean: false, leanest: false },
+  high: { tier: "high", shadowMapSize: 4096, maxPixelRatio: 2, minPixelRatio: 1.5, ambientOcclusion: true, depthOfField: true, sceneSamples: 4, lean: false, leanest: false, steppedDown: false },
+  mobile: { tier: "mobile", shadowMapSize: 2048, maxPixelRatio: 2, minPixelRatio: 1.5, ambientOcclusion: false, depthOfField: false, sceneSamples: 4, lean: false, leanest: false, steppedDown: false },
 };
 
 /**
@@ -47,6 +49,8 @@ export const LEAN_MEMORY_GB = 4;
 export const LEAN_AFTER_LOSS_MS = 3 * 24 * 3600_000;
 const LOST_KEY = "woodrail.gpuLost";
 const LOST_LEAN_KEY = "woodrail.gpuLostLean";
+/** The loss (its time) the player was last told had stepped High down (`tellSteppedDown`). */
+const TOLD_KEY = "woodrail.gpuLostTold";
 
 /**
  * The browser took the drawing away (WebGL context lost: often memory): lean from the next load for a while, and
@@ -90,6 +94,8 @@ export function shouldBeLean(memoryGB: number | undefined, lostAgo: boolean): bo
 }
 
 const STORAGE_KEY = "woodrail.quality";
+/** When it was chosen (ms): a High chosen after a loss stands, till the next one. */
+const CHOSEN_KEY = "woodrail.qualityAt";
 
 function readOverride(): QualityTier | null {
   try {
@@ -100,24 +106,56 @@ function readOverride(): QualityTier | null {
   }
 }
 
-export function saveQualityOverride(tier: QualityTier): void {
+export function saveQualityOverride(tier: QualityTier, now = Date.now()): void {
   try {
     localStorage.setItem(STORAGE_KEY, tier);
+    localStorage.setItem(CHOSEN_KEY, String(now));
   } catch {
     // storage unavailable (private mode): the choice lasts for this session only
   }
 }
 
-/** Pick a tier: explicit override, else coarse pointer / small screen → mobile. */
+/**
+ * Has a phone where High was chosen lost its drawing since (and lately)? High holds nearly twice Battery saver's GPU
+ * memory (273 MB to 151 on a 412×915 phone), and loaded again as it was it's likely to be lost again.
+ */
+function stepsDown(now: number): boolean {
+  try {
+    return lostLately(now) !== "no" && Number(localStorage.getItem(LOST_KEY)) >= Number(localStorage.getItem(CHOSEN_KEY));
+  } catch {
+    return false;
+  }
+}
+
+/** Should the player be told now that High stepped down? Once a loss: true the first time it's asked. */
+export function tellSteppedDown(q: QualitySettings): boolean {
+  if (!q.steppedDown) return false;
+  try {
+    const lost = localStorage.getItem(LOST_KEY);
+    if (lost === null || localStorage.getItem(TOLD_KEY) === lost) return false;
+    localStorage.setItem(TOLD_KEY, lost);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Pick a tier: explicit override, else coarse pointer / small screen → mobile. A phone set to High that lost its
+ * drawing since is mobile, and lean, for `LEAN_AFTER_LOSS_MS`; the choice is kept, and High comes back after.
+ */
 export function detectQuality(): QualitySettings {
   const override = readOverride();
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
   const small = Math.min(screen.width, screen.height) < 700;
-  const q = TIERS[override ?? (coarse || small ? "mobile" : "high")];
+  const phone = coarse || small;
+  const now = Date.now();
+  const steppedDown = override === "high" && phone && stepsDown(now);
+  const q = steppedDown ? { ...TIERS.mobile, steppedDown } : TIERS[override ?? (phone ? "mobile" : "high")];
   // (Only the mobile tier, "Battery saver", goes lean: a desktop's look stays as it is.)
   if (q.tier !== "mobile") return q;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  return leanFor(q, memory, lostLately(Date.now()), isIPad(navigator.userAgent, navigator.maxTouchPoints ?? 0));
+  return leanFor(q, memory, lostLately(now), isIPad(navigator.userAgent, navigator.maxTouchPoints ?? 0));
 }
 
 /** The mobile tier as this device should have it: as it is, lean (little memory, an iPad, or a loss), or leanest. */

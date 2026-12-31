@@ -175,6 +175,7 @@ await leave();
 for (let i = 0; i < 20 && batches.length === 0; i++) await p.waitForTimeout(250);
 const firstPts = counts().flatMap((x) => x.points ?? []);
 check("…plain counts sent: the game's start, with no id", counts().length >= 1 && firstPts.some((pt) => pt.blobs[0] === "start" && pt.blobs[1] === "game") && firstPts.every((pt) => pt.indexes[0] === "anon"), JSON.stringify(batches.map((x) => x.raw)));
+check("…with the language played in and the browser's, kept by the Worker", counts().every((x) => x.raw.lang === "en" && x.raw.browser === "en") && firstPts.every((pt) => pt.blobs[6] === "en" && pt.blobs[7] === "en"), JSON.stringify(firstPts[0]?.blobs));
 check("…nothing under an id, before an answer", shared().length === 0, `${shared().length} batches`);
 const kept = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("woodrail.stats")));
 check("…and nothing of the stats kept on the device", kept.length === 0, JSON.stringify(kept));

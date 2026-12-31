@@ -22,7 +22,9 @@ It holds only totals: no device ids, no maps. Its numbers are files attached to 
    snapshot and crash lists, and GitHub, and writes `activity-out/daily.json`, `summary.json`, `goals.json`, `progress.json` (each sharing player's first and furthest goal, day by day),
    `feedback.json`, `crashes.json` and `releases.json`; and for the page's Reach and Depth, `goals-daily.json` (goal ticks
    by day), `weekly.json` (calendar weeks) and `compare.json` (the last 7 days to yesterday against the 7 before:
-   `scripts/activity-weeks.mjs`).
+   `scripts/activity-weeks.mjs`); and `languages.json`, a row a language (`scripts/activity-languages.mjs`): games asked
+   for in it, played in it, and how long those last against the same browsers' games left in English. Empty until a
+   build that sends languages is played.
 3. **Upload**: each file to the dashboard as an asset, then point its dataset's `source.url` at the new upload and
    stamp `updated` (the dashboard type's instructions).
 

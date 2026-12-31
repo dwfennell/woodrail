@@ -19,6 +19,7 @@ const REPORTS = [
   ["Players a day (sharing stats)", `SELECT toStartOfDay(timestamp) AS day, COUNT(DISTINCT index1) AS players, SUM(_sample_interval) AS sessions FROM woodrail_stats WHERE blob1 = 'start' AND ${SINCE} GROUP BY day ORDER BY day`],
   ["Where and on what", `SELECT blob5 AS host, blob6 AS device, COUNT(DISTINCT index1) AS players FROM woodrail_stats WHERE blob1 = 'start' AND ${SINCE} GROUP BY host, device ORDER BY players DESC`],
   ["Modes", `SELECT blob2 AS mode, COUNT(DISTINCT index1) AS players, SUM(_sample_interval * double2) AS new_games FROM woodrail_stats WHERE blob1 = 'start' AND ${SINCE} GROUP BY mode`],
+  ["Languages (played in, and the browser's; builds that send them)", `SELECT blob7 AS playing, blob8 AS browser, SUM(_sample_interval) AS games, SUM(_sample_interval * double2) AS new_games FROM woodrail_stats WHERE blob1 = 'start' AND blob7 != '' AND ${SINCE} GROUP BY playing, browser ORDER BY games DESC`],
   ["Minutes played", `SELECT blob2 AS mode, SUM(_sample_interval * double1) AS minutes, COUNT(DISTINCT index1) AS players FROM woodrail_stats WHERE blob1 = 'end' AND ${SINCE} GROUP BY mode`],
   ["Goals: how many players reach each", `SELECT blob3 AS goal, COUNT(DISTINCT index1) AS players FROM woodrail_stats WHERE blob1 = 'goal' AND ${SINCE} GROUP BY goal ORDER BY players DESC`],
   ["Errors", `SELECT blob3 AS error, SUM(_sample_interval) AS times, COUNT(DISTINCT index1) AS players FROM woodrail_stats WHERE blob1 = 'error' AND ${SINCE} GROUP BY error ORDER BY times DESC LIMIT 20`],

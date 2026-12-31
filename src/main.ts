@@ -78,7 +78,7 @@ import { retireStyles } from "./props/storeys";
 import { aOrAn } from "./economy/goods";
 import { costTag } from "./ui/cost-tag";
 import { GOODS_ICON } from "./economy/cargo";
-import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
+import { noteContextLost, qualityFor, saveQualityOverride, tellSteppedDown } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
 import { showNoWebgl, webglWorks } from "./ui/no-webgl";
 import { onCarverFailed } from "./render/carver";
@@ -2166,6 +2166,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       bootState.olderSave = false;
       hud.toast(tr("Your last map was saved by an older version of the game (it's kept aside): here's a fresh one"), false, 6000);
     }
+    // (Graphics were on High, and this phone lost its picture: lighter for a while, said once.)
+    if (tellSteppedDown(game.quality)) hud.toast(tr("The picture stopped on High graphics, so it's Battery saver for a few days. You can change it back in ☰."), false, 9000);
     titleCtl.leaveOpening();
     // The first frames after the map appears (or changes) are slow while it settles: not a reason to draw coarser.
     game.settleResolution();

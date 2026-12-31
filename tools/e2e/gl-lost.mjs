@@ -38,7 +38,7 @@ await server.listen();
 const { parseCrash } = await server.ssrLoadModule("/cloud/src/crash.ts");
 const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--mute-audio", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const ctx = await b.newContext(DESKTOP ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } : { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true });
 // (The station clocks held still: they draw a frame each minute, which an idle check could catch.)
 await pinClocks(ctx);
@@ -277,6 +277,54 @@ await p.waitForTimeout(3000);
 const held = await p.evaluate(() => ({ lost: window.woodrail.contextLost, f: window.woodrail.framesDrawn }));
 await p.waitForTimeout(1500);
 check("…back: the card stays, nothing drawn", (await cardShown()) && held.lost && (await p.evaluate(() => window.woodrail.framesDrawn)) === held.f, JSON.stringify(held));
+
+// 6. High chosen in ☰ on this phone, and lost: back in lean Battery saver, said once; chosen again, High again.
+const STEPPED = "Battery saver for a few days";
+const graphics = async (want) => {
+  await openMenu();
+  await Promise.all([p.waitForEvent("load", { timeout: 60000 }), tap(".menu-item", "Graphics")]);
+  await inPlay();
+  await settle();
+  const tier = await p.evaluate(() => window.woodrail.quality.tier);
+  check(`☰ Graphics, a tap: ${want}`, tier === want, tier);
+};
+const reload = async () => {
+  await p.reload();
+  await p.waitForFunction(() => window.woodrail?.title?.shown || document.querySelector("#loading.done"), null, { timeout: 300000 });
+  if (await p.evaluate(() => window.woodrail.title.shown)) await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click());
+  await inPlay();
+  await settle();
+};
+// (Every toast's words that a player could see, the loading screen gone, from the page's start: one can go before it's
+// looked for.)
+await p.addInitScript(() => {
+  window.__toasts = [];
+  new MutationObserver(() => {
+    const t = document.querySelector(".toast.show")?.textContent;
+    if (t && document.querySelector("#loading.done") && window.__toasts.at(-1) !== t) window.__toasts.push(t);
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+});
+const told = () => p.evaluate((s) => window.__toasts.some((t) => t.includes(s)), STEPPED);
+await reload();
+await graphics("high");
+check("…High chosen after a loss: nothing said", !(await told()));
+const kept = await p.evaluate(() => window.woodrail.layout.pieceCount);
+await lose();
+await p.waitForTimeout(3500);
+check("High, lost, not back: the card", await cardShown());
+const again = await p.evaluate(() => { const r = document.querySelector(".gl-lost button").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+await Promise.all([p.waitForEvent("load", { timeout: 60000 }), p.touchscreen.tap(again.x, again.y)]);
+await inPlay();
+await settle();
+const q2 = await p.evaluate(() => ({ tier: window.woodrail.quality.tier, lean: window.woodrail.quality.lean, count: window.woodrail.layout.pieceCount }));
+check("…a tap: lean Battery saver, the railway as it was", q2.tier === "mobile" && q2.lean && q2.count === kept, JSON.stringify(q2));
+await p.waitForFunction((s) => window.__toasts.some((t) => t.includes(s)), STEPPED, { timeout: 15000 }).catch(() => {});
+check("…and says why", await told(), JSON.stringify(await p.evaluate(() => window.__toasts)));
+await shot("5-stepped-down");
+check("…it draws", (await drawn()) > 20);
+await reload();
+check("loaded again: still Battery saver, not said again", (await p.evaluate(() => window.woodrail.quality.tier)) === "mobile" && !(await told()));
+await graphics("high");
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);

@@ -70,6 +70,15 @@ export function pickLanguage(link: string | null, saved: string | null, browser:
   return all[0];
 }
 
+/**
+ * The language the browser asks for first, for the play stats (docs/stats.md): one the game is offered in, else
+ * "other". Never the browser's own tag, which says more about a player than the stats need.
+ */
+export function browserLanguage(browser: readonly string[], all: readonly LanguageInfo[] = LANGUAGES): string {
+  const first = (browser[0] ?? "").toLowerCase().split("-")[0];
+  return all.find((l) => l.offered && l.code === first)?.code ?? "other";
+}
+
 let playing: LanguageInfo = LANGUAGES[0];
 let machine = false;
 
