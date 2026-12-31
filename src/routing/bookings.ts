@@ -158,9 +158,12 @@ export class TrackBookings {
       }
       return this.table;
     }
+    // (Trains with a stamp: one that lies derailed has none, but counts among the sim's.)
+    let stamped = 0;
     for (const t of sim.trains()) {
       const id = t.id;
       const stamp = t.derailed ? 0 : coverStamp(layout, t);
+      if (stamp !== 0) stamped++;
       if (stamps.get(id) === stamp) continue;
       this.table.releaseAll(id, "under");
       if (stamp === 0) {
@@ -171,7 +174,9 @@ export class TrackBookings {
       for (const [p, m] of this.underCache.of(layout, t)) this.table.hold(p, id, m, "under");
       this.behind(id);
     }
-    if (stamps.size > sim.trainCount)
+    // (More stamps than trains that have one: a train gone, its holds let go. Counted against the sim's trains, a
+    // derailed one made up the number and a train taken off meanwhile held the track it stood on for good.)
+    if (stamps.size > stamped)
       for (const id of [...stamps.keys()])
         if (!sim.getTrain(id)) {
           this.table.releaseAll(id, "under");
