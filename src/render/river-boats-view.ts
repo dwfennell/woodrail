@@ -226,7 +226,7 @@ export class RiverBoatsView implements BoatLoads {
       if (moving && s.placed === "" && !Number.isNaN(s.at[0]) && sameMove(s.movedFrom, b, extra, piecesVersion, groundVersion)) continue;
       if (moving) keepMove(s.movedFrom, b, extra, piecesVersion, groundVersion);
       // A still boat is placed again only when where it lies may have changed (its stop, its route, the pieces).
-      const sig = moving ? "" : `${b.from}|${b.docked}|${b.t > 0 ? 1 : 0}|${b.stops.length}|${b.going}|${piecesVersion}`;
+      const sig = moving ? "" : `${b.from}|${b.docked}|${b.t > 0 ? 1 : 0}|${b.stops.length}|${b.going}|${piecesVersion}|${groundVersion}`;
       if (!moving && sig === s.placed) continue;
       const poses = fleet.poses(b, moving ? extra : 0);
       // Under way but standing still (the game paused: the fleet doesn't tick, and `extra` holds), where it was: nothing

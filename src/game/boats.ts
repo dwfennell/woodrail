@@ -299,13 +299,24 @@ export class Fleet {
   removeStop(boatId: number, index: number): void {
     const b = this.economy.boats.get(boatId);
     if (!b || b.stops.length <= 1 || index < 0 || index >= b.stops.length) return;
+    // (Sailing, the leg it's on: from the stop it left to this one.)
+    const leg = b.docked ? null : { from: b.stops[b.from].depotId, to: b.stops[this.nextOf(b)].depotId };
     b.stops.splice(index, 1);
     if (b.from >= b.stops.length || index < b.from) b.from = Math.max(0, b.from - 1);
-    if (!b.docked) {
-      // (Sailing, its way may have gone: it ties up again at the stop it left.)
-      b.docked = true;
-      b.t = 0;
-    }
+    this.keepLeg(b, leg);
+  }
+
+  /**
+   * A sailing boat whose route changed under it: it sails on if it's still on the leg it was on (`leg`: the stops it
+   * left and was going to); else it ties up again at the stop it left, its way gone. (A stop taken off anywhere on
+   * the route used to snap it back to its dock; a dock taken up to leave one stop left it "sailing" for good, so the
+   * next stop added had it there at once, its goods delivered without a trip.)
+   */
+  private keepLeg(b: BoatState, leg: { from: number; to: number } | null): void {
+    if (!leg || b.docked) return;
+    if (b.stops.length >= 2 && b.stops[b.from].depotId === leg.from && b.stops[this.nextOf(b)].depotId === leg.to) return;
+    b.docked = true;
+    b.t = 0;
   }
 
   /** A stop's action, the next in turn: both, only pick up, only drop. */
@@ -441,6 +452,7 @@ export class Fleet {
       const kept = b.stops.filter((s) => live(s.depotId));
       if (kept.length !== b.stops.length) {
         const fromDepot = b.stops[b.from]?.depotId;
+        const leg = b.docked || fromDepot === undefined ? null : { from: fromDepot, to: b.stops[this.nextOf(b)].depotId };
         b.stops = kept;
         const at = kept.findIndex((s) => s.depotId === fromDepot);
         b.from = at === -1 ? 0 : at;
@@ -448,6 +460,8 @@ export class Fleet {
           b.docked = true;
           b.t = 0;
         }
+        // (Its next stop gone: it ties up at the one it left, as a save has it, not part-way along another leg.)
+        this.keepLeg(b, leg);
       }
       if (!live(b.home)) b.home = b.stops[0]?.depotId ?? -1;
       if (b.stops.length === 0) {
