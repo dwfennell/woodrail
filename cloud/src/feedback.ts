@@ -130,6 +130,14 @@ export function issueTitle(kind: Kind, text: string): string {
   return `[${kind}] ${first.length > 80 ? `${first.slice(0, 79)}…` : first}`;
 }
 
+/**
+ * A sender's word for a table cell's code span: no backtick or bar, and on one line (a line break ends the row and the
+ * span, and what follows would be live markdown: a mention, a link, a picture from anywhere).
+ */
+function cell(s: string): string {
+  return s.replace(/[`|]/g, "").replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").trim();
+}
+
 /** The issue's body: the note (fenced, so it can't @mention anyone or carry markup), the device, and the links. */
 export function issueBody(r: StoredReport, base: string): string {
   const longest = Math.max(2, ...[...r.text.matchAll(/`+/g)].map((m) => m[0].length));
@@ -144,10 +152,10 @@ export function issueBody(r: StoredReport, base: string): string {
     "| --- | --- |",
     `| Kind | ${r.kind} |`,
     `| Mode | ${r.mode || "?"} |`,
-    `| Build | \`${r.build.replace(/[`|]/g, "") || "?"}\` |`,
+    `| Build | \`${cell(r.build) || "?"}\` |`,
     `| Language | ${r.language || "?"} |`,
     `| Screen | ${r.viewport.width}×${r.viewport.height} @${r.viewport.dpr}x |`,
-    `| Browser | \`${r.userAgent.replace(/[`|]/g, "") || "?"}\` |`,
+    `| Browser | \`${cell(r.userAgent) || "?"}\` |`,
     `| Report id | \`${r.id}\` |`,
   ];
   if (r.badges.length) lines.push("", "Recent problems the game noticed:", "", "```text", ...r.badges.map((b) => b.replace(/`/g, "'")), "```");
