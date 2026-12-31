@@ -84,7 +84,7 @@ export function whyNotOrder(world: Pick<World, "economy">, yard: DepotState, bui
   if (world.economy.yardOrders.has(yard.id)) return tr("The yard is building already");
   // (Tugs on the slips count: two yards each ordering the twelfth built two, and the second launched nothing.)
   if (build === "tug" && world.economy.boats.size + tugsBuilding(world) >= MAX_BOATS) return tr("{n} boats is the most", { n: MAX_BOATS });
-  if (build === "barge" && !bargeTaker(world, yard.id)) return tr("A barge needs a tug: build a tug and a barge first");
+  if (build === "barge" && bargeRoom(world) <= 0) return tr("A barge needs a tug: build a tug and a barge first");
   return null;
 }
 
@@ -93,6 +93,26 @@ function tugsBuilding(world: Pick<World, "economy">): number {
   let n = 0;
   for (const o of world.economy.yardOrders.values()) if (o.build === "tug") n++;
   return n;
+}
+
+/** Places left for a barge behind the tugs, the barges on the slips counted (two yards each built the last one a tug could take). */
+function bargeRoom(world: Pick<World, "economy">): number {
+  let n = 0;
+  for (const b of world.economy.boats.values()) n += Math.max(0, MAX_BARGES - b.barges);
+  for (const o of world.economy.yardOrders.values()) if (o.build === "barge") n--;
+  return n;
+}
+
+/**
+ * Why a finished hull stays on the slip (or null: it's launched): the most boats afloat already (an older save's two
+ * orders), or a barge whose tug was scrapped while it was built. (Before, its goods were spent, "Launched" was said, and
+ * there was no boat.)
+ */
+export function whyWaits(world: Pick<World, "economy">, yardId: number, o: YardOrder): string | null {
+  if (progressOf(o) < 1) return null;
+  if (o.build === "tug" && world.economy.boats.size >= MAX_BOATS) return tr("{n} boats is the most", { n: MAX_BOATS });
+  if (o.build === "barge" && !bargeTaker(world, yardId)) return tr("Finished: it waits for a tug with room for a barge");
+  return null;
 }
 
 /** The tug a new barge goes to: the one with the fewest barges that calls at this yard (or any, failing that). */
@@ -138,10 +158,7 @@ export function tickYards(world: World, fleet: Fleet): YardEvent[] {
       addTo(o.got, kind, take);
     }
     if (progressOf(o) < 1) continue;
-    // (Nowhere for it to go: the most boats afloat already (an older save's two orders), or a barge whose tug was
-    // scrapped while it was built. The finished hull waits on the slip; before, its goods were spent, "Launched" was
-    // said, and there was no boat.)
-    if (o.build === "tug" ? economy.boats.size >= MAX_BOATS : o.build === "barge" && !bargeTaker(world, id)) continue;
+    if (whyWaits(world, id, o)) continue;
     economy.yardOrders.delete(id);
     economy.acceptsChanged();
     if (o.build === "tug") {

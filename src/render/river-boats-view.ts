@@ -51,18 +51,18 @@ function keepLoads(kept: number[], b: BoatState): void {
  * Is a boat under way placed from what `keepMove` kept: how far along, the extra time, its leg and route (each stop's
  * dock), its barges, the pieces and the ground (its way on the water follows both)?
  */
-function sameMove(kept: readonly number[], b: BoatState, extra: number, piecesVersion: number, groundVersion: number): boolean {
-  if (kept.length !== 6 + b.stops.length || kept[0] !== b.t || kept[1] !== extra || kept[2] !== b.from || kept[3] !== b.barges || kept[4] !== piecesVersion || kept[5] !== groundVersion) return false;
+function sameMove(kept: readonly number[], b: BoatState, extra: number, trackVersion: number, groundVersion: number): boolean {
+  if (kept.length !== 6 + b.stops.length || kept[0] !== b.t || kept[1] !== extra || kept[2] !== b.from || kept[3] !== b.barges || kept[4] !== trackVersion || kept[5] !== groundVersion) return false;
   for (let i = 0; i < b.stops.length; i++) if (kept[6 + i] !== b.stops[i].depotId) return false;
   return true;
 }
-function keepMove(kept: number[], b: BoatState, extra: number, piecesVersion: number, groundVersion: number): void {
+function keepMove(kept: number[], b: BoatState, extra: number, trackVersion: number, groundVersion: number): void {
   kept.length = 6 + b.stops.length;
   kept[0] = b.t;
   kept[1] = extra;
   kept[2] = b.from;
   kept[3] = b.barges;
-  kept[4] = piecesVersion;
+  kept[4] = trackVersion;
   kept[5] = groundVersion;
   for (let i = 0; i < b.stops.length; i++) kept[6 + i] = b.stops[i].depotId;
 }
@@ -180,7 +180,7 @@ export class RiverBoatsView implements BoatLoads {
    * Make, change and place the boats: `extra` seconds of game time since the fleet's last tick. True if a moving one is
    * in view (a frame should be drawn).
    */
-  update(fleet: Fleet, boats: ReadonlyMap<number, BoatState>, extra: number, camera: Camera, eye: AmbientEye | null, piecesVersion = 0, groundVersion = 0): boolean {
+  update(fleet: Fleet, boats: ReadonlyMap<number, BoatState>, extra: number, camera: Camera, eye: AmbientEye | null, trackVersion = 0, groundVersion = 0): boolean {
     if (boats.size === 0 && this.shown.size === 0) return false;
     // Gone.
     for (const [id, s] of this.shown) {
@@ -223,10 +223,10 @@ export class RiverBoatsView implements BoatLoads {
       const moving = !b.docked && b.going && b.stops.length >= 2;
       // Under way, from just what it was placed from last (the game paused: the fleet doesn't tick, and `extra` holds):
       // where it was, as below, without working its poses out again.
-      if (moving && s.placed === "" && !Number.isNaN(s.at[0]) && sameMove(s.movedFrom, b, extra, piecesVersion, groundVersion)) continue;
-      if (moving) keepMove(s.movedFrom, b, extra, piecesVersion, groundVersion);
-      // A still boat is placed again only when where it lies may have changed (its stop, its route, the pieces).
-      const sig = moving ? "" : `${b.from}|${b.docked}|${b.t > 0 ? 1 : 0}|${b.stops.length}|${b.going}|${piecesVersion}|${groundVersion}`;
+      if (moving && s.placed === "" && !Number.isNaN(s.at[0]) && sameMove(s.movedFrom, b, extra, trackVersion, groundVersion)) continue;
+      if (moving) keepMove(s.movedFrom, b, extra, trackVersion, groundVersion);
+      // A still boat is placed again only when where it lies may have changed (its stop, its route, the track, the land).
+      const sig = moving ? "" : `${b.from}|${b.docked}|${b.t > 0 ? 1 : 0}|${b.stops.length}|${b.going}|${trackVersion}|${groundVersion}`;
       if (!moving && sig === s.placed) continue;
       const poses = fleet.poses(b, moving ? extra : 0);
       // Under way but standing still (the game paused: the fleet doesn't tick, and `extra` holds), where it was: nothing

@@ -123,6 +123,12 @@ export class Layout {
   /** Bumped whenever a piece is added, taken away or put down somewhere (moved or nudged): for caches of where track is. */
   revision = 0;
 
+  /**
+   * As `revision`, but not while a group of track is held (`nudgePieces`' `held`): for caches dear to make again, which
+   * a drag would otherwise make again on every pointer move. The group put down (or back) bumps it.
+   */
+  settledRevision = 0;
+
   /** Bumped whenever a joint is made or parted: for caches of which pieces are joined (`Economy`'s track networks). */
   jointsVersion = 0;
 
@@ -148,6 +154,7 @@ export class Layout {
     this.indexPiece(id, pose, true);
     this.piecesVersion++;
     this.revision++;
+    this.settledRevision++;
     this.seatAll(id);
     return id;
   }
@@ -159,6 +166,7 @@ export class Layout {
     this.indexPiece(id, pose, true);
     this.piecesVersion++;
     this.revision++;
+    this.settledRevision++;
     if (id >= this.nextId) this.nextId = id + 1;
     this.seatAll(id);
     // A pin taken up with the piece comes back with it (undoing its removal), if it's still a switch.
@@ -182,6 +190,7 @@ export class Layout {
     this.pieceOrder.delete(id);
     this.piecesVersion++;
     this.revision++;
+    this.settledRevision++;
     const state = this.switchState(id);
     if (state !== 0) this.takenStates.set(id, state);
     this.switchStates.delete(id);
@@ -212,6 +221,7 @@ export class Layout {
     this.pieces.set(id, { ...piece, type, flipped: false });
     this.piecesVersion++;
     this.revision++;
+    this.settledRevision++;
     for (let i = 0; i < after.length; i++) {
       const ref = connectorRef(id, i);
       if (!this.joinedTo.has(ref)) this.seatConnector(ref);
@@ -257,6 +267,7 @@ export class Layout {
     this.pieces.set(id, { ...piece, pose: { ...pose }, y, flipped: flipped ?? piece.flipped });
     this.indexPiece(id, pose, false);
     this.revision++;
+    this.settledRevision++;
     this.seatAll(id);
     return true;
   }
@@ -265,10 +276,13 @@ export class Layout {
    * Shift seated pieces by small amounts (joint play taken up) without changing which joints are seated: poses are
    * replaced, free connectors re-indexed and the seating errors of their joints recomputed. Joints aren't checked
    * against the tolerance here: callers move pieces rigidly together (a group) or as `relaxJoints` fits them, which
-   * never turns a joint past it.
+   * never turns a joint past it. `held`: a group following the finger, not put down yet (see `settledRevision`).
    */
-  nudgePieces(poses: ReadonlyMap<number, Pose>): void {
-    if (poses.size > 0) this.revision++;
+  nudgePieces(poses: ReadonlyMap<number, Pose>, held = false): void {
+    if (poses.size > 0) {
+      this.revision++;
+      if (!held) this.settledRevision++;
+    }
     for (const [id, pose] of poses) {
       const piece = this.pieces.get(id);
       if (!piece || this.lifted.has(id)) continue;

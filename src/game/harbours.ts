@@ -794,7 +794,7 @@ export class HarbourTrade {
 
   /** A harbour's boat's ways in and out (`harbourWays`), kept till the land, the track or the harbour moves. */
   private waysFor(land: Landscape, layout: Layout, pieceId: number, pose: Pose, ship: boolean): { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null {
-    const key = `${land.grid.revision},${layout.revision},${pose.x},${pose.z},${pose.heading},${ship}`;
+    const key = `${land.grid.revision},${layout.settledRevision},${pose.x},${pose.z},${pose.heading},${ship}`;
     const had = this.ways.get(pieceId);
     if (had && had.key === key) return had.ways;
     const ways = harbourWays(land, layout, pose, ship ? SHIP_HULL : BOAT_HULL);

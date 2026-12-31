@@ -71,12 +71,12 @@ export function hullOnWater(land: Landscape, c: Point, heading: number, hull: Hu
 
 /**
  * Points along every piece's track (world, every 16 mm), worked out again only when track is laid, taken up or moved
- * (`revision`: by pieces come and gone alone, track dragged across a berth wasn't in a boat's way till the next piece laid).
+ * (`settledRevision`: by pieces come and gone alone, track dragged across a berth wasn't in a boat's way till the next piece laid).
  */
 const trackCache = new WeakMap<Layout, { version: number; points: Point[] }>();
 function trackPoints(layout: Layout): Point[] {
   const had = trackCache.get(layout);
-  if (had && had.version === layout.revision) return had.points;
+  if (had && had.version === layout.settledRevision) return had.points;
   const points: Point[] = [];
   const s = createSample();
   for (const id of layout.pieceIds()) {
@@ -93,7 +93,7 @@ function trackPoints(layout: Layout): Point[] {
       }
     }
   }
-  trackCache.set(layout, { version: layout.revision, points });
+  trackCache.set(layout, { version: layout.settledRevision, points });
   return points;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARGO } from "../economy";
+import { CARGO, capAt } from "../economy";
 import { SURF_RIVER } from "../landscape";
 import { DOCK_SECONDS, Fleet, landingWhy, waterAt } from "./boats";
 import { deserializeWorld, serializeWorld } from "../persist/save";
@@ -62,7 +62,60 @@ describe("a boat's goods across a save", () => {
   });
 });
 
+describe("a boat's goods part dropped before a save", () => {
+  it("the rest still knows where it came aboard", () => {
+    const { w, A, B, fleet } = setup();
+    w.economy.depot(A)!.piles[CARGO.log.index] = 4;
+    const boat = fleet.launch(A)!;
+    fleet.addStop(boat.id, B);
+    fleet.serve(boat, boat.stops[0]);
+    const at = w.economy.depot(B)!;
+    at.piles[CARGO.log.index] = capAt(at) - 1;
+    fleet.serve(boat, boat.stops[1]);
+    expect(boat.load.log).toBe(3);
+    const back = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))));
+    if (!back.ok) throw new Error(back.error);
+    expect(back.value.economy.boats.get(boat.id)!.loadedAt).toEqual({ log: A });
+  });
+});
+
 describe("a boat's route changed while it sails", () => {
+  /** Another landing on the same river, `min` to `max` mm from the first. */
+  const third = (w: World, a: { x: number; z: number }, min: number, max: number) =>
+    landingAt(w, riverRun(w).find((r) => waterAt(w.landscape, r) === waterAt(w.landscape, a) && Math.hypot(r.x - a.x, r.z - a.z) > min && Math.hypot(r.x - a.x, r.z - a.z) < max)!);
+
+  it("a stop added on its way back to the first: it sails there from the dock it left, not there at once", () => {
+    const { w, a, A, B, fleet } = setup();
+    const boat = fleet.launch(A)!;
+    fleet.addStop(boat.id, B);
+    const C = third(w, a, 700, 1e9);
+    let n = 0;
+    while (!(boat.from === 1 && !boat.docked && boat.t > 20) && n++ < 5000) fleet.tick(1);
+    expect([boat.from, boat.docked]).toEqual([1, false]);
+    boat.load.log = 4;
+    fleet.addStop(boat.id, C);
+    expect([boat.docked, boat.t, boat.stops[boat.from].depotId]).toEqual([true, 0, B]);
+    expect(fleet.tick(1)).toEqual([]);
+    expect(boat.load.log).toBe(4);
+  });
+
+  it("the stop it left taken off (by hand, or its landing taken up): the one it was going to is still next, and served", () => {
+    for (const how of ["route", "landing"]) {
+      const { w, a, A, B, fleet } = setup();
+      const boat = fleet.launch(A)!;
+      fleet.addStop(boat.id, B);
+      fleet.addStop(boat.id, third(w, a, 700, 1e9));
+      for (let i = 0; i < DOCK_SECONDS + 20; i++) fleet.tick(1);
+      expect([boat.from, boat.docked]).toEqual([0, false]);
+      boat.load.log = 4;
+      boat.loadedAt.log = A;
+      if (how === "route") fleet.removeStop(boat.id, 0);
+      else w.layout.removePiece(w.economy.depot(A)!.pieceId);
+      for (let n = 0; n < 5000 && !fleet.tick(1).some((e) => e.kind === "docked"); n++);
+      expect([how, boat.stops[boat.from].depotId, w.economy.depot(B)!.piles[CARGO.log.index]]).toEqual([how, B, 4]);
+    }
+  });
+
   it("a stop taken off that isn't on its leg leaves it sailing where it is", () => {
     const { w, a, A, B, fleet } = setup();
     const boat = fleet.launch(A)!;

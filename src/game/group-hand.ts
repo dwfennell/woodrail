@@ -329,7 +329,7 @@ export class GroupHand {
     m.dz = dz;
     const poses = new Map<number, Pose>();
     for (const [id, p] of m.before) poses.set(id, { x: p.x + dx, z: p.z + dz, heading: p.heading });
-    g.layout.nudgePieces(poses);
+    g.layout.nudgePieces(poses, true);
     g.trackView.moveInstances(m.ids);
     g.kitView.moveInstances(g.layout, m.ids);
     const blocked = this.groupBlocked(m.ids, m.members);

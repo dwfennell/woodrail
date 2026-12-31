@@ -451,7 +451,9 @@ if (!setup.error) {
     const onWagon = await planksAt("car");
     if (onWagon) await p.touchscreen.tap(onWagon.x, onWagon.y);
     await p.waitForFunction(({ wagon }) => window.woodrail.economy.cargoOf(wagon).count === 1, sale, { timeout: 10000 }).catch(() => {});
-    await p.waitForTimeout(1000);
+    // (The coins come on the game's own next second: waited for, not a fixed second, which a slow machine's missed.)
+    await p.waitForFunction((coins) => document.querySelector(".coins")?.textContent !== coins, was.coins, { timeout: 10000 }).catch(() => {});
+    await settle();
     const sold = await now();
     check("a tap on the planks aboard sells one to the town, for coins", !!onWagon && sold.aboard === 1 && sold.sold === was.sold + 1 && sold.coins !== was.coins, JSON.stringify({ onWagon, was, sold }));
     await lookAtPile();

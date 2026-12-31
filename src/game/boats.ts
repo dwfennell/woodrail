@@ -291,7 +291,10 @@ export class Fleet {
     if (last?.depotId === depotId) return null;
     // (Drop and pick up, as a train line's stop is by default: a landing tapped is somewhere goods come and go. With
     // Only drop after the first, a route whose first stop was taken off never loaded at all: player report 2026-11-26.)
+    const leg = this.legOf(b);
     b.stops.push({ depotId, action: b.stops.length === 0 ? "pick" : "both" });
+    // (On its way back to the first stop, it goes to the new one instead.)
+    this.keepLeg(b, leg);
     return null;
   }
 
@@ -299,16 +302,23 @@ export class Fleet {
   removeStop(boatId: number, index: number): void {
     const b = this.economy.boats.get(boatId);
     if (!b || b.stops.length <= 1 || index < 0 || index >= b.stops.length) return;
-    // (Sailing, the leg it's on: from the stop it left to this one.)
-    const leg = b.docked ? null : { from: b.stops[b.from].depotId, to: b.stops[this.nextOf(b)].depotId };
+    const leg = this.legOf(b);
     b.stops.splice(index, 1);
-    if (b.from >= b.stops.length || index < b.from) b.from = Math.max(0, b.from - 1);
+    // (Sailing, the stop it left taken off: from the one before that, so the stop it was going to is still its next, and served.)
+    if (leg && index === b.from) b.from = (b.from - 1 + b.stops.length) % b.stops.length;
+    else if (b.from >= b.stops.length || index < b.from) b.from = Math.max(0, b.from - 1);
     this.keepLeg(b, leg);
   }
 
+  /** The leg a boat's sailing, the docks it left and is going to; null while it's tied up. */
+  private legOf(b: BoatState): { from: number; to: number } | null {
+    return b.docked || b.stops.length < 2 ? null : { from: b.stops[b.from].depotId, to: b.stops[this.nextOf(b)].depotId };
+  }
+
   /**
-   * A sailing boat whose route changed under it: it sails on if it's still on the leg it was on (`leg`: the stops it
-   * left and was going to); else it ties up again at the stop it left, its way gone. (A stop taken off anywhere on
+   * A sailing boat whose route changed under it: it sails on if it's still on the leg it was on (`leg`: `legOf` before
+   * the change); else its way's gone, and it ties up again at the stop it left (`b.from`; the one before, that taken
+   * off). (A stop taken off anywhere on
    * the route used to snap it back to its dock; a dock taken up to leave one stop left it "sailing" for good, so the
    * next stop added had it there at once, its goods delivered without a trip.)
    */
@@ -452,10 +462,12 @@ export class Fleet {
       const kept = b.stops.filter((s) => live(s.depotId));
       if (kept.length !== b.stops.length) {
         const fromDepot = b.stops[b.from]?.depotId;
-        const leg = b.docked || fromDepot === undefined ? null : { from: fromDepot, to: b.stops[this.nextOf(b)].depotId };
+        const leg = this.legOf(b);
         b.stops = kept;
         const at = kept.findIndex((s) => s.depotId === fromDepot);
-        b.from = at === -1 ? 0 : at;
+        // (The dock it left gone: from the stop before the one it was sailing to, so that one's still its next, and served.)
+        const to = at === -1 && leg ? kept.findIndex((s) => s.depotId === leg.to) : -1;
+        b.from = at !== -1 ? at : to !== -1 ? (to - 1 + kept.length) % kept.length : 0;
         if (at === -1) {
           b.docked = true;
           b.t = 0;
@@ -556,7 +568,7 @@ export class Fleet {
         logPicks.set(k, { n, to: this.meantFor(b, stop, k) });
       }
     }
-    this.economy.history.boatServed(b.id, d.id, logDrops, logPicks);
+    this.economy.history.boatServed(b.id, d.id, logDrops, logPicks, b.load);
     if (dropped + picked > 0) this.economy.acceptsChanged();
     return { dropped, picked };
   }
@@ -646,7 +658,7 @@ const tugMoors = new WeakMap<object, Map<string, TugMoor>>();
  * Cached by the land's revision, the track's (laid, taken up or moved) and the pose (a boat's place is asked for on every frame drawn).
  */
 export function harbourMoor(land: Landscape, layout: Layout | null, pose: Pose): TugMoor {
-  const key = `${land.grid.revision}|${layout?.revision ?? -1}|${pose.x},${pose.z},${pose.heading}`;
+  const key = `${land.grid.revision}|${layout?.settledRevision ?? -1}|${pose.x},${pose.z},${pose.heading}`;
   let byKey = tugMoors.get(land.grid);
   if (!byKey) tugMoors.set(land.grid, (byKey = new Map()));
   const had = byKey.get(key);

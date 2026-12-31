@@ -4,7 +4,7 @@ import type { BoatState } from "../economy";
 import { BARGE_GOODS, capacityOf, loaded, MAX_BARGES, type Fleet } from "../game/boats";
 import { depotLabel } from "../game/route-stops";
 import { SHIP_LOADS } from "../game/harbours";
-import { berthOf, A_BUILD, BUILD_LABEL, BUILD_TECH, cancel as cancelOrder, LAUNCH_SECONDS, isYard, order as orderBuild, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_BUILDS, YARD_COSTS } from "../game/yards";
+import { berthOf, A_BUILD, BUILD_LABEL, BUILD_TECH, cancel as cancelOrder, LAUNCH_SECONDS, isYard, order as orderBuild, progressOf, stillNeeds, tickYards, whyNotOrder, whyWaits, YARD_BUILDS, YARD_COSTS } from "../game/yards";
 import type { Game } from "../game/game";
 import type { Interaction } from "../game/interaction";
 import type { Progress } from "../game/progress";
@@ -144,7 +144,8 @@ export function attachWater(ctx: WaterContext): WaterControls {
     const builds = all.filter((b) => !BUILD_TECH[b] || learned.has(BUILD_TECH[b].tech));
     const locked = all.filter((b) => !builds.includes(b)).map((b) => say(BUILD_TECH[b]!.label));
     const whys = builds.map((b) => whyNotOrder(game, d, b, learned));
-    const key = `${id}|${boats.map((b) => `${b.id}:${b.name}`).join()}|${o ? `${o.build}:${JSON.stringify(o.got)}` : ""}|${builds.join()}:${whys.join()}|${game.economy.shipsBuilt},${game.economy.ferriesBuilt}`;
+    const waits = o ? whyWaits(game, id, o) : null;
+    const key = `${id}|${waits}|${boats.map((b) => `${b.id}:${b.name}`).join()}|${o ? `${o.build}:${JSON.stringify(o.got)}` : ""}|${builds.join()}:${whys.join()}|${game.economy.shipsBuilt},${game.economy.ferriesBuilt}`;
     const box = hud.depotExtra;
     if (key === dockShown && box.querySelector("[data-dock]")) return;
     dockShown = key;
@@ -164,7 +165,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
       // Under way: the hull on the ways, and the goods still to come by train (as a town's building under way).
       const left = stillNeeds(o);
       line("yard-building", tr("Building {boat}: {n}% done", { boat: say(A_BUILD[o.build]), n: Math.round(progressOf(o) * 100) }));
-      line("card-hint yard-needs", Object.keys(left).length > 0 ? tr("Still to come by train: {goods}", { goods: describeGoods(left) }) : tr("Launching!"));
+      line("card-hint yard-needs", Object.keys(left).length > 0 ? tr("Still to come by train: {goods}", { goods: describeGoods(left) }) : (waits ?? tr("Launching!")));
       const stop = document.createElement("button");
       stop.className = "chip text yard-cancel";
       stop.textContent = tr("Stop building");

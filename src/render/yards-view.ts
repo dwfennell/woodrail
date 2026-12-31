@@ -2,6 +2,7 @@ import { Group, Mesh, type Object3D } from "three";
 import type { YardBuild } from "../economy";
 import { berthOf, isYard, LAUNCH_SECONDS, progressOf, SAIL_OFF_SECONDS, sailOffWay } from "../game/yards";
 import type { Waters } from "../game/boats";
+import type { Pose } from "../track";
 import { AMBIENT_MIN_PX, type AmbientEye } from "./ambient";
 import { FLOAT_Y } from "./boats-view";
 import { modelKey, type PropLibrary } from "./props/library";
@@ -23,6 +24,8 @@ const TURN_SHARE = 0.25;
 
 interface Shown {
   key: string;
+  /** The yard's pose it was placed for (another object once moved). */
+  pose: Pose | undefined;
   root: Group;
 }
 
@@ -90,11 +93,18 @@ export class YardsView {
     });
   }
 
+  private onWays(root: Group, world: Waters, id: number): void {
+    const at = berthOf(world, id);
+    if (!at) return;
+    root.position.set(at.x, WAYS_TOP, at.z);
+    root.rotation.y = -at.heading;
+  }
+
   /**
    * Each frame: hulls on the ways (placed only when their stage or yard changes), launches sliding, and launched ships
    * sailing off (by `eye`, the ambient rule: one out of view or too small to see moves on unseen).
    */
-  update(world: Waters, piecesVersion: number, eye: AmbientEye | null = null, now = this.now): YardsMotion {
+  update(world: Waters, eye: AmbientEye | null = null, now = this.now): YardsMotion {
     // (Game time: paused, a launch holds still and asks for no frames; at 2× or 3× it keeps pace.)
     const moved = now !== this.now;
     this.now = now;
@@ -110,18 +120,24 @@ export class YardsView {
       const d = world.economy.depot(id);
       if (!isYard(d)) continue;
       const stage = progressOf(o) < 0.5 ? 0 : 1;
-      const key = `${o.build}|${stage}|${piecesVersion}`;
+      const key = `${o.build}|${stage}`;
       let s = this.shown.get(id);
-      if (s && s.key === key) continue;
+      // The yard moved (each move of a piece gives it a new pose): the hull goes with it, its model kept, so it's never
+      // gone for a frame.
+      const pose = world.layout.getPiece(d.pieceId)?.pose;
+      if (s && s.key === key) {
+        if (pose && s.pose !== pose) {
+          s.pose = pose;
+          this.onWays(s.root, world, id);
+          this.invalidate();
+        }
+        continue;
+      }
       if (s) this.group.remove(s.root);
-      s = { key, root: new Group() };
+      s = { key, pose, root: new Group() };
       this.shown.set(id, s);
       this.group.add(s.root);
-      const at = berthOf(world, id);
-      if (at) {
-        s.root.position.set(at.x, WAYS_TOP, at.z);
-        s.root.rotation.y = -at.heading;
-      }
+      this.onWays(s.root, world, id);
       const root = s.root;
       void this.model(STAGES[o.build][stage]).then((m) => {
         if (m && this.shown.get(id)?.root === root) root.add(m.clone());

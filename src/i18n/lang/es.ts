@@ -1431,6 +1431,7 @@ const es: Language = {
     "Building {boat}: {n}% done": "En construcción: {boat} ({n} % hecho)",
     "Still to come by train: {goods}": "Falta por llegar en tren: {goods}",
     "Launching!": "¡Al agua!",
+    "Finished: it waits for a tug with room for a barge": "Terminada: espera un remolcador con sitio para otra barcaza",
     "Stop building": "Dejar de construir",
     "Stop building: the goods gone into it are lost": "Dejar de construir: las mercancías ya usadas se pierden",
     "Build a boat: trains bring the goods here, and it slides into the river when it's done.": "Construye un barco: los trenes traen las mercancías y, cuando está listo, se desliza al río.",
