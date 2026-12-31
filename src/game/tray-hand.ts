@@ -56,6 +56,8 @@ export interface TrayHost {
 
 /** How far out of view a tapped tile still goes on from the last piece laid (half-screens from the middle). */
 const NEAR_VIEW = 1.8;
+/** `trayArrow`'s scratch: the way the camera looks. */
+const arrowLook = new Vector3();
 
 /**
  * Tray state & gestures for Interaction: dragging/carrying/arming pieces, roads, props and trains from the tray,
@@ -799,8 +801,8 @@ export class TrayHand {
    * the next model faces (`props`), or the next piece runs.
    */
   trayArrow(props: boolean): number {
-    const d = new Vector3();
-    this.host.game.camera.getWorldDirection(d);
+    // (Asked every frame: no vector made for it.)
+    const d = this.host.game.camera.getWorldDirection(arrowLook);
     const heading = props ? this.nextPropHeading() : this.trayHeading();
     const a = ((heading - Math.atan2(d.z, d.x)) * 180) / Math.PI;
     return ((a % 360) + 540) % 360 - 180;

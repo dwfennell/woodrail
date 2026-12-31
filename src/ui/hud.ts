@@ -1048,6 +1048,7 @@ export class Hud {
       () => this.handlers.trayTurn(shiftClick),
       "chip text",
     );
+    this.turnArrow = turnBtn.querySelector<HTMLElement>(".turn-arrow");
     // Tapped with a second finger while the first holds a piece (QA): a browser sends no click for a finger that isn't
     // the first, so these act on that finger's lift over them (the first finger's tap still clicks, once).
     const secondFinger = (b: HTMLButtonElement, act: () => void) =>
@@ -2263,6 +2264,8 @@ export class Hud {
 
   /** The open tab holds models (its Turn turns the next model, not the next piece). */
   propsTab = false;
+  /** The Turn chip's arrow (`setTrayArrow` turns it). */
+  private turnArrow: HTMLElement | null = null;
   private trayArrowDeg = NaN;
   private trayArrowWanted = NaN;
 
@@ -2287,7 +2290,9 @@ export class Hud {
     // The short way round from where it points now, so the arrow's turn never spins the long way.
     const from = Number.isNaN(this.trayArrowDeg) ? d : this.trayArrowDeg;
     this.trayArrowDeg = from + ((((d - from) % 360) + 540) % 360) - 180;
-    this.tray.style.setProperty("--tray-turn", `${this.trayArrowDeg}deg`);
+    // (On the arrow itself: set on the tray, an inherited property, every tile in it was restyled for each degree the
+    // camera turned.)
+    this.turnArrow?.style.setProperty("--tray-turn", `${this.trayArrowDeg}deg`);
   }
 
   /** The open industry card's wiki page (`wiki-link.ts`), or null: none for it. */

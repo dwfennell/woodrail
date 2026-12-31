@@ -1830,9 +1830,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function showOnPoints(): void {
     depotCards.showOnPoints();
   }
-  function showHarbour(): void {
-    depotCards.showHarbour();
-  }
   function radioBoost(): (townId: number) => number {
     return depotCards.radioBoost();
   }
@@ -2393,7 +2390,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       depotCards.workshopFrame(now);
       showFarm();
       showSawmill();
-      showHarbour();
+      depotCards.harbourFrame(now);
       showAirport();
       showMast();
       water?.frame();

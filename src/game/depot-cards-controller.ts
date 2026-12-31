@@ -547,6 +547,24 @@ export class DepotCardsController {
     return buy;
   }
 
+  /** When `harbourFrame` last worked its card out (ms), and the harbour that was. */
+  private harbourAt = 0;
+  private harbourFor = -1;
+
+  /**
+   * Each frame: an open harbour's card kept current, worked out again at most every `WORKSHOP_MS` while it's the same
+   * harbour's (its key reads the trade's words, what's for sale on the map and each good's price: all of it 30 times
+   * a second, paused too, to find nothing changed). One just opened is drawn at once; a tap on the card calls
+   * `showHarbour` itself.
+   */
+  harbourFrame(now: number): void {
+    const id = this.host.mode() === "game" ? this.host.interaction.openDepotId : -1;
+    if (id !== -1 && id === this.harbourFor && this.harbourLine?.isConnected && now - this.harbourAt < WORKSHOP_MS) return;
+    this.harbourAt = now;
+    this.harbourFor = id;
+    this.showHarbour();
+  }
+
   /** A harbour's card (Game mode): when the next boat calls, and dock sheds to build. */
   showHarbour(): void {
     const { game, hud, audio, interaction, harbourTrade } = this.host;

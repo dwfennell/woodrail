@@ -62,3 +62,25 @@ describe("the workshop's card while it's open", () => {
     expect(box.innerHTML).toContain("make-now");
   });
 });
+
+describe("a harbour's card while it's open", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is worked out once for eight frames, at once for another harbour, and again a quarter of a second on", () => {
+    const { cards, interaction, shop, other } = openWorkshop();
+    // (The card's own drawing stood in for: what's counted is how often it's asked. Its line is on the page once drawn.)
+    const shown = vi.spyOn(cards, "showHarbour").mockImplementation(() => {
+      (cards as unknown as { harbourLine: { isConnected: boolean } }).harbourLine = { isConnected: true };
+    });
+    interaction.openDepotId = shop.id;
+    cards.harbourFrame(1000);
+    expect(shown).toHaveBeenCalledTimes(1);
+    for (let i = 1; i <= 7; i++) cards.harbourFrame(1000 + i * 33);
+    expect(shown).toHaveBeenCalledTimes(1);
+    interaction.openDepotId = other.id;
+    cards.harbourFrame(1240);
+    expect(shown).toHaveBeenCalledTimes(2);
+    cards.harbourFrame(1500);
+    expect(shown).toHaveBeenCalledTimes(3);
+  });
+});
