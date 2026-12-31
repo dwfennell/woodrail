@@ -147,6 +147,8 @@ async function measureTier(browser, url, tier) {
     window.woodrail.paused = true;
     window.woodrail.settleResolution(1e12);
   }, flag("dispatcher"));
+  // (On: its code is fetched then, not in the first download.)
+  if (flag("dispatcher")) await page.waitForFunction(() => window.woodrail.economy.dispatcher, null, { timeout: 60000 });
   await page.keyboard.press("Escape");
   const loadS = Math.round((Date.now() - tl) / 1000);
   log(`${tier}: in play`);

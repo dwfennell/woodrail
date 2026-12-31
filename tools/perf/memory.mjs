@@ -140,6 +140,8 @@ await page.waitForFunction(() => window.__perf.readyAt !== null, null, { timeout
 const readyMs = await page.evaluate(() => Math.round(window.__perf.readyAt));
 const wallMs = Date.now() - t0;
 await page.evaluate((on) => window.woodrail.economy.useDispatcher(on), DISPATCHER);
+// (On: its code is fetched then, not in the first download.)
+if (DISPATCHER) await page.waitForFunction(() => window.woodrail.economy.dispatcher, null, { timeout: 60000 });
 await page.keyboard.press("Escape");
 if (!EARLY) {
   await page.evaluate(() => Promise.race([window.woodrail.settled(5), new Promise((r) => setTimeout(r, 30000))]));

@@ -16,7 +16,7 @@ import { Stalls } from "./stalls";
 import { Breakdown } from "./breakdown";
 import { next as nextPiece, SEARCH, waysFrom } from "../routing/graph";
 import { Router } from "../routing/router";
-import { Dispatcher } from "../routing/dispatcher";
+import type { Dispatcher } from "../routing/dispatcher";
 import { Traffic } from "../routing/traffic";
 import { aimOf, lapAims, ranOnto, skipVias, viaDone } from "../routing/via";
 import { RoadVehicles } from "../roads/vehicles";

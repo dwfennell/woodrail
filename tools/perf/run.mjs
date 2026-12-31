@@ -602,6 +602,8 @@ async function runMap(id) {
   }
   result.load = { cold, warm };
   await page.evaluate((on) => window.woodrail.economy.useDispatcher(on), DISPATCHER);
+  // (On: its code is fetched then, not in the first download.)
+  if (DISPATCHER) await page.waitForFunction(() => window.woodrail.economy.dispatcher, null, { timeout: 60000 });
   result.gl = await glRenderer(page);
   run.gl ??= result.gl;
   phase("load");

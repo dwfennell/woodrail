@@ -13,13 +13,14 @@
 import { loadBugMap } from "../src/play/bugmap";
 import { loadSaveSchemas } from "../src/persist/schemas";
 import { loadCarver } from "../src/render/carver";
+import { loadDispatcher } from "../src/routing/dispatcher-load";
 import { runJams } from "../src/play/jams";
 import { economyWorld } from "../src/game/dev-checks";
 import { trainState } from "../src/game/engine-status";
 import { DispatchShadow } from "../src/routing/dispatch-stretch-shadow";
 import { judgeStretch, snapOf, type Snap, type StretchJudgement } from "../src/routing/stretch";
 
-await Promise.all([loadSaveSchemas(), loadCarver()]);
+await Promise.all([loadSaveSchemas(), loadCarver(), loadDispatcher()]);
 
 const ENV: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const MAPS = import.meta.glob("../src/play/bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
