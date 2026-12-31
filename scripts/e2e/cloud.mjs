@@ -178,7 +178,15 @@ async function inMode(p, mode) {
   }, mode);
   await p.waitForFunction(playing, mode, { timeout: 120000 });
 }
-const menu = (p, label) =>
+const menu = async (p, label) => {
+  await menuTap(p, label);
+  // (☰ Cloud save: its card's code is fetched the first time, so the card is up a moment after the tap, not with it.)
+  if (label === "Cloud save")
+    await p
+      .waitForFunction(() => document.querySelector(".cloud-card:not(.stats-card)")?.hidden === false, null, { timeout: 15000 })
+      .catch(() => null);
+};
+const menuTap = (p, label) =>
   p.evaluate((label) => {
     const item = [...document.querySelectorAll(".menu .menu-item")].find((b) => b.textContent.includes(label));
     if (!item) throw new Error(`no menu item ${label}: ${[...document.querySelectorAll(".menu .menu-item")].map((b) => b.textContent).join(", ")}`);
@@ -187,12 +195,19 @@ const menu = (p, label) =>
     document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click();
     document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click();
   }, label);
-const tap = (p, label) =>
-  p.evaluate((label) => {
+/** The card's button with these words, once it's there (the card's code is fetched the first time ☰ Cloud save opens it). */
+const cardButton = (p, label) =>
+  p
+    .waitForFunction((label) => [...document.querySelectorAll(".cloud-card:not(.stats-card):not([hidden]) button")].some((b) => b.textContent.trim() === label), label, { timeout: 15000 })
+    .catch(() => null);
+const tap = async (p, label) => {
+  await cardButton(p, label);
+  await p.evaluate((label) => {
     const c = [...document.querySelectorAll(".cloud-card:not(.stats-card) button")].find((b) => b.textContent.trim() === label);
     if (!c) throw new Error(`no ${label} on the card: ${document.querySelector(".cloud-card:not(.stats-card)")?.textContent}`);
     c.click();
   }, label);
+};
 /**
  * A finger on the first shown element `sel` finds in `where` (the page `p`, or a frame filling it): scrolled to, stood
  * still (lib/still.mjs: a card popping in moves under the finger), then tapped at its middle.
@@ -1032,6 +1047,7 @@ suite.add(
     /** A tap on what `sel` finds in the frame (its place on the page: the frame fills it). */
     const tapIn = (p, fr, sel) => tapOn(p, fr, sel);
     const tapText = async (p, fr, label) => {
+      await cardButton(fr, label);
       const sel = await fr.evaluate((label) => {
         const all = [...document.querySelectorAll(".cloud-card:not(.stats-card) button")];
         const i = all.findIndex((b) => b.textContent.trim() === label && b.offsetParent);
