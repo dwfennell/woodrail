@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { isIPad, LEAN_MEMORY_GB, leanFor, leanOf, leanestOf, qualityFor, shouldBeLean } from "./quality";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { detectQuality, isIPad, LEAN_AFTER_LOSS_MS, LEAN_MEMORY_GB, leanFor, leanOf, leanestOf, noteContextLost, qualityFor, saveQualityOverride, shouldBeLean, tellSteppedDown } from "./quality";
 
 describe("lean quality (phones short of memory)", () => {
   it("is for a phone with little memory, or whose drawing was lost lately", () => {
@@ -54,5 +54,87 @@ describe("iPads", () => {
 
   it("start lean", () => {
     expect(leanFor(qualityFor("mobile"), undefined, "no", true)).toMatchObject({ lean: true, leanest: false });
+  });
+});
+
+describe("High chosen on a phone, and its drawing lost", () => {
+  const T0 = Date.UTC(2026, 11, 29);
+  const HOUR = 3600_000;
+  /** The page on a device: a phone's small touch screen, or a desktop's. */
+  const on = (device: "phone" | "desktop") => {
+    const phone = device === "phone";
+    vi.stubGlobal("matchMedia", () => ({ matches: phone }));
+    vi.stubGlobal("screen", phone ? { width: 412, height: 915 } : { width: 1440, height: 900 });
+    vi.stubGlobal("navigator", { userAgent: phone ? "Android" : "Windows", maxTouchPoints: phone ? 5 : 0, deviceMemory: 8 });
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ now: T0 });
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    on("phone");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is High till a loss, then lean Battery saver for a while, then High again", () => {
+    saveQualityOverride("high");
+    expect(detectQuality()).toMatchObject({ tier: "high", steppedDown: false });
+    vi.setSystemTime(T0 + HOUR);
+    noteContextLost(false);
+    expect(detectQuality()).toMatchObject({ tier: "mobile", lean: true, leanest: false, steppedDown: true });
+    vi.setSystemTime(T0 + 2 * HOUR + LEAN_AFTER_LOSS_MS);
+    expect(detectQuality()).toMatchObject({ tier: "high", steppedDown: false });
+  });
+
+  it("steps down for a High chosen before the time of choosing was kept", () => {
+    localStorage.setItem("woodrail.quality", "high");
+    noteContextLost(false);
+    expect(detectQuality()).toMatchObject({ tier: "mobile", lean: true, steppedDown: true });
+  });
+
+  it("goes leanest if it's lost again while stepped down", () => {
+    saveQualityOverride("high");
+    vi.setSystemTime(T0 + HOUR);
+    noteContextLost(false);
+    vi.setSystemTime(T0 + 2 * HOUR);
+    noteContextLost(detectQuality().lean);
+    expect(detectQuality()).toMatchObject({ tier: "mobile", leanest: true, steppedDown: true });
+  });
+
+  it("is High again when chosen again after the loss, till the next one", () => {
+    saveQualityOverride("high");
+    vi.setSystemTime(T0 + HOUR);
+    noteContextLost(false);
+    vi.setSystemTime(T0 + 2 * HOUR);
+    saveQualityOverride("high");
+    expect(detectQuality()).toMatchObject({ tier: "high", steppedDown: false });
+    vi.setSystemTime(T0 + 3 * HOUR);
+    noteContextLost(false);
+    expect(detectQuality()).toMatchObject({ tier: "mobile", steppedDown: true });
+  });
+
+  it("leaves a desktop on High, and doesn't call Battery saver stepped down", () => {
+    noteContextLost(false);
+    expect(detectQuality()).toMatchObject({ tier: "mobile", lean: true, steppedDown: false });
+    on("desktop");
+    expect(detectQuality()).toMatchObject({ tier: "high", lean: false, steppedDown: false });
+    saveQualityOverride("high");
+    vi.setSystemTime(T0 + HOUR);
+    noteContextLost(false);
+    expect(detectQuality()).toMatchObject({ tier: "high", lean: false, steppedDown: false });
+  });
+
+  it("is said once a loss, and only when stepped down", () => {
+    saveQualityOverride("high");
+    expect(tellSteppedDown(detectQuality())).toBe(false);
+    vi.setSystemTime(T0 + HOUR);
+    noteContextLost(false);
+    expect(tellSteppedDown(detectQuality())).toBe(true);
+    expect(tellSteppedDown(detectQuality())).toBe(false);
+    vi.setSystemTime(T0 + 2 * HOUR);
+    noteContextLost(true);
+    expect(tellSteppedDown(detectQuality())).toBe(true);
   });
 });

@@ -103,7 +103,10 @@ textures again when it comes, but:
 - **PMREM's working target freed** after the environment map is made (`stage.ts`): 6 MB.
 - **Lean settings** (`quality.ts` `leanOf`) for the mobile tier when the phone reports 4 GB or less
   (`navigator.deviceMemory`), or when this device's drawing was lost in the last 3 days (`noteContextLost`): pixel
-  ratio at most 1.5, a 1024 shadow map, 2× multisampling. The desktop tier never goes lean.
+  ratio at most 1.5, a 1024 shadow map, 2× multisampling. A desktop never goes lean.
+  A phone set to High in ☰ Graphics steps down to lean Battery saver for those 3 days (added 2026-12-30: High took no
+  notice of a loss, and loaded again as heavy: 273 MB of GPU memory on a 412×915 phone, to 101 lean), said once in a
+  toast. High chosen again after the loss stands till the next one.
   An iPad starts lean (its Safari says it's a Mac: told by its touch points, `isIPad`), and a device whose drawing was
   lost while already lean goes **leanest** for 3 days (`leanestOf`, added 2026-11-24 after one iPad lost it in four
   sessions in a week): pixel ratio 1, a 512 shadow map, no multisampling.
