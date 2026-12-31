@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CARGO } from "../economy";
 import { SURF_RIVER } from "../landscape";
-import { Fleet } from "./boats";
+import { Fleet, MAX_BOATS } from "./boats";
 import { berthOf, cancel, order, progressOf, sailOffWay, stillNeeds, tickYards, whyNotOrder, YARD_COSTS } from "./yards";
 import { coastWorld } from "./harbours-testing";
 import { isWater, shoreDistance, SURF_SEA } from "../landscape";
@@ -70,6 +70,35 @@ describe("yards", () => {
     bring(yard, { planks: YARD_COSTS.barge.planks! });
     tickYards(w, fleet);
     expect(boat.barges).toBe(2);
+  });
+
+  it("a barge finished after its tug was scrapped waits on the slip: nothing said launched, its planks not lost", () => {
+    const w = buildStarterWorld();
+    const yard = boatyardOn(w);
+    const fleet = new Fleet(() => w);
+    order(w, yard, "tug");
+    bring(yard, { planks: YARD_COSTS.tug.planks! });
+    const [first] = tickYards(w, fleet);
+    expect(order(w, yard, "barge")).toBe(true);
+    fleet.scrap(first.boatId!);
+    bring(yard, { planks: YARD_COSTS.barge.planks! });
+    expect(tickYards(w, fleet)).toEqual([]);
+    expect(w.economy.yardOrders.has(yard.id)).toBe(true);
+    // (A tug again, by hand here as another yard would launch one: the barge joins it at the next second.)
+    const tug = fleet.launch(yard.id)!;
+    expect(tickYards(w, fleet)).toMatchObject([{ kind: "launched", build: "barge", boatId: tug.id }]);
+    expect(tug.barges).toBe(2);
+  });
+
+  it("the most boats counts tugs being built: the twelfth can't be ordered twice", () => {
+    const w = buildStarterWorld();
+    const yard = boatyardOn(w);
+    const fleet = new Fleet(() => w);
+    for (let i = 0; i < MAX_BOATS - 1; i++) expect(fleet.launch(yard.id)).not.toBeNull();
+    expect(whyNotOrder(w, yard, "tug")).toBeNull();
+    // (Another yard's order for the twelfth, under way.)
+    w.economy.yardOrders.set(yard.id + 1000, { build: "tug", got: {} });
+    expect(whyNotOrder(w, yard, "tug")).toMatch(/boats is the most/);
   });
 
   it("a yard builds only its own kind: a ship ordered at a boatyard (an old save's) is dropped, not launched", () => {

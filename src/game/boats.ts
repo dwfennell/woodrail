@@ -629,10 +629,10 @@ const tugMoors = new WeakMap<object, Map<string, TugMoor>>();
  * track, on water and clear of track (`hullFits`), and clear of the cargo ship's berth (`berthFor`, the biggest boat that
  * calls: the rowing boat ties up inside it), by `TUG_SHIP_GAP`. Spots clear of the ship's lane in and out too come
  * first, so it never sails through a tug. Nearest the quay's ends first; the quay's own spot (`QUAY`) if none fits.
- * Cached by the land's revision, the pieces' version and the pose (a boat's place is asked for on every frame drawn).
+ * Cached by the land's revision, the track's (laid, taken up or moved) and the pose (a boat's place is asked for on every frame drawn).
  */
 export function harbourMoor(land: Landscape, layout: Layout | null, pose: Pose): TugMoor {
-  const key = `${land.grid.revision}|${layout?.piecesVersion ?? -1}|${pose.x},${pose.z},${pose.heading}`;
+  const key = `${land.grid.revision}|${layout?.revision ?? -1}|${pose.x},${pose.z},${pose.heading}`;
   let byKey = tugMoors.get(land.grid);
   if (!byKey) tugMoors.set(land.grid, (byKey = new Map()));
   const had = byKey.get(key);
