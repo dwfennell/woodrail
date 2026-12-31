@@ -467,18 +467,32 @@ export class CloudSync {
     const remote = heads.map((h) => (h.ok ? h.value : null));
     if (remote.every((r) => r === null)) return { ok: false, error: "nothing" };
     if (remote.some((r) => r !== null && r.saveVersion > this.o.saveVersion)) return { ok: false, error: "newer" };
-    const took: GameMode[] = [];
-    const modes = { sandbox: freshMode(), game: freshMode() };
+    // Every railway under the code fetched and read first, before anything here is touched: one mode's fetch failing
+    // after the other's railway was put in place left that one replaced under the old code, and trying again kept the
+    // replacement as "this device's" backup, over the only copy of what was really here.
+    const fetched: ({ bundle: CloudBundle; meta: RemoteMeta } | null)[] = [];
     for (const [i, mode] of MODES.entries()) {
       if (remote[i] === null) {
-        const here = this.o.storage.getItem(this.o.keys[mode][0]) !== null;
-        modes[mode] = { ...modes[mode], dirty: here, layout: here, changedAt: this.o.now(), layoutAt: this.o.now() };
+        fetched.push(null);
         continue;
       }
       const got = await this.o.backend.get(code, mode);
       if (!got.ok || !got.value) return { ok: false, error: "offline" };
       const bundle = await this.readBundle(got.value.bytes, mode);
       if (!bundle) return { ok: false, error: "offline" };
+      fetched.push({ bundle, meta: got.value.meta });
+    }
+    if (this.o.stopped()) return { ok: false, error: "elsewhere" };
+    const took: GameMode[] = [];
+    const modes = { sandbox: freshMode(), game: freshMode() };
+    for (const [i, mode] of MODES.entries()) {
+      const theirs = fetched[i];
+      if (theirs === null) {
+        const here = this.o.storage.getItem(this.o.keys[mode][0]) !== null;
+        modes[mode] = { ...modes[mode], dirty: here, layout: here, changedAt: this.o.now(), layoutAt: this.o.now() };
+        continue;
+      }
+      const { bundle, meta } = theirs;
       // (Another game than the open one: that one's parked in Your games, not only kept as the backup.)
       const parked = !!this.o.slots?.isOther(mode, bundle.keys);
       if (parked && !(await this.o.slots!.parkOpen(mode))) return { ok: false, error: "offline" };
@@ -486,9 +500,9 @@ export class CloudSync {
       if (!this.apply(bundle)) return { ok: false, error: "offline" };
       this.writeBase(mode, bundle.keys);
       this.known.used(code, this.o.now());
-      this.known.saw(code, mode, { savedAt: got.value.meta.savedAt, saveVersion: got.value.meta.saveVersion, desc: describeRailway(bundle.keys[this.o.keys[mode][0]]) });
-      modes[mode].remoteSavedAt = modes[mode].changedAt = got.value.meta.savedAt;
-      modes[mode].remoteStoredAt = got.value.meta.storedAt ?? 0;
+      this.known.saw(code, mode, { savedAt: meta.savedAt, saveVersion: meta.saveVersion, desc: describeRailway(bundle.keys[this.o.keys[mode][0]]) });
+      modes[mode].remoteSavedAt = modes[mode].changedAt = meta.savedAt;
+      modes[mode].remoteStoredAt = meta.storedAt ?? 0;
       took.push(mode);
     }
     this.meta = { code, modes };
