@@ -642,6 +642,7 @@ export class LineSheet {
       handle.setPointerCapture?.(e.pointerId);
       let slot = from;
       const moveTo = (y: number) => {
+        // not shown: a CSS transform
         row.style.transform = `translateY(${y - y0}px)`;
         slot = mids.filter((mid) => mid < y).length;
         const at = slot < rows.length ? rows[slot].getBoundingClientRect().top - listTop : rows.at(-1)!.getBoundingClientRect().bottom - listTop;

@@ -164,7 +164,7 @@ export class DepotCardsController {
       const landEd = new LandEditor(game.landscape, game.layout, { inRect: (x0, z0, x1, z1) => propsInRect(game.props, (a) => game.footprintOf(a), x0, z0, x1, z1) });
       const cells = fieldSpot(game.landscape, landEd, yardMiddle(p.pose), SITE_RULES.farm!.reach);
       if (!cells) {
-        hud.toast("No open grass near this farm yard for a field");
+        hud.toast(tr("No open grass near this farm yard for a field"));
         return;
       }
       curProgress.coins -= fieldPrice(curProgress.fieldsPlanted);
@@ -172,7 +172,7 @@ export class DepotCardsController {
       game.editLand(plantField(game.landscape, cells));
       this.host.industriesChanged();
       hud.setCoins(curProgress.coins);
-      hud.toast("A field planted: more grain for the farm yard", true);
+      hud.toast(tr("A field planted: more grain for the farm yard"), true);
       audio.news("done");
       this.showFarm();
       this.host.scheduleSave();
@@ -522,7 +522,7 @@ export class DepotCardsController {
       more.disabled = harbourTrade.full(game.economy, id, cap);
       more.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
+        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(tr("A boat brings {cap} loads at most", { cap }), false);
         redraw();
       });
       row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
@@ -597,7 +597,7 @@ export class DepotCardsController {
     build.addEventListener("click", () => {
       const curProgress = this.host.progress();
       if (curProgress.coins < SHED_PRICE) {
-        hud.toast(`A dock shed costs ${SHED_PRICE} coins: you have ${curProgress.coins}`, false, 3200);
+        hud.toast(tr("A dock shed costs {price} coins: you have {coins}", { price: SHED_PRICE, coins: curProgress.coins }), false, 3200);
         return;
       }
       curProgress.coins -= SHED_PRICE;
