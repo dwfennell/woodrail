@@ -830,6 +830,10 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
       let m = economy.history.boatSince.get(id);
       if (!m) economy.history.boatSince.set(id, (m = new Map()));
       m.set(good, { from, at });
+      // (And for the boat itself, where goods still aboard came from: without it a load carried across a save wasn't
+      // counted as delivered when dropped ("Float goods down the river"), and could go back onto the quay it came off.)
+      const kind = CARGO_KINDS[good];
+      if (kind && (load[kind] ?? 0) > 0) economy.boats.get(id)!.loadedAt[kind] = from;
     }
   }
   if (broughtBack.length > 0) {
