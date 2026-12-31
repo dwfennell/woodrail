@@ -97,6 +97,17 @@ export class SecondTick {
     this.yardSpare = shopSpare(host.progress());
   }
 
+  /**
+   * Another railway (a new game, one opened from the title): what was said once to the last one's trains and places
+   * can be said to this one's. (Depot and train ids start again: a new railway's warehouse with an old one's number
+   * never got its toast.)
+   */
+  reset(): void {
+    this.warnedHeavy.clear();
+    this.storesTold.clear();
+    this.shopsTold.clear();
+  }
+
   updatePlanksKept(): void {
     const { game } = this.host;
     const mode = this.host.mode();

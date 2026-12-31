@@ -1636,6 +1636,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   });
   function passengersOn(): void {
     peopleClock.clear();
+    secondTick.reset();
     harbourTrade.reset();
     counters.reset(game.economy);
     applyCranes(game.economy, progress);
