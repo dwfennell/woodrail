@@ -2,6 +2,7 @@ import { Frustum, Group, Matrix4, Mesh, Sphere, type Camera, type Object3D } fro
 import { modelKey, type PropLibrary } from "./props/library";
 import { AMBIENT_MIN_PX, type AmbientEye } from "./ambient";
 import { BOAT_HULL, SHIP_HULL } from "../game/berth";
+import { smooth } from "../game/harbours";
 
 /** The boat that calls at harbours (a catalogue model; Asset Gen's own boats can take over later). */
 const BOAT_ASSET = "veh-rowing-boat";
@@ -39,10 +40,12 @@ interface Sailing {
   seen: boolean;
   /**
    * Leaving with no room ahead: it backs out stern first this far (mm, facing as it lay, `facing`), then turns onto
-   * its way over the next `TURN_MM`. 0: it sails off bow first.
+   * its way over the next `TURN` of its length. 0: it sails off bow first.
    */
   backOut: number;
   facing: number;
+  /** Its hull's length (mm). */
+  len: number;
   /**
    * Set out late (`arrive`'s `after`: a cargo ship launched at a shipyard): hidden till it starts, then turning from
    * broadside (`turn` radians off its way) as it gets going; its way starts at the yard, not out at sea, so it doesn't
@@ -52,10 +55,11 @@ interface Sailing {
   turn?: number;
 }
 
-/** How far ahead along its way (mm) a boat looks to face: it swings round bends rather than snapping at each corner. */
-const LOOK_MM = 30;
-/** How far (mm) a boat that backed out from its berth takes to turn onto its way. */
-const TURN_MM = 90;
+/** How far ahead along its way, and behind, a boat looks to face (of its length): it swings round bends, a long hull slower. */
+const LOOK = 0.4;
+/** How far a boat that backed out from its berth takes to turn onto its way (of its length; at least `TURN_MIN` mm). */
+const TURN = 1.25;
+const TURN_MIN = 90;
 
 const frustum = new Frustum();
 const viewProj = new Matrix4();
@@ -200,7 +204,9 @@ export class BoatsView {
   }
 
   /** `fromHeading`: set out late (a launched ship; null: no turn), lying along that heading. */
-  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: (seen: boolean) => void, start = this.clock(), fromHeading?: number | null): void {
+  private sail(boat: Object3D, squares: readonly Point[], seconds: number, leaving: boolean, done: (seen: boolean) => void, start = this.clock(), fromHeading?: number | null): void {
+    // (Its corners rounder still, for a hull to swing through: the ends, and a straight run along the quay, stay put.)
+    const way = smooth([...squares], 2);
     // Distances along the way, to move at an even speed.
     const at: number[] = [0];
     for (let k = 1; k < way.length; k++) at.push(at[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z));
@@ -219,7 +225,7 @@ export class BoatsView {
         backOut = at[k];
       }
     }
-    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: false, backOut, facing };
+    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: false, backOut, facing, len: boat.userData.ship ? SHIP_HULL.len : BOAT_HULL.len };
     if (fromHeading !== undefined) {
       s.late = true;
       place(s, 0);
@@ -315,11 +321,11 @@ function place(s: Sailing, u: number): void {
   // (A launched ship's way starts at its shipyard: afloat from the first.)
   const far = s.leaving ? total - d : s.late ? Number.POSITIVE_INFINITY : d;
   boat.position.y = FLOAT_Y - SINK_MM * Math.max(0, 1 - far / SINK_RAMP);
-  const ahead = pointAt(s, d + LOOK_MM, _b);
-  const behind = pointAt(s, d - LOOK_MM, _a);
+  const ahead = pointAt(s, d + LOOK * s.len, _b);
+  const behind = pointAt(s, d - LOOK * s.len, _a);
   let heading = Math.atan2(ahead.z - behind.z, ahead.x - behind.x);
   if (s.backOut > 0) {
-    const f = Math.min(1, Math.max(0, (d - s.backOut) / TURN_MM));
+    const f = Math.min(1, Math.max(0, (d - s.backOut) / Math.max(TURN_MIN, TURN * s.len)));
     heading = s.facing + angleDiff(heading, s.facing) * f * f * (3 - 2 * f);
   }
   boat.rotation.y = -heading;
