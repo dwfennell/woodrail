@@ -40,6 +40,8 @@ class FakeCloud implements CloudBackend {
   loseAnswers = false;
   /** Copies fetched. */
   gets = 0;
+  /** A fetch of this mode's copy fails (the connection dropped between two). */
+  failGet: GameMode | null = null;
   /** The cloud's own clock, when a test has one: copies are stored at its time (`storedAt`). */
   server: { t: number } | null = null;
   reply429 = false;
@@ -56,7 +58,7 @@ class FakeCloud implements CloudBackend {
   }
   async get(code: string, mode: GameMode, prev = false): Promise<Reply<{ meta: RemoteMeta; bytes: Uint8Array } | null>> {
     this.gets++;
-    if (this.offline) return { ok: false, status: 0 };
+    if (this.offline || this.failGet === mode) return { ok: false, status: 0 };
     if (this.tooManyTries) return { ok: false, status: 429 };
     return { ok: true, value: (prev ? this.prevs : this.saves).get(`${code}/${mode}`) ?? null };
   }
@@ -227,6 +229,47 @@ describe("cloud saves", () => {
     // (And back again: a restore swaps.)
     expect(await b.sync.restore("game")).toBe(true);
     expect(b.store.getItem("g.save")).toBe('{"version":13,"text":"my game"}');
+  });
+
+  it("a code typed in, one railway's fetch failing: nothing here is replaced, and a second try keeps this device's own as the backup", async () => {
+    const cloud = new FakeCloud();
+    const a = device(cloud);
+    const code = (await a.sync.enable())!;
+    a.save("sandbox", "a's sandbox");
+    a.save("game", "a's game");
+    a.sync.edited("sandbox");
+    a.sync.edited("game");
+    await a.sync.flush();
+
+    const b = device(cloud);
+    b.store.setItem("s.save", '{"version":13,"text":"b\'s own sandbox"}');
+    cloud.failGet = "game";
+    expect(await b.sync.useCode(code)).toEqual({ ok: false, error: "offline" });
+    // (Sandbox came first and its fetch worked: it was put in place, under no code, before Game's failed.)
+    expect(b.store.getItem("s.save")).toBe('{"version":13,"text":"b\'s own sandbox"}');
+    expect(b.sync.code).toBeNull();
+    expect(b.sync.backupOf("sandbox")).toBeNull();
+    cloud.failGet = null;
+    expect((await b.sync.useCode(code)).ok).toBe(true);
+    expect(b.store.getItem("s.save")).toBe('{"version":13,"text":"a\'s sandbox"}');
+    // (The backup is b's own railway, not a's copy from the first try.)
+    expect(await b.sync.restore("sandbox")).toBe(true);
+    expect(b.store.getItem("s.save")).toBe('{"version":13,"text":"b\'s own sandbox"}');
+  });
+
+  it("starting while the cloud turns lookups away doesn't say it's saved online", async () => {
+    const cloud = new FakeCloud();
+    const a = device(cloud);
+    await a.sync.enable();
+    a.save("sandbox", "a's sandbox");
+    a.sync.edited("sandbox");
+    await a.sync.flush();
+    expect(a.sync.status.kind).toBe("synced");
+    // (The page opened again: the same storage, and the Worker's limit on lookups reached.)
+    const again = device(cloud, a.store);
+    cloud.tooManyTries = true;
+    await again.sync.start();
+    expect(again.sync.status.kind).toBe("offline");
   });
 
   it("says why a code won't do", async () => {

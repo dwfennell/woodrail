@@ -603,6 +603,11 @@ interface ChoiceCache {
   lapChoices: Map<string, Map<number, { best: number; costs: number[] }>>;
   switchesAt: number;
   piecesAt: number;
+  /** The layout's other versions the key was last worked out at: decks turning, and the key's own three. */
+  decksAt: number;
+  revisionAt: number;
+  jointsAt: number;
+  signalsAt: number;
   decks: number[];
 }
 const caches = new WeakMap<Layout, ChoiceCache>();
@@ -610,9 +615,11 @@ const caches = new WeakMap<Layout, ChoiceCache>();
 /** The layout's choice cache, emptied if the track, the pins, the decks or the signals have changed since it was filled. */
 function cacheOf(layout: Layout): ChoiceCache {
   let c = caches.get(layout);
-  if (!c) caches.set(layout, (c = { key: "", choices: new Map(), stubChoices: new Map(), lapChoices: new Map(), switchesAt: -1, piecesAt: -1, decks: [] }));
-  // (Only when a switch has moved, or pieces come or gone, is the key worked out again: pins and decks are few.)
-  if (c.switchesAt === layout.switchesVersion && c.piecesAt === layout.piecesVersion && c.key.startsWith(`${layout.revision}:${layout.jointsVersion}:${layout.signalsVersion}:`)) return c;
+  if (!c) caches.set(layout, (c = { key: "", choices: new Map(), stubChoices: new Map(), lapChoices: new Map(), switchesAt: -1, piecesAt: -1, decksAt: -1, revisionAt: -1, jointsAt: -1, signalsAt: -1, decks: [] }));
+  // (Only when a switch has moved, a deck begun or ended a move, or pieces come or gone, is the key worked out again:
+  // pins and decks are few. A deck's move ending bumps `decksVersion` alone: without it here, choices made while a
+  // lift bridge was up ("joins nothing") stood after it came down, till some switch was next thrown.)
+  if (c.switchesAt === layout.switchesVersion && c.piecesAt === layout.piecesVersion && c.decksAt === layout.decksVersion && c.revisionAt === layout.revision && c.jointsAt === layout.jointsVersion && c.signalsAt === layout.signalsVersion) return c;
   if (c.piecesAt !== layout.piecesVersion) {
     c.piecesAt = layout.piecesVersion;
     c.decks = [];
@@ -622,6 +629,10 @@ function cacheOf(layout: Layout): ChoiceCache {
     }
   }
   c.switchesAt = layout.switchesVersion;
+  c.decksAt = layout.decksVersion;
+  c.revisionAt = layout.revision;
+  c.jointsAt = layout.jointsVersion;
+  c.signalsAt = layout.signalsVersion;
   let key = `${layout.revision}:${layout.jointsVersion}:${layout.signalsVersion}:`;
   for (const id of layout.pinnedIds()) key += `${id}=${layout.switchState(id)},`;
   for (const id of c.decks) key += `d${id}=${layout.deckTurning(id) ? "t" : layout.switchState(id)},`;

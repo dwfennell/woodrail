@@ -3,7 +3,7 @@ import { Economy } from "../economy";
 import { advanceCursor, createAdvance, flipCursor, Sim } from "../sim";
 import { Layout } from "../track";
 import { chain } from "../economy/loop-fixtures";
-import { copyLine, editLine, isRingLine, joinLine, LINE_COLOURS, LINE_NAME_MAX, lineOf, moveStop, recolourLine, renameLine, restoreLines, reverseLine, reverseStops, sameLines, snapshotLines, stopLine, trainsOn, turnTrains } from "./lines";
+import { copyLine, createLine, deleteLine, editLine, isRingLine, joinLine, LINE_COLOURS, LINE_NAME_MAX, lineOf, moveStop, recolourLine, renameLine, restoreLines, reverseLine, reverseStops, sameLines, snapshotLines, stopLine, trainsOn, turnTrains } from "./lines";
 
 /** An economy with three depots on a straight line, and an engine. */
 function world() {
@@ -433,5 +433,18 @@ describe("Reverse on a ring line: its trains turned round, so they really run th
     expect(w.sim.findCar(w.engine)!.train.id).toBe(trainId);
     const r = w.economy.routeOf(w.engine)!;
     expect(r.stops[r.next].depotId).toBe(heading);
+  });
+});
+
+describe("a line deleted", () => {
+  it("takes the ways it kept with it: a new line given its number starts with none", () => {
+    const economy = new Economy(new Layout(), new Sim(new Layout()));
+    const line = createLine(economy, []);
+    economy.router.ways.set(line.id, 3, 0, 9, 1);
+    expect(economy.router.ways.get(line.id, 3, 0, 9)?.way?.option).toBe(1);
+    deleteLine(economy, line.id);
+    const again = createLine(economy, []);
+    expect(again.id).toBe(line.id);
+    expect(economy.router.ways.get(again.id, 3, 0, 9)).toBeUndefined();
   });
 });

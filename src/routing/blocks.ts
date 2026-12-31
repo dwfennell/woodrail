@@ -18,12 +18,12 @@ export interface Passing {
   roads: number[][][];
 }
 
-const cache = new WeakMap<Layout, { rev: number; p: Passing }>();
+const cache = new WeakMap<Layout, { rev: number; joints: number; p: Passing }>();
 
-/** The layout's passing places (cached per revision). */
+/** The layout's passing places (cached per revision, and per joints made or parted: a piece held in the hand). */
 export function passingOf(layout: Layout): Passing {
   const c = cache.get(layout);
-  if (c && c.rev === layout.revision) return c.p;
+  if (c && c.rev === layout.revision && c.joints === layout.jointsVersion) return c.p;
   const plain = (p: number) => {
     const piece = layout.getPiece(p);
     if (!piece) return false;
@@ -109,6 +109,6 @@ export function passingOf(layout: Layout): Passing {
     for (const r of list) for (const q of r) group.set(q, g);
   }
   const p = { group, roads };
-  cache.set(layout, { rev: layout.revision, p });
+  cache.set(layout, { rev: layout.revision, joints: layout.jointsVersion, p });
   return p;
 }

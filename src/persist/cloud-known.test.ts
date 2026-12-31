@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { describeRailway, KNOWN_KEY, KnownCodes, MAX_KNOWN, MAX_OFFERS, savedWhen, titleOffers, type CurrentCode, type KnownCode } from "./cloud-known";
 
 class MemStore {
@@ -123,6 +123,12 @@ describe("cloud copy words", () => {
     expect(describeRailway('{"version":13,"pieces":[{"id":1},{"id":2}]}')).toBe("2 pieces");
     expect(describeRailway('{"pieces":[{}]}')).toBe("1 piece");
     expect(describeRailway("not json")).toBeUndefined();
+    // (The same save asked of again, as after an upload of the progress alone: not parsed a second time.)
+    const parse = vi.spyOn(JSON, "parse");
+    const save = '{"pieces":[{},{},{}]}';
+    expect([describeRailway(save), describeRailway(save.slice()), parse.mock.calls.length]).toEqual(["3 pieces", "3 pieces", 1]);
+    expect(describeRailway('{"pieces":[{}]}')).toBe("1 piece");
+    parse.mockRestore();
     expect(describeRailway(null)).toBeUndefined();
   });
 });

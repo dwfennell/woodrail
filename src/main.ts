@@ -1,6 +1,7 @@
-import { lazy } from "./lib/lazy";
+import { lazy, type Lazy } from "./lib/lazy";
 import { type Load, prefetchWhenIdle } from "./lib/prefetch";
-import { loadBlueprintBoard, loadCreditsSheet, loadExplainerSheet, loadFeedbackSheet, loadPaintSheet, loadStatsCard } from "./ui/lazy-chunks";
+import { loadBlueprintBoard, loadCloudCard, loadCreditsSheet, loadExplainerSheet, loadFeedbackSheet, loadPaintSheet, loadStatsCard } from "./ui/lazy-chunks";
+import type { CloudCard } from "./ui/cloud-card";
 import { Spherical, Vector3 } from "three";
 import { ToyAudio } from "./audio/audio";
 import { Editor, pieceCentre, TRAIN_ON_TRACK } from "./editor/editor";
@@ -107,7 +108,6 @@ import { installClickShield } from "./ui/click-shield";
 import { openElsewhere } from "./persist/page-claim";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
 import { installFocusRing, spacePauses } from "./ui/focus-ring";
-import { CloudCard } from "./ui/cloud-card";
 import { showElsewhereCard } from "./ui/elsewhere-card";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
@@ -844,6 +844,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grand?.clearSiting();
     game.setWorld(world);
     water?.reset();
+    secondTick.reset();
     // (A History sheet was the old map's train's or boat's.)
     historySheet.now?.close();
     shownDelivered = new Map();
@@ -1043,22 +1044,34 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
    * The title's "Load with a code" (a build with a cloud): the cloud card's code entry over the title, Cancel back to
    * it. Loaded, the game starts on that railway (Game's, else Sandbox's).
    */
-  let titleCloud: CloudCard | null = null;
+  let titleCloud: Lazy<CloudCard> | null = null;
   /** Open the ☰ Cloud save card (once it's made, in play). */
   let openCloudCard: (() => void) | null = null;
   const loadCloud = cloud
     ? (() => {
         const cloudSync = cloud;
         return () => {
-          titleCloud ??= new CloudCard(title.root, cloudSync, {
-            mode: () => "game",
-            reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
-            toast: (m) => hud.toast(m),
-            elsewhere: () => saving.elsewhere(true),
-            where: cloudWhere,
+          // (The card's code is fetched the first time it's opened: ui/lazy-chunks.ts.)
+          titleCloud ??= lazy(
+            async () =>
+              new (await loadCloudCard()).CloudCard(title.root, cloudSync, {
+                mode: () => "game",
+                reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
+                toast: (m) => hud.toast(m),
+                elsewhere: () => saving.elsewhere(true),
+                where: cloudWhere,
+              }),
+            (e) => {
+              lazyFailed(e);
+              // (The toast isn't seen over the title: said there, or the button did nothing at all.)
+              title.loadCloudFailed(() => location.reload());
+            },
+          );
+          titleCloud.use((card) => {
+            title.root.classList.add("cloud-open");
+            title.root.querySelector(".title-cloud-failed")?.remove();
+            card.showEntry(() => title.root.classList.remove("cloud-open"));
           });
-          title.root.classList.add("cloud-open");
-          titleCloud.showEntry(() => title.root.classList.remove("cloud-open"));
         };
       })()
     : undefined;
@@ -1671,6 +1684,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const secondTick = new SecondTick({
     ...ctx,
     playing: () => playing,
+    movingGroup: () => interaction.movingGroup,
     goal: () => goals.current(),
     deliveryVans,
     buses,
@@ -1828,9 +1842,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
   function showOnPoints(): void {
     depotCards.showOnPoints();
-  }
-  function showHarbour(): void {
-    depotCards.showHarbour();
   }
   function radioBoost(): (townId: number) => number {
     return depotCards.radioBoost();
@@ -2071,11 +2082,25 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     goalsPanel.reset();
   }
 
+  /**
+   * Game mode, in play: the progress was replaced whole (☰ New game, another device's merged in). What `enter` sets
+   * from it for a railway opened from the title, set again: tunnels as learned, the tray's tabs, counts and locks.
+   * (Without it the last game's Tunnels and Roads tab stayed till a reload.)
+   */
+  function progressReplaced(): void {
+    game.setTunnels(progress.learned.has("tunnels"));
+    hud.refreshTabs();
+    hud.refreshTrayBadges();
+  }
+
   /** Game mode, in play: start again on the starter map with no goals done, with these hills (the new-game sheet's). */
   function newGame(choices: NewGameChoices, seed: number): void {
     resetGoals();
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
+    // (The lanes the new map came with are yours, as `enter` says of a game opened from the title.)
+    progress.coverRoads(roadsOnMap(game.landscape.grid));
+    progressReplaced();
     // (Its calendar starts afresh, as from the title.)
     restoreSession("game", false);
     saving.nameNewGame();
@@ -2378,7 +2403,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       depotCards.workshopFrame(now);
       showFarm();
       showSawmill();
-      showHarbour();
+      depotCards.harbourFrame(now);
       showAirport();
       showMast();
       water?.frame();
@@ -2458,6 +2483,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const loads: Load[] = [loadBlueprintBoard, loadExplainerSheet, loadPaintSheet, loadCreditsSheet];
     if (statsCard) loads.push(loadStatsCard);
     if (feedbackUrl) loads.push(loadFeedbackSheet);
+    if (cloud) loads.push(loadCloudCard);
     if (!import.meta.env.DEV) void prefetchWhenIdle(loads).then(() => (debugHandle.prefetched = true));
   }
   /** The one-time "Help improve Woodrail?" question: put off while something else is being done. */
@@ -2470,20 +2496,26 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     statsCard.use((c) => c.ask());
   }
   if (cloud) {
-    const card = new CloudCard(hud.root, cloud, {
-      mode: () => mode,
-      // Other railways are in storage now: the game starts again on them, without saving this one over them.
-      reload: () => {
-        playing = false;
-        saving.cancelPending();
-        reloadInto(mode);
-      },
-      toast: (m) => hud.toast(m),
-      elsewhere: () => saving.elsewhere(true),
-      where: cloudWhere,
-    });
-    hud.addCloudItem(() => card.show());
-    openCloudCard = () => card.show();
+    const cloudSync = cloud;
+    // (Its code is fetched the first time it's opened: ui/lazy-chunks.ts.)
+    const card = lazy(
+      async () =>
+        new (await loadCloudCard()).CloudCard(hud.root, cloudSync, {
+          mode: () => mode,
+          // Other railways are in storage now: the game starts again on them, without saving this one over them.
+          reload: () => {
+            playing = false;
+            saving.cancelPending();
+            reloadInto(mode);
+          },
+          toast: (m) => hud.toast(m),
+          elsewhere: () => saving.elsewhere(true),
+          where: cloudWhere,
+        }),
+      lazyFailed,
+    );
+    hud.addCloudItem(() => card.use((c) => c.show()));
+    openCloudCard = () => card.use((c) => c.show());
     cloud.onNote = (_m, note) => note && hud.toast(say(CLOUD_NOTES[note]), false, 7000);
     // A newer copy from another device, taken while playing: the game starts again on it (without saving this one over
     // it), and says so then.
@@ -2501,7 +2533,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       stickersOpen = false;
       syncLandmarks();
       hud.setCoins(progress.coins);
-      hud.refreshTrayBadges();
+      progressReplaced();
       refreshBoard();
       refreshPill();
       checkGoals(false);

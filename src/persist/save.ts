@@ -234,8 +234,8 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.royalVisits.size > 0 ? { royalVisits: [...world.economy.royalVisits].map(([townId, v]) => [townId, v.left, v.year] as [number, number, number]) } : {}),
     // (Only engines still on the map: one put away takes its grade with it.)
     ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
-    ...(world.economy.gluts.size > 0 ? { gluts: [...world.economy.gluts].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
-    ...(world.economy.imports.size > 0 ? { imports: [...world.economy.imports].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
+    ...harbourBags("gluts", world.economy.gluts, renumbered),
+    ...harbourBags("imports", world.economy.imports, renumbered),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.specialties.size > 0 ? { specialties: [...world.economy.specialties].map(([townId, s]) => [townId, s.id, s.from] as [number, string, number]) } : {}),
@@ -250,6 +250,17 @@ export function serializeWorld(world: World): SaveData {
 
 /** A log for the save, or nothing (none yet). */
 const logOf = (h: ReturnType<typeof saveLog>): { history?: NonNullable<ReturnType<typeof saveLog>> } => (h ? { history: h } : {});
+
+/**
+ * A harbour's market or standing order by depot, the depots renumbered as the save numbers them (one no longer on the
+ * map is left out). They were saved under the live ids: with an earlier industry taken up since, a reload gave the
+ * order to the next depot along, or dropped it.
+ */
+function harbourBags<K extends "gluts" | "imports">(key: K, bags: ReadonlyMap<number, Readonly<Record<string, number | undefined>>>, renumbered: ReadonlyMap<number, number>): { [P in K]?: [number, Record<string, number>][] } {
+  const out: [number, Record<string, number>][] = [];
+  for (const [depotId, bag] of bags) if (renumbered.has(depotId)) out.push([renumbered.get(depotId)!, { ...bag } as Record<string, number>]);
+  return (out.length > 0 ? { [key]: out } : {}) as { [P in K]?: [number, Record<string, number>][] };
+}
 
 /** Where a car's load or its riders came aboard (depots renumbered), or nothing. */
 function sinceOf(world: World, carId: number, goods: number, riders: number, renumbered: ReadonlyMap<number, number>): { since?: [number, number][] } {
@@ -1007,89 +1018,53 @@ function keepAside(raw: string, key: string): boolean {
   }
 }
 
-/** Game mode: the ids of the goals done, kept beside the game's autosave. */
-const GOALS_KEY = "woodrail.game.goals.v1";
-
-export function saveGoals(ids: readonly string[]): void {
+/** A list of ids kept beside Game mode's autosave under `key` (not while its saves are locked; nothing said if storage won't take it). */
+function saveIds(key: string, ids: readonly string[]): void {
   if (savesLocked("game")) return;
   try {
-    localStorage.setItem(GOALS_KEY, JSON.stringify(ids));
+    localStorage.setItem(key, JSON.stringify(ids));
   } catch {
-    // storage unavailable: goals are checked again from the railway next time
+    // storage unavailable: each caller says what that costs
   }
 }
 
-export function loadGoals(): string[] {
+/** The ids kept under `key` (none if there are none, or they don't read). */
+function loadIds(key: string): string[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(GOALS_KEY) ?? "[]");
+    const ids: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
   }
 }
+
+/** Game mode: the ids of the goals done, kept beside the game's autosave. */
+const GOALS_KEY = "woodrail.game.goals.v1";
+
+// (Storage unavailable: goals are checked again from the railway next time.)
+export const saveGoals = (ids: readonly string[]): void => saveIds(GOALS_KEY, ids);
+export const loadGoals = (): string[] => loadIds(GOALS_KEY);
 
 /** Game mode: the steps sent (src/stats/steps.ts: moments between goals the player doesn't see), kept as the goals are, so each goes up once a railway. */
 const STEPS_KEY = "woodrail.game.steps.v1";
 
-export function saveSteps(ids: readonly string[]): void {
-  if (savesLocked("game")) return;
-  try {
-    localStorage.setItem(STEPS_KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: a step may be sent again next time
-  }
-}
-
-export function loadSteps(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(STEPS_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+// (Storage unavailable: a step may be sent again next time.)
+export const saveSteps = (ids: readonly string[]): void => saveIds(STEPS_KEY, ids);
+export const loadSteps = (): string[] => loadIds(STEPS_KEY);
 
 /** Game mode: the ids of the stickers earned (see `game/stickers.ts`), kept as the goals are. */
 const STICKERS_KEY = "woodrail.game.stickers.v1";
 
-export function saveStickers(ids: readonly string[]): void {
-  if (savesLocked("game")) return;
-  try {
-    localStorage.setItem(STICKERS_KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: those that hold are earned again from the railway next time
-  }
-}
-
-export function loadStickers(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(STICKERS_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+// (Storage unavailable: those that hold are earned again from the railway next time.)
+export const saveStickers = (ids: readonly string[]): void => saveIds(STICKERS_KEY, ids);
+export const loadStickers = (): string[] => loadIds(STICKERS_KEY);
 
 /** Game mode: the stickers seen in their tab (this device's: only what the chip's dot shows). */
 const STICKERS_SEEN_KEY = "woodrail.game.stickers.seen.v1";
 
-export function saveStickersSeen(ids: readonly string[]): void {
-  if (savesLocked("game")) return;
-  try {
-    localStorage.setItem(STICKERS_SEEN_KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: the dot shows again next time
-  }
-}
-
-export function loadStickersSeen(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(STICKERS_SEEN_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+// (Storage unavailable: the dot shows again next time.)
+export const saveStickersSeen = (ids: readonly string[]): void => saveIds(STICKERS_SEEN_KEY, ids);
+export const loadStickersSeen = (): string[] => loadIds(STICKERS_SEEN_KEY);
 
 /** Game mode's feature tips (src/game/feature-tips.ts): those done (used or tapped away) and those toasted. This device only. */
 const TIPS_KEY = "woodrail.game.tips.v1";

@@ -285,7 +285,7 @@ export class LinesViewController {
       const b = document.createElement("button");
       b.className = "here-train";
       b.dataset.engine = String(t.engine);
-      b.title = `${t.label}: what each car holds`;
+      b.title = tr("{train}: what each car holds", { train: t.label });
       b.setAttribute("aria-expanded", String(t.engine === this.hereTrain));
       if (t.engine === this.hereTrain) b.classList.add("open");
       const strip = carStrip(t.cars, { max: STRIP_CARS });

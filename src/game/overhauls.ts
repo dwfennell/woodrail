@@ -53,15 +53,15 @@ export function trainInWorks(world: Pick<World, "economy">, train: Train): boole
   return false;
 }
 
-/** How many overhauls have been done on the map (every grade of every engine, those in the works too). */
-export function overhaulsDone(world: Pick<World, "economy">): number {
+/** How many overhauls the engines on the map have had (every grade, those in the works too): one put away takes its own. */
+export function overhaulsDone(world: Pick<World, "economy" | "sim">): number {
   let n = 0;
-  for (const r of world.economy.overhauls.values()) n += r.grade;
+  for (const [carId, r] of world.economy.overhauls) if (world.sim.findCar(carId)) n += r.grade;
   return n;
 }
 
 /** What the next overhaul of an engine at `grade` costs (−1: it's at Showroom already). */
-export function overhaulCoins(world: Pick<World, "economy">, grade: number): number {
+export function overhaulCoins(world: Pick<World, "economy" | "sim">, grade: number): number {
   if (grade >= OVERHAUL_COINS.length) return -1;
   return Math.round((OVERHAUL_COINS[grade] * (1 + OVERHAUL_RISE) ** overhaulsDone(world)) / 10) * 10;
 }

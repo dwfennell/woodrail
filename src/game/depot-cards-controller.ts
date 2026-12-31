@@ -164,7 +164,7 @@ export class DepotCardsController {
       const landEd = new LandEditor(game.landscape, game.layout, { inRect: (x0, z0, x1, z1) => propsInRect(game.props, (a) => game.footprintOf(a), x0, z0, x1, z1) });
       const cells = fieldSpot(game.landscape, landEd, yardMiddle(p.pose), SITE_RULES.farm!.reach);
       if (!cells) {
-        hud.toast("No open grass near this farm yard for a field");
+        hud.toast(tr("No open grass near this farm yard for a field"));
         return;
       }
       curProgress.coins -= fieldPrice(curProgress.fieldsPlanted);
@@ -172,7 +172,7 @@ export class DepotCardsController {
       game.editLand(plantField(game.landscape, cells));
       this.host.industriesChanged();
       hud.setCoins(curProgress.coins);
-      hud.toast("A field planted: more grain for the farm yard", true);
+      hud.toast(tr("A field planted: more grain for the farm yard"), true);
       audio.news("done");
       this.showFarm();
       this.host.scheduleSave();
@@ -522,7 +522,7 @@ export class DepotCardsController {
       more.disabled = harbourTrade.full(game.economy, id, cap);
       more.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
+        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(tr("A boat brings {cap} loads at most", { cap }), false);
         redraw();
       });
       row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
@@ -545,6 +545,24 @@ export class DepotCardsController {
       buy.append(said);
     }
     return buy;
+  }
+
+  /** When `harbourFrame` last worked its card out (ms), and the harbour that was. */
+  private harbourAt = 0;
+  private harbourFor = -1;
+
+  /**
+   * Each frame: an open harbour's card kept current, worked out again at most every `WORKSHOP_MS` while it's the same
+   * harbour's (its key reads the trade's words, what's for sale on the map and each good's price: all of it 30 times
+   * a second, paused too, to find nothing changed). One just opened is drawn at once; a tap on the card calls
+   * `showHarbour` itself.
+   */
+  harbourFrame(now: number): void {
+    const id = this.host.mode() === "game" ? this.host.interaction.openDepotId : -1;
+    if (id !== -1 && id === this.harbourFor && this.harbourLine?.isConnected && now - this.harbourAt < WORKSHOP_MS) return;
+    this.harbourAt = now;
+    this.harbourFor = id;
+    this.showHarbour();
   }
 
   /** A harbour's card (Game mode): when the next boat calls, and dock sheds to build. */
@@ -596,8 +614,9 @@ export class DepotCardsController {
     build.textContent = tr("Build a dock shed: room for {cap} more of each good ({coins} coins)", { cap: SHED_CAP, coins: SHED_PRICE });
     build.addEventListener("click", () => {
       const curProgress = this.host.progress();
+      if (d.sheds >= MAX_SHEDS) return;
       if (curProgress.coins < SHED_PRICE) {
-        hud.toast(`A dock shed costs ${SHED_PRICE} coins: you have ${curProgress.coins}`, false, 3200);
+        hud.toast(tr("A dock shed costs {price} coins: you have {coins}", { price: SHED_PRICE, coins: curProgress.coins }), false, 3200);
         return;
       }
       curProgress.coins -= SHED_PRICE;
@@ -608,6 +627,8 @@ export class DepotCardsController {
       audio.news("done");
       this.harbourShown = "";
       interaction.refreshDepotCard();
+      // (At once, not at the card's next look a moment later: a second quick tap on the last shed bought a fourth.)
+      this.showHarbour();
       this.host.scheduleSave();
     });
     box.append(build);

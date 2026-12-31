@@ -24,14 +24,14 @@ export interface DeadEnds {
   intoAt: ReadonlyMap<number, number>;
 }
 
-const cache = new WeakMap<Layout, { rev: number; d: DeadEnds }>();
+const cache = new WeakMap<Layout, { rev: number; joints: number; d: DeadEnds }>();
 
-/** The layout's dead-end regions (cached per revision). */
+/** The layout's dead-end regions (cached per revision, and per joints made or parted: a piece held in the hand). */
 export function deadEndsOf(layout: Layout): DeadEnds {
   const hit = cache.get(layout);
-  if (hit && hit.rev === layout.revision) return hit.d;
+  if (hit && hit.rev === layout.revision && hit.joints === layout.jointsVersion) return hit.d;
   const d = build(layout);
-  cache.set(layout, { rev: layout.revision, d });
+  cache.set(layout, { rev: layout.revision, joints: layout.jointsVersion, d });
   return d;
 }
 

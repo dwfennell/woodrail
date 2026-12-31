@@ -4,7 +4,8 @@ import { Sections, type SectionsHost } from "../economy/sections";
 import { Stalls, type Stuck } from "../economy/stalls";
 import type { BlockWait } from "../economy/sections";
 import { Router, type RouterHost } from "./router";
-import { Dispatcher, noWayOf, OWNER, ROUTE_KEEP, singleWaitOf, waitsOnOf, type DispatcherHost, type Hold } from "./dispatcher";
+import type { Dispatcher, DispatcherHost, Hold } from "./dispatcher";
+import { dispatcherModule, loadDispatcher } from "./dispatcher-load";
 import { StepIn } from "./step-in";
 import { holdsOf, type HoldTable } from "./holds";
 import type { RouteView } from "./stretch";
@@ -71,7 +72,8 @@ export class Traffic {
     const { layout, sim } = host;
     this.holds = holdsOf<Hold>(sim);
     // (The dispatcher's rows name the train each waits on so: `HoldTable.waitOn` reads them.)
-    this.holds.dispatchedOn = waitsOnOf;
+    // (Rows only the dispatcher writes: its code has loaded where there's one to read.)
+    this.holds.dispatchedOn = (h) => dispatcherModule()!.waitsOnOf(h);
     // (The host's other caps (cranes, depots, kit stops: 0 holds a train, and routing isn't asked), and routing's one
     // reach (routing redesign §3.5): the sim brakes it to stand short of the nearer of that and a signal's.)
     const extra = host.extraCap;
@@ -113,10 +115,10 @@ export class Traffic {
       drive: (train) => host.drive(train),
       // (A train the dispatcher handed to sections (`HANDOFF`): sections' steering.)
       granted: (engine) => this.steerHint(engine),
-      keepGranted: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && ROUTE_KEEP.on,
+      keepGranted: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && dispatcherModule()!.ROUTE_KEEP.on,
       awaitingGrant: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.awaiting(engine) : this.sections.awaitingGrant(engine)),
       noWayOn: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && this.dispatcher.noWayOn(engine),
-      grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
+      grantedWay: (engine) => (this.dispatcher && dispatcherModule()!.OWNER.on ? this.dispatcher.grantedWay(engine) : null),
       soon: this.sections.steerSoon,
       // (None held by it (`HAND_NET`: a network sections run): hand-run trains go as with it off.)
       routedInto: () => (this.dispatcher && this.holds.dispatched.size > 0 ? this.dispatcher.routedPieces() : null),
@@ -183,14 +185,28 @@ export class Traffic {
   useDispatcher(on: boolean): void {
     // (Always on, where it had some networks: those left to sections taken too, at its next look.)
     this.stepIn = null;
-    this.setDispatcher(on);
+    this.wantAll = on;
+    if (!on || dispatcherModule()) return this.setDispatcher(on);
+    // (Its code isn't here yet (dispatcher-load.ts; tests have it from their setup): on once it is, if that's still asked.)
+    loadDispatcher().then(
+      () => {
+        if (this.wantAll && !this.stepIn) this.setDispatcher(true);
+      },
+      (e: unknown) => console.warn("Woodrail: the train dispatcher couldn't be loaded", e),
+    );
   }
+
+  /** `useDispatcher`'s last word: what a load that ends later turns on. */
+  private wantAll = false;
 
   /** The dispatcher on only where a train is stuck, network by network (routing/step-in.ts); off: as `useDispatcher`. */
   useStepIn(on: boolean): void {
+    this.wantAll = false;
     if (on === !!this.stepIn) return;
     this.setDispatcher(false);
     this.stepIn = on ? new StepIn(this.host.layout, this.host.sim) : null;
+    // (Its code fetched now, ahead of the first stuck train: `tick` takes a network only once it's here.)
+    if (on) void loadDispatcher().catch(() => {});
   }
 
   private setDispatcher(on: boolean): void {
@@ -198,6 +214,7 @@ export class Traffic {
     const { host } = this;
     const sim = host.sim;
     if (on) {
+      const { Dispatcher, OWNER } = dispatcherModule()!;
       const d = new Dispatcher({
         layout: host.layout,
         sim,
@@ -246,7 +263,9 @@ export class Traffic {
     // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
     this.stalls.tick();
     // (One stuck: its network is the dispatcher's from the next tick.)
-    if (this.stepIn && this.stalls.count > 0 && this.stepIn.take(this.stalls.engines())) {
+    // (Not before its code is here: asked for again then (a fetch that failed while offline), and taken at a later tick.)
+    if (this.stepIn && this.stalls.count > 0 && !dispatcherModule()) void loadDispatcher().catch(() => {});
+    else if (this.stepIn && this.stalls.count > 0 && this.stepIn.take(this.stalls.engines())) {
       this.setDispatcher(true);
       this.stalls.handed();
     }
@@ -279,13 +298,13 @@ class Intent implements TrainIntent {
   // (The waits, from the hold table (routing/holds.ts): the dispatcher's, the router's and sections' rows.)
   get held(): { by: number; single: boolean } | null {
     const h = this.traffic.dispatcher ? this.traffic.holds.dispatched.get(this.engine) : undefined;
-    const by = h ? waitsOnOf(h) : -1;
-    return by >= 0 ? { by, single: singleWaitOf(h!) === by } : null;
+    const by = h ? dispatcherModule()!.waitsOnOf(h) : -1;
+    return by >= 0 ? { by, single: dispatcherModule()!.singleWaitOf(h!) === by } : null;
   }
 
   get noWay(): boolean {
     const h = this.traffic.dispatcher ? this.traffic.holds.dispatched.get(this.engine) : undefined;
-    return !!h && noWayOf(h);
+    return !!h && dispatcherModule()!.noWayOf(h);
   }
 
   get points(): RouteWait | null {

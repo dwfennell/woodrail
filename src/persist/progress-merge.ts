@@ -16,7 +16,9 @@ import type { Merger } from "./cloud";
  *   stays taken; one taken on both pays once (`bothTook`: the remote's take is undone before the sums);
  * - the player's own queue (`orders`, `making`), `fieldsPlanted` (fields are land) and `roads` (road squares owned, as
  *   the roads on the map are land) go with the world kept: the
- *   later copy's (`later`).
+ *   later copy's (`later`); so do the circus's big top and the town it showed in last (`circus`, `circusLast`);
+ * - the towns the circus has shown in (`circusTowns`: both) and the squares dug under towns and paid for (`dug`: the
+ *   most either paid for).
  *
  * `base` is the progress as both last had it (undefined: not known, so the remote's).
  */
@@ -43,6 +45,12 @@ export function mergeProgress(base: ProgressData | undefined, local: ProgressDat
     counts: sumMaps(b.counts ?? [], local.counts ?? [], remote.counts ?? []),
     research: mergeResearch(local.research, remote.research, new Set(learned), base?.research),
     ...mergeTaken(local, theirs),
+    // (Squares dug under towns and paid for: the most either paid for, so none is charged twice.)
+    ...(Math.max(local.dug ?? 0, remote.dug ?? 0) > 0 ? { dug: Math.max(local.dug ?? 0, remote.dug ?? 0) } : {}),
+    // (The circus's big top is a prop of the world kept: the later copy's, with the town it last showed in.)
+    ...(latest.circus ? { circus: { ...latest.circus } } : {}),
+    ...(latest.circusLast !== undefined ? { circusLast: latest.circusLast } : {}),
+    ...mergeCircusTowns(local.circusTowns, remote.circusTowns),
     regates: REGATES,
   };
 }
@@ -74,6 +82,13 @@ function mergeTownLevels(local: ProgressData["townLevels"], remote: ProgressData
   const m = new Map<number, number>();
   for (const side of [local, remote]) for (const e of Array.isArray(side) ? side : []) if (Array.isArray(e) && Number.isInteger(e[0]) && Number.isInteger(e[1])) m.set(e[0], Math.max(m.get(e[0]) ?? 0, e[1]));
   return m.size > 0 ? { townLevels: [...m] } : {};
+}
+
+/** The towns the circus has shown in, on either side. */
+function mergeCircusTowns(local: ProgressData["circusTowns"], remote: ProgressData["circusTowns"]): Pick<ProgressData, "circusTowns"> {
+  const towns = new Set<number>();
+  for (const side of [local, remote]) for (const t of Array.isArray(side) ? side : []) if (Number.isInteger(t)) towns.add(t);
+  return towns.size > 0 ? { circusTowns: [...towns] } : {};
 }
 
 const offerKey = (from: unknown, level: unknown) => `${String(from ?? "")}\u0000${String(level ?? "")}`;

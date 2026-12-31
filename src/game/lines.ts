@@ -77,6 +77,8 @@ export function deleteLine(economy: Economy, id: number): void {
     economy.setRoute(engine, null);
   }
   economy.lines.delete(id);
+  // (The ways it kept go with it: the next line made may get its number, and would have taken them for its own.)
+  economy.router.ways.forget(id);
 }
 
 function nextLineId(economy: Economy): number {

@@ -184,8 +184,6 @@ export function farDistance(c: Coast, col: number, row: number): number {
   return Math.min(du, dv);
 }
 
-/** Is a square nearer the far shore's side of the strait than the mainland's (or on its land)? */
-export const nearFar = (c: Coast, col: number, row: number): boolean => farDistance(c, col, row) > mainDistance(c, col, row);
 
 /**
  * Could squares of this rectangle of plots (and `pad` squares round it) be within `reach` squares of the shore? The

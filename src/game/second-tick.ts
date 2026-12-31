@@ -56,6 +56,8 @@ export interface SecondTickHost extends AppContext {
   readonly tickFairs: (seconds: number) => void;
   readonly tickOverhauls: (seconds: number) => void;
   readonly tickRoyal: (seconds: number) => void;
+  /** Is a picked group of track in the hand (`Interaction.movingGroup`)? */
+  readonly movingGroup: () => boolean;
 }
 
 /**
@@ -95,6 +97,17 @@ export class SecondTick {
 
   constructor(private readonly host: SecondTickHost) {
     this.yardSpare = shopSpare(host.progress());
+  }
+
+  /**
+   * Another railway (a new game, one opened from the title): what was said once to the last one's trains and places
+   * can be said to this one's. (Depot and train ids start again: a new railway's warehouse with an old one's number
+   * never got its toast.)
+   */
+  reset(): void {
+    this.warnedHeavy.clear();
+    this.storesTold.clear();
+    this.shopsTold.clear();
   }
 
   updatePlanksKept(): void {
@@ -207,7 +220,8 @@ export class SecondTick {
     // though they keep their speed for after). On game time too.
     if (!game.paused) metroDraw(game.world, gameSeconds, h.metroClock);
     // (A town grown out over a line two levels down: those squares weren't dug for it, so nothing's paid.)
-    if (h.mode() === "game") settleDigging(h.progress(), squaresDugUnder(game.world), false);
+    // (Nor while a group of track is in the hand: held over a town a second, it was dug for nothing.)
+    if (h.mode() === "game" && !h.movingGroup()) settleDigging(h.progress(), squaresDugUnder(game.world), false);
     // A bus at a station's stop goes for the people waiting in its town off the line.
     if (h.mode() === "game" && !game.paused) h.buses.update();
     // (Placed again only when what the towns have had or the land changed: a key compared, else nothing.)

@@ -32,6 +32,8 @@ export function goalMarks(scene: Scene, points: readonly { x: number; y: number;
   // By the clock (see goalLabels): capped frame steps would stretch them on a slow page.
   const start = performance.now();
   return {
+    // (Unlit rings: they cast no shadow.)
+    shadows: false,
     update() {
       const t = (performance.now() - start) / 1000;
       const fade = Math.min(1, (LIFE - t) / 0.6);
@@ -122,6 +124,8 @@ export function goalLabels(
   };
   place();
   return {
+    // (Labels in the page, over the picture: nothing in the scene moves.)
+    shadows: false,
     update() {
       if (mine.done) return false;
       t = (performance.now() - start) / 1000;

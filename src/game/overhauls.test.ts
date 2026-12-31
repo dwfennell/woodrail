@@ -125,4 +125,31 @@ describe("engine overhauls", () => {
     world.sim.removeTrain(train.id);
     expect(reload(world).economy.overhauls.size).toBe(0);
   });
+
+  it("an engine carried by hand keeps its grades when the map changes meanwhile (a town grown), and is dearer again once down", () => {
+    const { world, p, train, engine } = game();
+    overhaul(world, p, engine);
+    overhaul(world, p, engine);
+    const dear = overhaulCoins(world, 0);
+    // (Lifted off the map with its cars' ids, as `TrainHand` does; a town grows, which prunes; put down again.)
+    const cars = train.cars.map((c) => ({ id: c.id, kind: c.kind }));
+    const at = { ...train.bogies[0] };
+    world.sim.removeTrain(train.id);
+    world.economy.prune();
+    expect(world.sim.putBack(cars.map((c) => c.kind), at, cars.map((c) => c.id)).kind).toBe("placed");
+    expect(gradeOf(world, engine)).toBe(2);
+    expect(overhaulCoins(world, 0)).toBe(dear);
+  });
+
+  it("an engine removed takes its grades off the next overhaul's price at once, as a reload would", () => {
+    const { world, p, train, engine } = game();
+    overhaul(world, p, engine);
+    overhaul(world, p, engine);
+    expect(overhaulCoins(world, 0)).toBeGreaterThan(OVERHAUL_COINS[0]);
+    // (The card's Remove: the train off the map, then `prune`.)
+    world.sim.removeTrain(train.id);
+    world.economy.prune();
+    expect(overhaulCoins(world, 0)).toBe(OVERHAUL_COINS[0]);
+    expect(overhaulCoins(reload(world), 0)).toBe(OVERHAUL_COINS[0]);
+  });
 });

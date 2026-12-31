@@ -16,7 +16,7 @@ import { Stalls } from "./stalls";
 import { Breakdown } from "./breakdown";
 import { next as nextPiece, SEARCH, waysFrom } from "../routing/graph";
 import { Router } from "../routing/router";
-import { Dispatcher } from "../routing/dispatcher";
+import type { Dispatcher } from "../routing/dispatcher";
 import { Traffic } from "../routing/traffic";
 import { aimOf, lapAims, ranOnto, skipVias, viaDone } from "../routing/via";
 import { RoadVehicles } from "../roads/vehicles";
@@ -480,7 +480,7 @@ export class Economy {
    * Grand projects started on this map (Game mode, game/grand.ts), by project id: the city it's in, its stages done,
    * the goods its stage under way has had, its site's prop. Saved (`grandPlans`).
    */
-  readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number; big?: boolean }>();
+  readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number }>();
   /**
    * Town id → goods counted toward its growth that no train brought: the Great Exhibition's gift (game/grand.ts), and
    * what a town was short of its level when a fair's or royal visit's smile ran out (`keepLevel`, game/town-life.ts). Saved.
@@ -3504,6 +3504,13 @@ export class Economy {
     this.sections.prune(new Set(this.lineIdOf.keys()));
     this.stalls.prune();
     for (const id of this.services.keys()) if (!this.sim.getTrain(id)) this.services.delete(id);
+    // (And what else is kept by train, engine or car. Train ids change with every pick-up, coupling and turn, so
+    // `passes` grew by one for each over a long session. Not what a car keeps in the player's hand, off the map with its
+    // id: its overhauls (`overhaulsDone` counts the engines on the map) and where its goods came from. A town grown while
+    // a train was carried would have lost it its overhauls for good.)
+    for (const id of this.passes.keys()) if (!this.sim.getTrain(id)) this.passes.delete(id);
+    for (const id of this.trackOf.keys()) if (!this.sim.findCar(id)) this.trackOf.delete(id);
+    for (const id of this.full.keys()) if (!this.sim.findCar(id)) this.full.delete(id);
     this.kitStops.prune();
     // (Points laid take the way they lie as their default; points taken up lose theirs.)
     this.router.laid();

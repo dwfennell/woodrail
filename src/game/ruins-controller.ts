@@ -81,7 +81,7 @@ export class RuinsController {
 
   private canReach(siteId: number): boolean {
     const { game } = this.host;
-    const key = `${siteId}:${game.landscape.grid.revision}:${game.layout.piecesVersion}`;
+    const key = `${siteId}:${game.landscape.grid.revision}:${game.layout.revision}`;
     if (key !== this.reachShown.key) this.reachShown = { key, yes: trackCanReach(game.world, siteId) };
     return this.reachShown.yes;
   }

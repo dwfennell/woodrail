@@ -24,7 +24,7 @@ export const METRO_COAL_SECONDS = 20;
 export const isMetroTrain = (sim: Sim, train: Train): boolean => train.cars.some((c) => c.kind === "engine" && sim.lookOf(c.id) === "metro");
 
 const under = createSample();
-let dugCache: { version: number; towns: string; cells: Set<number> } | null = null;
+let dugCache: { layout: World["layout"]; version: number; towns: string; cells: Set<number> } | null = null;
 
 /** The town squares a piece at `pose` (two levels down or more) runs under, added to `into`. */
 function addUnder(world: World, town: ReadonlySet<number>, type: PieceTypeId, flipped: boolean, pose: Pose, into: Set<number>): void {
@@ -51,19 +51,23 @@ const townCells = (world: World): Set<number> => {
 /** Is track at this height two levels or more under the felt (a metro's)? */
 export const deep = (y: number): boolean => y <= -TUNNEL_COVER + 0.5;
 
-/** The town squares track runs under two levels below the felt, worked out again only when the pieces change. */
+/**
+ * The town squares track runs under two levels below the felt, worked out again only when track is laid, taken up or
+ * moved (the layout's `revision`: by pieces come and gone alone, deep track laid outside a town and dragged under it
+ * was dug for nothing).
+ */
 function dugCells(world: World): Set<number> {
-  const version = world.layout.piecesVersion;
+  const version = world.layout.revision;
   // (Towns grow: their squares change with the map's revision.)
   const towns = `${world.landscape.towns.length}|${world.landscape.grid.revision}`;
-  if (dugCache && dugCache.version === version && dugCache.towns === towns) return dugCache.cells;
+  if (dugCache && dugCache.layout === world.layout && dugCache.version === version && dugCache.towns === towns) return dugCache.cells;
   const town = townCells(world);
   const cells = new Set<number>();
   for (const id of world.layout.pieceIds()) {
     const p = world.layout.getPiece(id)!;
     if (deep(p.y)) addUnder(world, town, p.type, p.flipped, p.pose, cells);
   }
-  dugCache = { version, towns, cells };
+  dugCache = { layout: world.layout, version, towns, cells };
   return cells;
 }
 

@@ -240,6 +240,22 @@ describe("the metro: under a town", () => {
     expect(settleDigging(p, squares)).toBe(0);
     setTunnels(false);
   });
+
+  it("deep track laid away from the town and dragged under it is paid for as it's put down there", () => {
+    const { w, town } = underTown();
+    const p = Progress.fresh();
+    p.coins = 1000;
+    const pose = { x: town.centre.x - 108, z: town.centre.z, heading: 0 };
+    const id = w.layout.addPiece("straight-216", { ...pose, x: pose.x + 30000 }, -96, false);
+    expect(squaresDugUnder(w)).toBe(0);
+    // (A drag: lifted and put down, no piece added or taken away.)
+    w.layout.liftPiece(id);
+    w.layout.dropPiece(id, pose, -96);
+    const squares = squaresDugUnder(w);
+    expect(squares).toBeGreaterThanOrEqual(3);
+    expect(settleDigging(p, squares)).toBe(squares * DIG_COINS);
+    setTunnels(false);
+  });
 });
 
 /**

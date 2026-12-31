@@ -9,8 +9,9 @@ import { loadBugMap } from "../src/play/bugmap";
 import { SIM_HZ } from "../src/sim";
 import { loadSaveSchemas } from "../src/persist/schemas";
 import { loadCarver } from "../src/render/carver";
+import { loadDispatcher } from "../src/routing/dispatcher-load";
 
-await Promise.all([loadSaveSchemas(), loadCarver()]);
+await Promise.all([loadSaveSchemas(), loadCarver(), loadDispatcher()]);
 
 const ENV: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const MAPS = import.meta.glob("../src/play/bugmaps/*.txt", { query: "?raw", import: "default", eager: true }) as Record<string, string>;

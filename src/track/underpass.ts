@@ -36,6 +36,8 @@ const b = createSample();
 
 type At = Pick<PlacedPiece, "type" | "flipped" | "pose" | "y">;
 const isBridgeType = (t: string): boolean => t === "bridge" || t === "bridge-curve";
+/** `overUnderpass`' pieces within reach. */
+const nearby: number[] = [];
 
 /**
  * Is this bridge one level up over this underpass's dip (so it's drawn as a girder span, open underneath)? Any of its
@@ -72,7 +74,9 @@ export function girderOver(bridge: At, u: At): boolean {
 /** Is this a bridge drawn as a girder span: one level up over any underpass's dip on the layout? */
 export function overUnderpass(layout: Layout, piece: At): boolean {
   if (!isBridgeType(piece.type)) return false;
-  for (const id of layout.pieceIds()) {
+  // (`girderOver` looks no further than 600 mm, pose to pose: only those, not every piece for every bridge.)
+  layout.queryPieces(piece.pose.x, piece.pose.z, 600, nearby);
+  for (const id of nearby) {
     const u = layout.getPiece(id)!;
     if (u.type === "underpass" && !layout.isLifted(id) && girderOver(piece, u)) return true;
   }

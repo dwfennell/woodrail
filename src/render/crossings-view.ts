@@ -2,6 +2,7 @@ import { BoxGeometry, CylinderGeometry, Group, Mesh, SphereGeometry, type Buffer
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { CrossingGate, CrossingStyle, StyledCrossing } from "../landscape";
 import type { SimSnapshot } from "../sim";
+import { AMBIENT_MIN_PX, type AmbientEye } from "./ambient";
 import type { Materials } from "./materials";
 
 const POST_H = 30;
@@ -246,8 +247,12 @@ export class CrossingsView {
    * Raise and lower the barriers (swing the gates) for this frame. True while any barrier is moving. A styled
    * crossing's lamps flash while its booms are down; they change only on frames already being drawn for the train
    * (they don't keep the view drawing on their own).
+   *
+   * With `eye` (the frame's view), true only for a barrier moving where it can be seen: one moving out of view, or
+   * too small to see move, goes on to where it's going (`shutAt` reads it) but asks for no frame, and `shadowsStale`
+   * says its shadow may be drawn where it was.
    */
-  update(snap: SimSnapshot, dt: number): boolean {
+  update(snap: SimSnapshot, dt: number, eye?: AmbientEye): boolean {
     let moving = false;
     this.time += dt;
     this.closing.length = 0;
@@ -271,7 +276,8 @@ export class CrossingsView {
         b.angle = b.angle < target ? Math.min(target, b.angle + step) : Math.max(target, b.angle - step);
         if (b.axis === "z") b.pivot.rotation.z = b.angle;
         else b.pivot.rotation.y = b.angle;
-        moving = true;
+        if (!eye || eye.sees(c.x, c.y + POST_H, c.z, BOOM_LEN, AMBIENT_MIN_PX.mote, NEAR)) moving = true;
+        else this.shadowsStale = true;
       }
       if (lamps.length === 0) continue;
       const down = barriers.some((b) => b.angle !== b.open);
@@ -283,6 +289,9 @@ export class CrossingsView {
     }
     return moving;
   }
+
+  /** A barrier moved unseen (`update` with an eye): its shadow may be drawn where it was. The game clears it. */
+  shadowsStale = false;
 
   private mesh(g: BufferGeometry, m: Material): Mesh {
     const mesh = new Mesh(g, m);

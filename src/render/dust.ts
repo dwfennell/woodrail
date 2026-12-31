@@ -37,6 +37,8 @@ export function dustPuff(scene: Scene, x: number, y: number, z: number): Flouris
   scene.add(points);
   let t = 0;
   return {
+    // (Motes of light: they cast no shadow.)
+    shadows: false,
     update(dt) {
       t += dt;
       const drag = Math.exp(-6 * dt);

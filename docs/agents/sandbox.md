@@ -17,7 +17,7 @@
   - on by themselves and remembered (2026-11-07): the player's first undoable edit (`editor.canUndo`, in `scheduleSave`) calls `CloudSync.autoOn()`, which makes a code and leaves the upload to the next 30 s round (no network at once). A new map, the game's own deliveries and growth don't. Turn off sets `off` in `woodrail.cloud.v1`: never on by itself again (Turn on clears it), and every remembered code is forgotten;
   - remembered codes: `src/persist/cloud-known.ts` (`woodrail.cloud.known.v1`, 5 at most): each code used here (made, typed in, synced at start) and what was last seen of each mode's copy (savedAt, save version, "N pieces"), written on an upload's answer, a check's HEAD and a copy taken. The title's "☁ Continue from cloud" row on a mode's card is `titleOffers`: under the code in use, a copy newer than this device last had (a start-up check cut off) or a mode with no railway here (tap: `takeNewer`, the start-up check's rules again); under a code used before, its copies (tap: `useCode`, as the card's Load). The title asks the cloud about the other codes once a page in the background (`refreshKnown`): one with nothing under it is forgotten. Errors (offline, gone, newer) are said on the card's row: the HUD's toasts are hidden over the title;
   - feedback: `POST /feedback` in `cloud/src/feedback.ts`, the sheet `src/ui/feedback-sheet.ts` (`docs/feedback.md`);
-  - `Progress.origin` and `Progress.taken` (`src/game/progress.ts`).
+  - `Progress.taken` (`src/game/progress.ts`).
 
 ## 2. How to test
 
@@ -102,11 +102,12 @@
   - Offers: one per town and level; one taken on either side stays taken.
   - Research goods: added up, capped at the need.
   - A reward taken on both pays once (`Progress.taken`).
-- **Origin rule:**
-  - same origin with a known base: count from the base;
-  - different origins: count from a new game's progress;
-  - same origin with no base: count from the per-field minimum.
-  - The merged copy takes the cloud copy's origin.
+  - The circus's big top and the town it last showed in go with the railway kept (the later copy); the towns it has
+    shown in are both sides'. Squares dug under towns and paid for: the most either paid.
+  - A test lists every key of `ProgressData` and checks each comes through `mergeProgress`: a new one is added there.
+- **No base known** (the copy both last had isn't kept here): the cloud copy's is taken as the base, so this
+  device's change on it counts once (`mergeProgress`: `base ?? theirs`). (An "origin rule" was written here once,
+  with a `Progress.origin`; neither was ever built.)
 - **Accepted limits:**
   - two playing devices both earn;
   - overspend leaves 0;

@@ -41,7 +41,7 @@ export class HistorySheet {
     const panel = document.createElement("div");
     panel.className = "gs-panel history-panel";
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "History");
+    panel.setAttribute("aria-label", tr("History"));
     const head = document.createElement("div");
     head.className = "gs-head";
     const x = document.createElement("button");

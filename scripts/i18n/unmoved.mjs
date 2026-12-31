@@ -48,7 +48,9 @@ export function unmovedIn(source, file = "") {
     if (Array.isArray(n)) return n.forEach((x) => walk(x, shown));
     if (n.type === "ImportDeclaration" || n.type === "ThrowStatement" || n.type?.startsWith("TSLiteral")) return;
     const callee = n.type === "CallExpression" ? source.slice(n.callee.start, n.callee.end) : "";
-    if (/^console\b|(^|\.)(querySelector(All)?|matches|closest|getItem|setItem|removeItem|addEventListener|getContext)$/.test(callee)) return;
+    if (/^console\b|(^|\.)(querySelector(All)?|matches|closest|getItem|setItem|removeItem|getContext)$/.test(callee)) return;
+    // (An event's name isn't words; what its handler says is: four toasts said in a click handler were missed, 2026-12-31.)
+    if (/(^|\.)addEventListener$/.test(callee)) return n.arguments.slice(1).forEach((a) => walk(a, false));
     if (/^(tr|trn|msg)$/.test(callee)) return n.arguments.forEach((a) => a.type === "ObjectExpression" && walk(a, false));
     const text = n.type === "Literal" && typeof n.value === "string" ? n.value : n.type === "TemplateLiteral" ? n.quasis.map((q) => q.value.cooked).join("{}") : null;
     if (text !== null && readsAsWords(text, shown)) {

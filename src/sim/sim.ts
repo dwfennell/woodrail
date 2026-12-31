@@ -17,6 +17,8 @@ import { nearestCursor } from "./nearest";
 import { cleanEngineName, pickEngineName } from "./engine-names";
 import { ACCELERATION, ENGINE_SPEED, stopDistance } from "./brakes";
 import { driveOf, hasEngine, trainKey } from "./train-cars";
+import { trainChooser } from "./occupancy";
+import { walkTrack } from "./track-walk";
 import { SIM_DT, SIM_HZ } from "./clock";
 import { Decks, type DeckRefusal } from "./decks";
 import { Bridges } from "./bridges";
@@ -214,9 +216,6 @@ export function createSnapshot(capacity = 64): SimSnapshot {
 }
 
 const adv = createAdvance();
-/** How far (mm) `coveredBy` steps over a piece's end onto the next. */
-const COVER_OVER = 0.5;
-const coverAdv = createAdvance();
 const EMPTY_PIECES: ReadonlySet<number> = new Set();
 
 /** A train's pieces (see `Sim.coveredBy`), and where its axles were then. */
@@ -937,24 +936,13 @@ export class Sim {
     const pieces = new Set<number>();
     for (const x of b) pieces.add(x.pieceId);
     if (b.length > 0) {
-      // (Piece to piece: to the end of the one it's on, just over onto the next, while the distance lasts.)
-      const walk = (from: Cursor, dist: number) => {
-        const c = { ...from };
-        for (let done = 0, k = 0; k < 64; k++) {
-          const piece = this.layout.getPiece(c.pieceId);
-          if (!piece) break;
-          const rest = pathLength(getPieceDef(piece.type, piece.flipped).paths[c.pathIndex].geom) - c.s;
-          if (done + rest >= dist) break;
-          advanceCursor(this.layout, c, rest + COVER_OVER, null, coverAdv);
-          if (coverAdv.status !== ADV_OK || coverAdv.moved === 0) break;
-          done += coverAdv.moved;
-          pieces.add(c.pieceId);
-        }
-      };
       // (Last axle to first: the cars' lengths and the gaps between, less the first's and last's overhangs.)
       let span = (train.cars.length - 1) * COUPLER_GAP - CAR_SPECS[train.cars[0].kind].bogieInset - CAR_SPECS[train.cars[train.cars.length - 1].kind].bogieInset;
       for (const car of train.cars) span += CAR_SPECS[car.kind].length;
-      walk(last, span);
+      // (Piece to piece along the train's own way: over points it straddles, the road its axles took (its switch
+      // memory), not the one they lie for now. As the points lie, a train put down across points, or turned on a
+      // headshunt shorter than itself, was said to be over the first piece of the other road too.)
+      walkTrack(L, last, Math.max(0, span), (pieceId) => void pieces.add(pieceId), trainChooser(train.memory));
     }
     const cover: Cover = { bogies: b, at: b.map((x) => x.pieceId * 8 + x.pathIndex), track: L.revision, joints: L.jointsVersion, switches: L.switchesVersion, pieces };
     if (this.covers.size > this.byId.size + 8) for (const id of this.covers.keys()) if (!this.byId.has(id)) this.covers.delete(id);

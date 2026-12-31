@@ -47,7 +47,9 @@ export interface StubRule {
 }
 
 interface StubTable {
+  /** The layout's `revision` and `jointsVersion` it was worked out at. */
   version: number;
+  joints: number;
   /** Shortest first. */
   stubs: Stub[];
   rules: Map<number, StubRule | undefined>;
@@ -58,7 +60,9 @@ const tables = new WeakMap<Layout, StubTable>();
 /** The track's dead ends shorter than `STUB_LOOK`, shortest first, worked out once a track. */
 function tableOf(layout: Layout): StubTable {
   let t = tables.get(layout);
-  if (t && t.version === layout.piecesVersion) return t;
+  // (Where track is and what's joined: a siding shortened by dragging its end pieces away adds and removes nothing
+  // (`piecesVersion`), and its old length stood till the next piece laid.)
+  if (t && t.version === layout.revision && t.joints === layout.jointsVersion) return t;
   const stubs: Stub[] = [];
   for (const id of layout.pieceIds()) {
     const piece = layout.getPiece(id);
@@ -86,7 +90,7 @@ function tableOf(layout: Layout): StubTable {
     }
   }
   stubs.sort((a, b) => a.length - b.length);
-  t = { version: layout.piecesVersion, stubs, rules: new Map() };
+  t = { version: layout.revision, joints: layout.jointsVersion, stubs, rules: new Map() };
   tables.set(layout, t);
   return t;
 }

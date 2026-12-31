@@ -3,6 +3,7 @@ import { statusText, type CloudSync, type UseCodeResult } from "../persist/cloud
 import { showCode } from "../persist/sync-code";
 import { chip, el } from "./dom";
 import { type Msg, msg, say, timeLocale, tr } from "../i18n";
+import { keepCodeText } from "./cloud-keep";
 
 /** How long Turn off waits for its second tap (ms). */
 const ASK_MS = 4000;
@@ -36,13 +37,6 @@ export interface CloudCardHandlers {
    * (`mayForget`: storage-life.ts). Unset: neither.
    */
   where?: { itch: boolean; mayForget: boolean };
-}
-
-/** Why to keep the code, said under it: the plainer the more it matters. */
-export function keepCodeText(where: CloudCardHandlers["where"]): string {
-  if (where?.mayForget) return tr("Write this code down! On iPhone and iPad, itch.io forgets your railway when you leave. Load with this code to get it back.");
-  if (where?.itch) return tr("Keep this code somewhere safe: if this browser forgets your railway, Load with a code brings it back.");
-  return tr("Keep this code somewhere safe: it's the way back to your railway on any device.");
 }
 
 /**

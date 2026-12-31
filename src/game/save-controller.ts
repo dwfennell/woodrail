@@ -9,7 +9,7 @@ import { nameOfLand, PICTURE_MAX_CHARS } from "../persist/slots";
 import { autosaveGame } from "../persist/startup";
 import { showCode } from "../persist/sync-code";
 import { ActiveClock } from "../stats/active";
-import { keepCodeText } from "../ui/cloud-card";
+import { keepCodeText } from "../ui/cloud-keep";
 import { smallPicture } from "../ui/games-sheet";
 import type { AppContext } from "./app-context";
 import { cloud, cloudWhere, saveSafety, slots, stats } from "./boot-env";

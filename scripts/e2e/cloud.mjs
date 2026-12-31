@@ -178,7 +178,15 @@ async function inMode(p, mode) {
   }, mode);
   await p.waitForFunction(playing, mode, { timeout: 120000 });
 }
-const menu = (p, label) =>
+const menu = async (p, label) => {
+  await menuTap(p, label);
+  // (☰ Cloud save: its card's code is fetched the first time, so the card is up a moment after the tap, not with it.)
+  if (label === "Cloud save")
+    await p
+      .waitForFunction(() => document.querySelector(".cloud-card:not(.stats-card)")?.hidden === false, null, { timeout: 15000 })
+      .catch(() => null);
+};
+const menuTap = (p, label) =>
   p.evaluate((label) => {
     const item = [...document.querySelectorAll(".menu .menu-item")].find((b) => b.textContent.includes(label));
     if (!item) throw new Error(`no menu item ${label}: ${[...document.querySelectorAll(".menu .menu-item")].map((b) => b.textContent).join(", ")}`);
@@ -187,12 +195,19 @@ const menu = (p, label) =>
     document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click();
     document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click();
   }, label);
-const tap = (p, label) =>
-  p.evaluate((label) => {
+/** The card's button with these words, once it's there (the card's code is fetched the first time ☰ Cloud save opens it). */
+const cardButton = (p, label) =>
+  p
+    .waitForFunction((label) => [...document.querySelectorAll(".cloud-card:not(.stats-card):not([hidden]) button")].some((b) => b.textContent.trim() === label), label, { timeout: 15000 })
+    .catch(() => null);
+const tap = async (p, label) => {
+  await cardButton(p, label);
+  await p.evaluate((label) => {
     const c = [...document.querySelectorAll(".cloud-card:not(.stats-card) button")].find((b) => b.textContent.trim() === label);
     if (!c) throw new Error(`no ${label} on the card: ${document.querySelector(".cloud-card:not(.stats-card)")?.textContent}`);
     c.click();
   }, label);
+};
 /**
  * A finger on the first shown element `sel` finds in `where` (the page `p`, or a frame filling it): scrolled to, stood
  * still (lib/still.mjs: a card popping in moves under the finger), then tapped at its middle.
@@ -356,9 +371,28 @@ suite.add(
     // 2b. E: a new device, from the title screen's "Load with a code" (by taps): Cancel goes back to the title; the code
     // and Load start the game on A's railway.
     const ep = await open();
-    await ep.goto(GAME);
-    await ep.waitForFunction(() => !!window.woodrail && window.woodrail.title.shown && !window.woodrail.title.root.classList.contains("placing") && !!document.querySelector(".title-cloud"), null, { timeout: 180000 });
+    const titleUp = async () => {
+      await ep.goto(GAME);
+      await ep.waitForFunction(() => !!window.woodrail && window.woodrail.title.shown && !window.woodrail.title.root.classList.contains("placing") && !!document.querySelector(".title-cloud"), null, { timeout: 180000 });
+    };
     const tapEl = (sel) => tapOn(ep, ep, sel);
+    // (First with the code entry's own code out of reach: the title says so itself, as a toast isn't seen over it.)
+    const noCard = (route) => route.abort();
+    await ep.route(/cloud-card/, noCard);
+    await titleUp();
+    await tapEl(".title-cloud");
+    await ep.waitForSelector(".title-cloud-failed", { timeout: 15000 }).catch(() => null);
+    const failed = await ep.evaluate(() => {
+      const b = document.querySelector(".title-cloud-failed");
+      const q = b?.getBoundingClientRect();
+      return { text: b?.textContent ?? "", h: q?.height ?? 0, inside: !!q && q.top >= 0 && q.bottom <= innerHeight && q.left >= 0 && q.right <= innerWidth };
+    });
+    check("title: Load with a code out of reach (offline) says so there, with a tap to reload", /Tap here to reload/.test(failed.text) && failed.h >= 44 && failed.inside, JSON.stringify(failed));
+    await e2e.shot(ep, "title-code-out-of-reach").catch(() => {});
+    await ep.unroute(/cloud-card/, noCard);
+    // (What that failure logs is this step's own doing: those lines only, and only the ones there by now.)
+    for (let k = errors.length - 1; k >= 0; k--) if (/cloud-card/.test(errors[k]) && /fetch/i.test(errors[k])) errors.splice(k, 1);
+    await titleUp();
     const link = await ep.evaluate(() => {
       const q = document.querySelector(".title-cloud").getBoundingClientRect();
       return { text: document.querySelector(".title-cloud").textContent, h: q.height, inside: q.left >= 0 && q.right <= innerWidth };
@@ -1032,6 +1066,7 @@ suite.add(
     /** A tap on what `sel` finds in the frame (its place on the page: the frame fills it). */
     const tapIn = (p, fr, sel) => tapOn(p, fr, sel);
     const tapText = async (p, fr, label) => {
+      await cardButton(fr, label);
       const sel = await fr.evaluate((label) => {
         const all = [...document.querySelectorAll(".cloud-card:not(.stats-card) button")];
         const i = all.findIndex((b) => b.textContent.trim() === label && b.offsetParent);

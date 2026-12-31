@@ -113,6 +113,7 @@ export class CrashReporter {
   listen(): void {
     addEventListener("error", (e) => {
       if (harmless(e.message ?? "")) return;
+      // not shown: a stack line for the crash report
       this.report("error", e.error ?? { message: e.message, stack: `at ${e.filename}:${e.lineno}:${e.colno}` });
     });
     addEventListener("unhandledrejection", (e) => this.report("rejection", e.reason));

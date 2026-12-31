@@ -71,6 +71,14 @@ describe("feedback: the checks", () => {
     expect(body).toContain(`${BASE}/feedback/${r.id}/map`);
     expect(body).toContain(`![The game when this was sent](${BASE}/feedback/${r.id}/shot.jpg)`);
   });
+
+  it("keeps the build and the browser on their table rows: a line break in one can't start markdown of its own", () => {
+    const r: StoredReport = { id: "20261102T101010-" + "a".repeat(32), at: "", kind: "bug", text: "note", mode: "game", build: "x\n\n@someone [click](http://e.example)", language: "", userAgent: "UA\r\n\r\n![p](http://e.example/p.png)\u2028@other", viewport: { width: 1, height: 2, dpr: 1 }, badges: [], hasMap: false, hasShot: false, issue: null };
+    const lines = issueBody(r, BASE).split(/\r\n|[\n\r\u2028\u2029]/);
+    // (Every word of theirs inside one code span, on its row.)
+    expect(lines.filter((l) => l.includes("@someone"))).toEqual(["| Build | `x @someone [click](http://e.example)` |"]);
+    expect(lines.filter((l) => l.includes("@other"))).toEqual(["| Browser | `UA ![p](http://e.example/p.png) @other` |"]);
+  });
 });
 
 describe("feedback: the endpoint", () => {

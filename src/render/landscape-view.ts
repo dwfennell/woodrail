@@ -784,6 +784,8 @@ export class LandscapeView {
     // Timed by the clock, not the (capped) frame step, so a slow page doesn't hold it up.
     const start = performance.now();
     return {
+      // (A sign's glow: nothing that casts a shadow moves.)
+      shadows: false,
       update: () => {
         const t = Math.min(1.2, (performance.now() - start) / 1000);
         const k = Math.max(0, Math.sin((t / 1.2) * Math.PI * 3)) * (1 - t / 1.2);
