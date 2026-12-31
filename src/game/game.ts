@@ -1212,7 +1212,7 @@ export class Game {
     if (this.marksView.animate(dt, this.markSeen)) this.redraw();
     // The player's boats: placed by game time since the fleet's last tick (still while paused). Before the depots: the
     // made goods on their decks are drawn with the depots' loads, where the barges are this frame.
-    if (this.riverBoats.update(this.fleet, this.economy.boats, Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt)), this.camera, this.ambientEye, this.layout.piecesVersion, this.landscape.grid.revision)) moversAmbient = true;
+    if (this.riverBoats.update(this.fleet, this.economy.boats, Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt)), this.camera, this.ambientEye, this.layout.settledRevision, this.landscape.grid.revision)) moversAmbient = true;
     // Depots' cranes and saws move by the game's time (paused, they hold still), and ask for frames only in view.
     const trainsMoved = this.trainsChanged();
     const depots = this.depotView.update(this.economy, this.snapshot.ids, this.snapshot.count, (id) => this.trainView.carObject(id), this.simSeconds, this.paused, trainsMoved || tipping || this.trainView.hoisted, this.ambientEye);
@@ -1278,7 +1278,7 @@ export class Game {
     if (this.ferriesView.update(this.ferries, this.landscape, this.economy, this.layout, this.sim, sinceTick, this.camera, this.ambientEye)) ambient = true;
     // The yards: a hull on the ways (placed when its stage changes), a launch sliding into the water (a short flourish),
     // and a launched cargo ship sailing off out to sea (ambient: in view and big enough to see).
-    const yards = this.yardsView.update(this as unknown as Waters, this.layout.piecesVersion, this.ambientEye, this.simSeconds);
+    const yards = this.yardsView.update(this as unknown as Waters, this.ambientEye, this.simSeconds);
     if (yards === "sliding") active = true;
     else if (yards === "sailing") ambient = true;
     // Wind turbines' rotors: turning only in view and near enough to see, never while paused.

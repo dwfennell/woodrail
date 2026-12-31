@@ -1281,6 +1281,7 @@ const de: Language = {
     "Building {boat}: {n}% done": "Im Bau: {boat} ({n} % fertig)",
     "Still to come by train: {goods}": "Muss noch per Zug kommen: {goods}",
     "Launching!": "Stapellauf!",
+    "Finished: it waits for a tug with room for a barge": "Fertig: wartet auf einen Schlepper mit Platz für einen Lastkahn",
     "Stop building": "Bau abbrechen",
     "Stop building: the goods gone into it are lost": "Bau abbrechen: Die verbauten Güter sind verloren",
     "Build a boat: trains bring the goods here, and it slides into the river when it's done.": "Bau ein Boot: Züge bringen die Güter her, und wenn es fertig ist, gleitet es in den Fluss.",

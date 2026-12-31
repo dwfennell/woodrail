@@ -203,9 +203,10 @@ export class HaulLog {
 
   /**
    * A boat's call at a dock (`Fleet.serve`): `dropped` and `picked` by good. A pickup is meant for the next stop on its
-   * route that takes it (`to`, −1: none).
+   * route that takes it (`to`, −1: none). `aboard`: what it carries now (a good only part dropped keeps where the rest
+   * came aboard: a save reads it back).
    */
-  boatServed(boatId: number, depotId: number, dropped: ReadonlyMap<CargoKind, number>, picked: ReadonlyMap<CargoKind, { n: number; to: number }>): void {
+  boatServed(boatId: number, depotId: number, dropped: ReadonlyMap<CargoKind, number>, picked: ReadonlyMap<CargoKind, { n: number; to: number }>, aboard: Partial<Record<CargoKind, number>> = {}): void {
     if (dropped.size === 0 && picked.size === 0) return;
     const log = this.logOf(this.boats, boatId);
     const v = log.begin(depotId, Math.round(this.clock()));
@@ -218,7 +219,7 @@ export class HaulLog {
       const l = this.line(v, true, good, s?.from ?? -1);
       l.n += n;
       if (s) l.rode += Math.max(0, Math.round(now - s.at)) * n;
-      since?.delete(good);
+      if (!aboard[kind]) since?.delete(good);
     }
     for (const [kind, p] of picked) {
       const good = CARGO[kind].index;
