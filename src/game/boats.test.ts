@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CARGO } from "../economy";
 import { SURF_RIVER } from "../landscape";
 import { BARGE_LOADS, BOAT_SPEED, DOCK_SECONDS, Fleet, landingWhy, MAX_BARGES, waterAt, waterPath } from "./boats";
+import { tripDone } from "./boat-course";
 import { siteWhy } from "./industries";
 import { Progress } from "./progress";
 import { buildStarterWorld, syncIndustries, type World } from "./world";
@@ -212,6 +213,132 @@ describe("boats", () => {
     const boat = fleet.launch(A)!;
     fleet.scrap(boat.id);
     expect(w.economy.boats.size).toBe(0);
+  });
+});
+
+describe("a tow under way", () => {
+  /** Every hull's pose, `HZ` times a second, over two round trips between two landings. */
+  const HZ = 15;
+  function sail(barges: number) {
+    const { w, A, B, fleet } = setup();
+    const boat = fleet.launch(A)!;
+    boat.barges = barges;
+    fleet.addStop(boat.id, B);
+    const frames: { docked: boolean; poses: { x: number; z: number; heading: number }[] }[] = [];
+    let calls = 0;
+    while (calls < 4) {
+      for (let k = 0; k < HZ; k++) frames.push({ docked: boat.docked, poses: fleet.poses(boat, boat.docked ? 0 : k / HZ) });
+      calls += fleet.tick(1).filter((e) => e.kind === "docked").length;
+    }
+    return { w, frames };
+  }
+  const turned = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+
+  it("turns steadily through bends and round at its docks, no hull snapping round or jumping (they turned 27° at a corner, and the tow leapt across the dock)", () => {
+    const { frames } = sail(MAX_BARGES);
+    let turn = 0;
+    let jump = 0;
+    for (let k = 1; k < frames.length; k++) {
+      frames[k].poses.forEach((p, i) => {
+        const q = frames[k - 1].poses[i];
+        turn = Math.max(turn, (turned(q.heading, p.heading) * 180) / Math.PI);
+        jump = Math.max(jump, Math.hypot(p.x - q.x, p.z - q.z));
+      });
+    }
+    expect(turn, "degrees a frame (15 a second)").toBeLessThan(7);
+    expect(jump, "mm a frame").toBeLessThan((BOAT_SPEED * 1.3) / HZ);
+  });
+
+  it("keeps each barge behind the one ahead, and lies along its landing tied up", () => {
+    const { w, frames } = sail(2);
+    const at = frames.find((f, k) => f.docked && k > 0 && !frames[k - 1].docked)!;
+    // (The landings lie along x.)
+    expect(Math.abs(Math.sin(at.poses[0].heading))).toBeLessThan(0.02);
+    for (const f of frames) for (let i = 1; i < f.poses.length; i++) expect(Math.hypot(f.poses[i].x - f.poses[i - 1].x, f.poses[i].z - f.poses[i - 1].z)).toBeLessThan(96);
+    let wet = 0;
+    for (const f of frames) if (waterAt(w.landscape, f.poses[0]) !== -1) wet++;
+    expect(wet / frames.length).toBeGreaterThan(0.98);
+  });
+
+  /** The most any hull moves (mm) and turns (degrees) between two frames, every pose a real place. */
+  function worst(frames: { x: number; z: number; heading: number }[][]): { jump: number; turn: number } {
+    let jump = 0;
+    let turn = 0;
+    frames.forEach((f, k) => {
+      f.forEach((p, i) => {
+        expect(Number.isFinite(p.x + p.z + p.heading), `frame ${k}, hull ${i}`).toBe(true);
+        const q = frames[k - 1]?.[i];
+        if (!q) return;
+        jump = Math.max(jump, Math.hypot(p.x - q.x, p.z - q.z));
+        turn = Math.max(turn, (turned(q.heading, p.heading) * 180) / Math.PI);
+      });
+    });
+    return { jump, turn };
+  }
+
+  it("stays put on a route whose last stop is its first, and sails on from there (its tow vanished: NaN)", () => {
+    const { A, B, fleet } = setup();
+    const boat = fleet.launch(A)!;
+    boat.barges = MAX_BARGES;
+    fleet.addStop(boat.id, B);
+    fleet.addStop(boat.id, A);
+    expect(boat.stops.map((s) => s.depotId)).toEqual([A, B, A]);
+    const frames = [];
+    for (let calls = 0; calls < 7; ) {
+      for (let k = 0; k < HZ; k++) frames.push(fleet.poses(boat, boat.docked ? 0 : k / HZ));
+      calls += fleet.tick(1).filter((e) => e.kind === "docked").length;
+    }
+    const { jump, turn } = worst(frames);
+    expect(jump).toBeLessThan((BOAT_SPEED * 1.3) / HZ);
+    expect(turn).toBeLessThan(7);
+    // Loaded again tied up there, not having been seen to sail in: still somewhere.
+    boat.docked = true;
+    boat.from = 2;
+    worst([new Fleet((fleet as unknown as { world: () => World }).world).poses(boat)]);
+  });
+
+  it("two landings facing each other over one mooring, or a little way apart: the tow is there, and ties up without a leap", () => {
+    for (const apart of [0, 10, 60, 100, 150, 200, 300]) {
+      const { w, a, fleet, A } = setup();
+      const id = w.layout.addPiece("kit-landing", { x: a.x + 120 + apart, z: a.z + 100, heading: Math.PI }, 0);
+      syncIndustries(w, true);
+      const boat = fleet.launch(A)!;
+      boat.barges = MAX_BARGES;
+      fleet.addStop(boat.id, w.economy.depotAtPiece(id)!.id);
+      const frames = [];
+      for (let s = 0; s < 80; s++) {
+        for (let k = 0; k < HZ; k++) frames.push(fleet.poses(boat, boat.docked ? 0 : k / HZ));
+        fleet.tick(1);
+      }
+      const { jump, turn } = worst(frames);
+      // (A hop of a second or two, a turn round in it, is quick; it leapt up to 552 mm and 180 degrees.)
+      expect(jump, `${apart} mm apart`).toBeLessThan(25);
+      expect(turn, `${apart} mm apart`).toBeLessThan(40);
+    }
+  });
+
+  it("sails on as it was when a stop is added to its route on the way", () => {
+    const { w, a, A, B, fleet } = setup();
+    const boat = fleet.launch(A)!;
+    boat.barges = MAX_BARGES;
+    fleet.addStop(boat.id, B);
+    const C = landingAt(w, riverRun(w).find((r) => waterAt(w.landscape, r) === waterAt(w.landscape, a) && Math.hypot(r.x - a.x, r.z - a.z) > 700)!);
+    for (let i = 0; i < DOCK_SECONDS + 4; i++) {
+      fleet.tick(1);
+      fleet.poses(boat);
+    }
+    const was = fleet.poses(boat);
+    expect(boat.docked).toBe(false);
+    expect(fleet.addStop(boat.id, C)).toBeNull();
+    expect(fleet.poses(boat)).toEqual(was);
+  });
+
+  it("takes as long over a trip as it did, slowing to its dock and getting going from it", () => {
+    expect([tripDone(0, 60), tripDone(60, 60), tripDone(90, 60)]).toEqual([0, 1, 1]);
+    expect(tripDone(30, 60)).toBeCloseTo(0.5, 9);
+    for (const total of [2, 9, 60]) for (let t = 0.05; t <= total; t += 0.05) expect(tripDone(t, total)).toBeGreaterThan(tripDone(t - 0.05, total));
+    expect(tripDone(0.5, 60)).toBeLessThan(0.5 / 60 / 2);
+    expect(1 - tripDone(59.5, 60)).toBeLessThan(0.5 / 60 / 2);
   });
 });
 

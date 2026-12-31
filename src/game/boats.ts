@@ -2,6 +2,7 @@ import { tr } from "../i18n";
 import { capAt, CARGO, CARGO_KINDS, POSTAL, RECIPES, storeLetsIn, storeLetsOut, type BoatState, type BoatStop, type BoatStopAction, type CargoKind, type DepotState, type Economy } from "../economy";
 import { isWater, type Landscape } from "../landscape";
 import type { Layout, Pose } from "../track";
+import { courseFrom, docksAt, goesSomewhere, legBetween, poseOn, trailOf, tripDone, type Course } from "./boat-course";
 import { berthFor, hullFits, hullPoints, QUAY_FACE, QUAY_MID, SHIP_HULL, type Hull } from "./berth";
 import { depotPoint, QUAY, smooth } from "./harbours";
 import type { World } from "./world";
@@ -152,9 +153,16 @@ export function waterAt(land: Landscape, p: Point): number {
 
 /**
  * The way by water from `a` to `b` (world points): the shortest run of water squares between them, corners rounded,
- * starting at `a` and ending at `b`; null if no water joins them. Asked when a boat sets off (cached by `Fleet`).
+ * starting at `a` and ending at `b`; null if no water joins them. How long a trip takes is by this way's length; what's
+ * drawn is the smooth course over the same squares (boat-course.ts).
  */
 export function waterPath(land: Landscape, a: Point, b: Point): Point[] | null {
+  const squares = waterSquares(land, a, b);
+  return squares && smooth([a, ...squares, b], 2);
+}
+
+/** The middles of the water squares on the shortest way from `a` to `b`, or null. Asked when a boat sets off (cached by `Fleet`). */
+function waterSquares(land: Landscape, a: Point, b: Point): Point[] | null {
   const g = land.grid;
   const starts = waterNear(land, a);
   const ends = new Set(waterNear(land, b));
@@ -171,8 +179,7 @@ export function waterPath(land: Landscape, a: Point, b: Point): Point[] | null {
       const cells: number[] = [];
       for (let j = i; j !== -1; j = from[j]) cells.push(j);
       cells.reverse();
-      const pts: Point[] = [a, ...cells.map((j) => ({ x: g.centreX(g.colOf(j)), z: g.centreZ(g.rowOf(j)) })), b];
-      return smooth(pts, 2);
+      return cells.map((j) => ({ x: g.centreX(g.colOf(j)), z: g.centreZ(g.rowOf(j)) }));
     }
     const col = g.colOf(i);
     const row = g.rowOf(i);
@@ -193,23 +200,6 @@ export function wayLength(way: readonly Point[]): number {
   return n;
 }
 
-/** The point `d` mm along a way, and the way it faces there (radians: atan2(dz, dx)). */
-export function alongWay(way: readonly Point[], d: number): Point & { heading: number } {
-  let left = Math.max(0, d);
-  for (let k = 1; k < way.length; k++) {
-    const a = way[k - 1];
-    const b = way[k];
-    const len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (left <= len || k === way.length - 1) {
-      const f = len > 0 ? Math.min(1, left / len) : 0;
-      return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, heading: Math.atan2(b.z - a.z, b.x - a.x) };
-    }
-    left -= len;
-  }
-  const p = way[0] ?? { x: 0, z: 0 };
-  return { ...p, heading: 0 };
-}
-
 // ——— Events ———
 
 export type BoatEvent =
@@ -222,13 +212,23 @@ export type BoatEvent =
 
 // ——— The fleet ———
 
+/** The way between two docks: by the squares (`length`: how long a trip takes), and as sailed (`leg`), null if none. */
+interface Way {
+  key: string;
+  way: Point[] | null;
+  length: number;
+  leg: Point[] | null;
+}
+
 /**
  * What the boats do, once a second of play (`tick`), and buying and changing them (from the cards). Their state is the
  * economy's (`Economy.boats`, saved with the map); this keeps only what's worked out from it: the ways between docks.
  */
 export class Fleet {
   /** Ways between docks, by "from>to", with the docks' poses and the land's revision they were found for. */
-  private readonly ways = new Map<string, { key: string; way: Point[] | null; length: number }>();
+  private readonly ways = new Map<string, Way>();
+  /** Each boat's course now (by boat), and the way it's over: made again when that's another, its tow left where it lies. */
+  private readonly courses = new Map<number, { way: Way; course: Course | null }>();
   /** When the boats were last moved on (game seconds), so the view can place them between ticks. */
   tickedAt = 0;
 
@@ -265,6 +265,7 @@ export class Fleet {
 
   /** Take a boat apart (its goods go with it): the card's Scrap. */
   scrap(boatId: number): void {
+    this.courses.delete(boatId);
     this.economy.boats.delete(boatId);
   }
 
@@ -322,16 +323,17 @@ export class Fleet {
   }
 
   /** The way from stop `i`'s dock to stop `j`'s, cached by the docks, their poses and the land's revision. */
-  wayBetween(fromDepot: number, toDepot: number): { way: Point[] | null; length: number } {
+  wayBetween(fromDepot: number, toDepot: number): Way {
     const world = this.world();
     const a = mooring(world, fromDepot);
     const b = mooring(world, toDepot);
     const id = `${fromDepot}>${toDepot}`;
-    const key = `${world.landscape.grid.revision}|${a?.x},${a?.z}|${b?.x},${b?.z}`;
+    const key = `${world.landscape.grid.revision}|${a?.x},${a?.z},${a?.heading}|${b?.x},${b?.z},${b?.heading}`;
     const hit = this.ways.get(id);
     if (hit && hit.key === key) return hit;
-    const way = a && b ? waterPath(world.landscape, a, b) : null;
-    const found = { key, way, length: way ? wayLength(way) : 0 };
+    const squares = a && b ? waterSquares(world.landscape, a, b) : null;
+    const way = squares && smooth([a!, ...squares, b!], 2);
+    const found = { key, way, length: way ? wayLength(way) : 0, leg: squares && legBetween(a!, squares, b!) };
     this.ways.set(id, found);
     return found;
   }
@@ -341,55 +343,73 @@ export class Fleet {
     return (b.from + 1) % b.stops.length;
   }
 
+  /**
+   * The course of the trip a boat is on, or (tied up) sets off on next, or null if it has none: out along the way to its
+   * next stop, after the end of the way it came in by, where its tow still lies.
+   */
+  private courseOf(b: BoatState): Course | null {
+    if (b.stops.length < 2) return null;
+    const at = b.stops[b.from].depotId;
+    const way = this.wayBetween(at, b.stops[this.nextOf(b)].depotId);
+    if (!way.leg) return null;
+    const had = this.courses.get(b.id);
+    if (had && had.way === way) return had.course;
+    const g = this.world().landscape.grid;
+    const course = courseFrom(this.trailAt(b, way.leg[0], had?.course ?? null), way.leg, (x, z) => {
+      const cell = g.cellAtWorld(x, z);
+      return cell !== -1 && isWater(g.surface[cell]);
+    });
+    this.courses.set(b.id, { way, course });
+    return course;
+  }
+
+  /**
+   * The line a boat's tow lies on at (or as it left) its dock at `p`: as it sailed in on the course it `had`, or, not
+   * seen sailing (a map just loaded), the way from the last of its stops before this one that's somewhere else.
+   */
+  private trailAt(b: BoatState, p: Point, had: Course | null): Point[] | null {
+    if (had) for (const end of [b.docked, !b.docked]) if (docksAt(had, end, p)) return trailOf(had, end);
+    const n = b.stops.length;
+    for (let k = 1; k < n; k++) {
+      const { leg } = this.wayBetween(b.stops[(b.from - k + n) % n].depotId, b.stops[b.from].depotId);
+      if (leg && goesSomewhere(leg)) return leg;
+    }
+    return null;
+  }
+
+  /** How far along its course a boat's tug is (mm), `extra` seconds after the last tick: at its dock till it sails. */
+  private sailed(b: BoatState, course: Course, extra: number): number {
+    if (b.docked) return course.start;
+    const { length } = this.wayBetween(b.stops[b.from].depotId, b.stops[this.nextOf(b)].depotId);
+    return course.start + (course.length - course.start) * tripDone(b.t + (b.going ? extra : 0), length / BOAT_SPEED);
+  }
+
   /** Where a boat is now (world), and which way it faces: `extra` seconds after the last tick, for drawing between ticks. */
   where(b: BoatState, extra = 0): (Point & { heading: number }) | null {
-    if (b.docked || b.stops.length < 2) {
-      const m = mooring(this.world(), b.stops[b.from]?.depotId ?? b.home) ?? mooring(this.world(), b.home);
-      return m;
-    }
-    const to = b.stops[this.nextOf(b)];
-    const { way, length } = this.wayBetween(b.stops[b.from].depotId, to.depotId);
-    if (!way) return mooring(this.world(), b.stops[b.from].depotId);
-    const d = Math.min(length, (b.t + (b.going ? extra : 0)) * BOAT_SPEED);
-    return alongWay(way, d);
+    const course = b.docked ? null : this.courseOf(b);
+    if (course) return poseOn(course, this.sailed(b, course, extra));
+    return mooring(this.world(), b.stops[b.from]?.depotId ?? b.home) ?? mooring(this.world(), b.home);
   }
 
   /**
    * Where the tug and each of its barges are now, front to back (world, and which way each faces), `extra` seconds after
-   * the last tick. Sailing, the barges follow the tug along its way; tied up, they lie back along the way it came in
-   * (or along the bank, just bought).
+   * the last tick. The barges follow the tug along its course (`courseOf`), from the way it came in by at a dock out along
+   * the way it leaves by; just bought, they lie along the bank.
    */
   poses(b: BoatState, extra = 0): (Point & { heading: number })[] {
     const out: (Point & { heading: number })[] = [];
     const spacing = (i: number) => (i === 0 ? 0 : TUG_LENGTH / 2 + 6 + (i - 0.5) * (BARGE_LENGTH + 6));
-    let way: readonly Point[] | null = null;
-    let d = 0;
-    if (!b.docked && b.stops.length >= 2) {
-      const found = this.wayBetween(b.stops[b.from].depotId, b.stops[this.nextOf(b)].depotId);
-      way = found.way;
-      d = Math.min(found.length, (b.t + (b.going ? extra : 0)) * BOAT_SPEED);
-    } else if (b.stops.length >= 2) {
-      // Tied up: back along the way it came in by.
-      const prev = (b.from - 1 + b.stops.length) % b.stops.length;
-      const found = this.wayBetween(b.stops[prev].depotId, b.stops[b.from].depotId);
-      way = found.way;
-      d = found.length;
-    }
-    if (way) {
-      for (let i = 0; i <= b.barges; i++) {
-        const at = d - spacing(i);
-        if (at >= 0) out.push(alongWay(way, at));
-        else {
-          // Off the way's start: on back along its first leg.
-          const p0 = way[0];
-          const h = alongWay(way, 0).heading;
-          out.push({ x: p0.x + Math.cos(h) * at, z: p0.z + Math.sin(h) * at, heading: h });
-        }
-      }
+    const course = this.courseOf(b);
+    if (course) {
+      const d = this.sailed(b, course, extra);
+      for (let i = 0; i <= b.barges; i++) out.push(poseOn(course, d - spacing(i)));
       return out;
     }
     const m = mooring(this.world(), b.stops[b.from]?.depotId ?? b.home) ?? mooring(this.world(), b.home);
     if (!m) return out;
+    // (Between docks on one mooring, facing each other over a river: it lies as at its first, not end for end each call.)
+    const first = b.stops.length > 1 && mooring(this.world(), b.stops[0].depotId);
+    if (first && Math.hypot(first.x - m.x, first.z - m.z) < 100) m.heading = first.heading;
     for (let i = 0; i <= b.barges; i++) out.push({ x: m.x - Math.cos(m.heading) * spacing(i), z: m.z - Math.sin(m.heading) * spacing(i), heading: m.heading });
     return out;
   }
@@ -431,7 +451,7 @@ export class Fleet {
       }
       if (!live(b.home)) b.home = b.stops[0]?.depotId ?? -1;
       if (b.stops.length === 0) {
-        economy.boats.delete(b.id);
+        this.scrap(b.id);
         continue;
       }
       if (!b.going || b.stops.length < 2) {
