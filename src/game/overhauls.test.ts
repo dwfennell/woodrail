@@ -125,4 +125,16 @@ describe("engine overhauls", () => {
     world.sim.removeTrain(train.id);
     expect(reload(world).economy.overhauls.size).toBe(0);
   });
+
+  it("an engine removed takes its grades off the next overhaul's price at once, as a reload would", () => {
+    const { world, p, train, engine } = game();
+    overhaul(world, p, engine);
+    overhaul(world, p, engine);
+    expect(overhaulCoins(world, 0)).toBeGreaterThan(OVERHAUL_COINS[0]);
+    // (The card's Remove: the train off the map, then `prune`.)
+    world.sim.removeTrain(train.id);
+    world.economy.prune();
+    expect(overhaulCoins(world, 0)).toBe(OVERHAUL_COINS[0]);
+    expect(overhaulCoins(reload(world), 0)).toBe(OVERHAUL_COINS[0]);
+  });
 });
