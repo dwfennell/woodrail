@@ -108,6 +108,43 @@ describe("merging two devices' Game progress (cloud saves)", () => {
     expect(Progress.fromJSON(JSON.parse(JSON.stringify(m))).taken).toEqual([a, b]);
   });
 
+  it("the circus goes with the world kept, its towns from both; squares dug and paid for: the most either paid", () => {
+    const here = p({ dug: 7, circus: { town: 2, left: 50, prop: 9 }, circusLast: 1, circusTowns: [1, 2] });
+    const there = p({ dug: 4, circusLast: 3, circusTowns: [3] });
+    const local = mergeProgress(there, here, there, "local");
+    expect([local.dug, local.circus, local.circusLast, [...(local.circusTowns ?? [])].sort()]).toEqual([7, { town: 2, left: 50, prop: 9 }, 1, [1, 2, 3]]);
+    // (The other's world kept: its circus is on the road, and no big top comes with it.)
+    const remote = mergeProgress(there, here, there, "remote");
+    expect([remote.dug, remote.circus, remote.circusLast]).toEqual([7, undefined, 3]);
+    expect(Progress.fromJSON(local).circus).toEqual({ town: 2, left: 50, prop: 9 });
+  });
+
+  it("every key a progress is saved with comes through a merge (a new one is listed here, and merged)", () => {
+    // (Every key of `ProgressData`: one added there doesn't compile here till it's listed, and then must be in `full`.)
+    const every: Record<keyof ProgressData, true> = { owned: true, enginesApart: true, learned: true, offers: true, coins: true, fieldsPlanted: true, roads: true, dug: true, riders: true, bestLevel: true, townLevels: true, firstFlour: true, counts: true, orders: true, making: true, research: true, taken: true, circus: true, circusLast: true, circusTowns: true, regates: true };
+    const made = new Progress();
+    made.enginesApart = true;
+    made.owned.set("car:engine", 2);
+    made.learned.add("tunnels");
+    made.coins = 100;
+    made.fieldsPlanted = 1;
+    made.roads = 3;
+    made.dug = 7;
+    made.riders = 5;
+    made.bestLevel = 2;
+    made.townLevels.set(1, 2);
+    made.firstFlour = true;
+    made.counts.set("loadsMoved", 4);
+    made.taken.push({ from: "Alder", level: 2, coins: 10 });
+    made.circus = { town: 2, left: 50, prop: 9 };
+    made.circusLast = 1;
+    made.circusTowns.add(1);
+    const full = made.toJSON();
+    for (const k of Object.keys(every)) expect(k in full, `the test's progress has no ${k}`).toBe(true);
+    const merged = mergeProgress(full, full, full, "local");
+    expect(Object.keys(every).filter((k) => !(k in merged))).toEqual([]);
+  });
+
   it("the player's queue and fields go with the world kept (the later copy)", () => {
     const local = p({ orders: ["piece:switch"], making: true, fieldsPlanted: 2 });
     const remote = p({ orders: ["car:engine", "piece:switch"], making: false, fieldsPlanted: 1 });
