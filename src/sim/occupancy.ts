@@ -80,7 +80,7 @@ export class CoverIndex {
 }
 
 /** The way on as the train's own axles took it: a switch it remembers (from its trunk), else as the points lie. */
-function trainChooser(memory: RouteMemory): (layout: Layout, pieceId: number, exit: number, out: RouteStep) => boolean {
+export function trainChooser(memory: RouteMemory): (layout: Layout, pieceId: number, exit: number, out: RouteStep) => boolean {
   return (layout, pieceId, exit, out) => {
     if (!routeFrom(layout, pieceId, exit, out)) return false;
     const m = memory.get(out.pieceId);
