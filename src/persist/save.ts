@@ -1018,89 +1018,53 @@ function keepAside(raw: string, key: string): boolean {
   }
 }
 
-/** Game mode: the ids of the goals done, kept beside the game's autosave. */
-const GOALS_KEY = "woodrail.game.goals.v1";
-
-export function saveGoals(ids: readonly string[]): void {
+/** A list of ids kept beside Game mode's autosave under `key` (not while its saves are locked; nothing said if storage won't take it). */
+function saveIds(key: string, ids: readonly string[]): void {
   if (savesLocked("game")) return;
   try {
-    localStorage.setItem(GOALS_KEY, JSON.stringify(ids));
+    localStorage.setItem(key, JSON.stringify(ids));
   } catch {
-    // storage unavailable: goals are checked again from the railway next time
+    // storage unavailable: each caller says what that costs
   }
 }
 
-export function loadGoals(): string[] {
+/** The ids kept under `key` (none if there are none, or they don't read). */
+function loadIds(key: string): string[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem(GOALS_KEY) ?? "[]");
+    const ids: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
   }
 }
+
+/** Game mode: the ids of the goals done, kept beside the game's autosave. */
+const GOALS_KEY = "woodrail.game.goals.v1";
+
+// (Storage unavailable: goals are checked again from the railway next time.)
+export const saveGoals = (ids: readonly string[]): void => saveIds(GOALS_KEY, ids);
+export const loadGoals = (): string[] => loadIds(GOALS_KEY);
 
 /** Game mode: the steps sent (src/stats/steps.ts: moments between goals the player doesn't see), kept as the goals are, so each goes up once a railway. */
 const STEPS_KEY = "woodrail.game.steps.v1";
 
-export function saveSteps(ids: readonly string[]): void {
-  if (savesLocked("game")) return;
-  try {
-    localStorage.setItem(STEPS_KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: a step may be sent again next time
-  }
-}
-
-export function loadSteps(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(STEPS_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+// (Storage unavailable: a step may be sent again next time.)
+export const saveSteps = (ids: readonly string[]): void => saveIds(STEPS_KEY, ids);
+export const loadSteps = (): string[] => loadIds(STEPS_KEY);
 
 /** Game mode: the ids of the stickers earned (see `game/stickers.ts`), kept as the goals are. */
 const STICKERS_KEY = "woodrail.game.stickers.v1";
 
-export function saveStickers(ids: readonly string[]): void {
-  if (savesLocked("game")) return;
-  try {
-    localStorage.setItem(STICKERS_KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: those that hold are earned again from the railway next time
-  }
-}
-
-export function loadStickers(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(STICKERS_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+// (Storage unavailable: those that hold are earned again from the railway next time.)
+export const saveStickers = (ids: readonly string[]): void => saveIds(STICKERS_KEY, ids);
+export const loadStickers = (): string[] => loadIds(STICKERS_KEY);
 
 /** Game mode: the stickers seen in their tab (this device's: only what the chip's dot shows). */
 const STICKERS_SEEN_KEY = "woodrail.game.stickers.seen.v1";
 
-export function saveStickersSeen(ids: readonly string[]): void {
-  if (savesLocked("game")) return;
-  try {
-    localStorage.setItem(STICKERS_SEEN_KEY, JSON.stringify(ids));
-  } catch {
-    // storage unavailable: the dot shows again next time
-  }
-}
-
-export function loadStickersSeen(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(STICKERS_SEEN_KEY) ?? "[]");
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
+// (Storage unavailable: the dot shows again next time.)
+export const saveStickersSeen = (ids: readonly string[]): void => saveIds(STICKERS_SEEN_KEY, ids);
+export const loadStickersSeen = (): string[] => loadIds(STICKERS_SEEN_KEY);
 
 /** Game mode's feature tips (src/game/feature-tips.ts): those done (used or tapped away) and those toasted. This device only. */
 const TIPS_KEY = "woodrail.game.tips.v1";
