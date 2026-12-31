@@ -142,6 +142,16 @@ export class TitleScreen {
     this.root.hidden = true;
   }
 
+  /** "Load with a code" couldn't fetch the code entry (offline, or an old tab): said in the title's foot, a tap to reload. */
+  loadCloudFailed(reload: () => void): void {
+    const foot = this.root.querySelector<HTMLElement>(".title-foot")!;
+    if (foot.querySelector(".title-cloud-failed")) return;
+    const say = button(tr("Couldn't fetch that part of the game. Tap here to reload."), "", "title-cloud title-cloud-failed", reload);
+    say.setAttribute("role", "alert");
+    foot.append(say);
+    foot.classList.add("noted");
+  }
+
   /**
    * The railways in the cloud to offer (`titleOffers`, newest first): the newest of each mode on its card, as
    * "☁ Continue from cloud" and what it is and when it was saved. One saved by a newer game is shown, but can't be

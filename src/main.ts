@@ -844,6 +844,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grand?.clearSiting();
     game.setWorld(world);
     water?.reset();
+    secondTick.reset();
     // (A History sheet was the old map's train's or boat's.)
     historySheet.now?.close();
     shownDelivered = new Map();
@@ -1060,10 +1061,15 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
                 elsewhere: () => saving.elsewhere(true),
                 where: cloudWhere,
               }),
-            lazyFailed,
+            (e) => {
+              lazyFailed(e);
+              // (The toast isn't seen over the title: said there, or the button did nothing at all.)
+              title.loadCloudFailed(() => location.reload());
+            },
           );
           titleCloud.use((card) => {
             title.root.classList.add("cloud-open");
+            title.root.querySelector(".title-cloud-failed")?.remove();
             card.showEntry(() => title.root.classList.remove("cloud-open"));
           });
         };
@@ -1643,7 +1649,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   });
   function passengersOn(): void {
     peopleClock.clear();
-    secondTick.reset();
     harbourTrade.reset();
     counters.reset(game.economy);
     applyCranes(game.economy, progress);
@@ -1679,6 +1684,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const secondTick = new SecondTick({
     ...ctx,
     playing: () => playing,
+    movingGroup: () => interaction.movingGroup,
     goal: () => goals.current(),
     deliveryVans,
     buses,

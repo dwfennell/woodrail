@@ -2644,6 +2644,11 @@ export class Interaction {
     if (this.mode.kind === "drag-piece") this.updateDrag(this.lastX, this.lastY);
   }
 
+  /** Is a picked group of track in the hand? Its pieces lie on the map where it's held, not yet put down there. */
+  get movingGroup(): boolean {
+    return this.mode.kind === "drag-group";
+  }
+
   /** True while a press or drag is in progress (undo/redo must wait). */
   get busy(): boolean {
     return this.mode.kind !== "idle";

@@ -3505,14 +3505,12 @@ export class Economy {
     this.stalls.prune();
     for (const id of this.services.keys()) if (!this.sim.getTrain(id)) this.services.delete(id);
     // (And what else is kept by train, engine or car. Train ids change with every pick-up, coupling and turn, so
-    // `passes` grew by one for each over a long session. An engine gone takes its overhauls with it, as a save has it:
-    // left here, its grades went on raising the next overhaul's price till a reload.)
+    // `passes` grew by one for each over a long session. Not what a car keeps in the player's hand, off the map with its
+    // id: its overhauls (`overhaulsDone` counts the engines on the map) and where its goods came from. A town grown while
+    // a train was carried would have lost it its overhauls for good.)
     for (const id of this.passes.keys()) if (!this.sim.getTrain(id)) this.passes.delete(id);
     for (const id of this.trackOf.keys()) if (!this.sim.findCar(id)) this.trackOf.delete(id);
     for (const id of this.full.keys()) if (!this.sim.findCar(id)) this.full.delete(id);
-    for (const id of this.stockFrom.keys()) if (!this.sim.findCar(id)) this.stockFrom.delete(id);
-    for (const id of this.landedFrom.keys()) if (!this.sim.findCar(id)) this.landedFrom.delete(id);
-    for (const id of this.overhauls.keys()) if (!this.sim.findCar(id)) this.overhauls.delete(id);
     this.kitStops.prune();
     // (Points laid take the way they lie as their default; points taken up lose theirs.)
     this.router.laid();

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_SHEDS } from "../economy";
 import { FakeDocument } from "../ui/fake-dom";
 import { WorkshopPanel } from "../ui/workshop-panel";
 import { Crafting } from "./crafting";
 import { DepotCardsController, type DepotCardsHost } from "./depot-cards-controller";
+import { SHED_PRICE } from "./harbours";
 import { Progress } from "./progress";
 import { buildStarterWorld } from "./world";
 
@@ -32,7 +34,7 @@ function openWorkshop() {
   };
   const cards = new DepotCardsController(host as unknown as DepotCardsHost);
   const counted = vi.spyOn(progress, "available");
-  return { cards, counted, interaction, shop, other, box };
+  return { cards, counted, interaction, shop, other, box, progress, host };
 }
 
 describe("the workshop's card while it's open", () => {
@@ -65,6 +67,30 @@ describe("the workshop's card while it's open", () => {
 
 describe("a harbour's card while it's open", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("its last dock shed is built once, however quick a second tap, and the button goes at once", () => {
+    const { cards, progress, host, shop } = openWorkshop();
+    Object.assign(shop, { role: "harbour", sheds: MAX_SHEDS - 1 });
+    progress.learned.add("dock-sheds");
+    progress.coins = 500;
+    const box = document.createElement("div");
+    Object.assign(host, {
+      hud: { depotExtra: box, setCoins: () => {}, toast: () => {} },
+      harbourTrade: { describe: () => "", full: () => false, ordered: () => ({}), lastDelivery: () => null },
+      audio: { news: () => {} },
+      scheduleSave: () => {},
+    });
+    Object.assign(host.game, { layout: host.game.world.layout, depotView: { redrawYards: () => {} }, invalidate: () => {} });
+    Object.assign(host.interaction, { refreshDepotCard: () => {} });
+    cards.showHarbour();
+    const build = () => [...box.children].find((e) => (e as HTMLElement).className === "chip text") as HTMLElement | undefined;
+    const button = build() as unknown as { fire(type: string): void };
+    expect(button).toBeDefined();
+    button.fire("click");
+    expect(build()).toBeUndefined();
+    button.fire("click");
+    expect([shop.sheds, progress.coins]).toEqual([MAX_SHEDS, 500 - SHED_PRICE]);
+  });
 
   it("is worked out once for eight frames, at once for another harbour, and again a quarter of a second on", () => {
     const { cards, interaction, shop, other } = openWorkshop();

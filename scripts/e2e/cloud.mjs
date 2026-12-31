@@ -371,9 +371,28 @@ suite.add(
     // 2b. E: a new device, from the title screen's "Load with a code" (by taps): Cancel goes back to the title; the code
     // and Load start the game on A's railway.
     const ep = await open();
-    await ep.goto(GAME);
-    await ep.waitForFunction(() => !!window.woodrail && window.woodrail.title.shown && !window.woodrail.title.root.classList.contains("placing") && !!document.querySelector(".title-cloud"), null, { timeout: 180000 });
+    const titleUp = async () => {
+      await ep.goto(GAME);
+      await ep.waitForFunction(() => !!window.woodrail && window.woodrail.title.shown && !window.woodrail.title.root.classList.contains("placing") && !!document.querySelector(".title-cloud"), null, { timeout: 180000 });
+    };
     const tapEl = (sel) => tapOn(ep, ep, sel);
+    // (First with the code entry's own code out of reach: the title says so itself, as a toast isn't seen over it.)
+    const noCard = (route) => route.abort();
+    await ep.route(/cloud-card/, noCard);
+    await titleUp();
+    await tapEl(".title-cloud");
+    await ep.waitForSelector(".title-cloud-failed", { timeout: 15000 }).catch(() => null);
+    const failed = await ep.evaluate(() => {
+      const b = document.querySelector(".title-cloud-failed");
+      const q = b?.getBoundingClientRect();
+      return { text: b?.textContent ?? "", h: q?.height ?? 0, inside: !!q && q.top >= 0 && q.bottom <= innerHeight && q.left >= 0 && q.right <= innerWidth };
+    });
+    check("title: Load with a code out of reach (offline) says so there, with a tap to reload", /Tap here to reload/.test(failed.text) && failed.h >= 44 && failed.inside, JSON.stringify(failed));
+    await e2e.shot(ep, "title-code-out-of-reach").catch(() => {});
+    await ep.unroute(/cloud-card/, noCard);
+    // (What that failure logs is this step's own doing: those lines only, and only the ones there by now.)
+    for (let k = errors.length - 1; k >= 0; k--) if (/cloud-card/.test(errors[k]) && /fetch/i.test(errors[k])) errors.splice(k, 1);
+    await titleUp();
     const link = await ep.evaluate(() => {
       const q = document.querySelector(".title-cloud").getBoundingClientRect();
       return { text: document.querySelector(".title-cloud").textContent, h: q.height, inside: q.left >= 0 && q.right <= innerWidth };

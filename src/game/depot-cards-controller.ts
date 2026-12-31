@@ -614,6 +614,7 @@ export class DepotCardsController {
     build.textContent = tr("Build a dock shed: room for {cap} more of each good ({coins} coins)", { cap: SHED_CAP, coins: SHED_PRICE });
     build.addEventListener("click", () => {
       const curProgress = this.host.progress();
+      if (d.sheds >= MAX_SHEDS) return;
       if (curProgress.coins < SHED_PRICE) {
         hud.toast(tr("A dock shed costs {price} coins: you have {coins}", { price: SHED_PRICE, coins: curProgress.coins }), false, 3200);
         return;
@@ -626,6 +627,8 @@ export class DepotCardsController {
       audio.news("done");
       this.harbourShown = "";
       interaction.refreshDepotCard();
+      // (At once, not at the card's next look a moment later: a second quick tap on the last shed bought a fourth.)
+      this.showHarbour();
       this.host.scheduleSave();
     });
     box.append(build);
