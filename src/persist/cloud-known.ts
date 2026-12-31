@@ -192,6 +192,18 @@ export function railwaySize(desc: string): string {
 /** A short description of a mode's railway from its keys as stored (its autosave first): "42 pieces". */
 export function describeRailway(save: string | null | undefined): string | undefined {
   if (!save) return undefined;
+  // (Asked after every upload, every 60 s on a running Game map though only its progress went up: the same save as
+  // last time is not parsed again, whole, on the main thread, to count its pieces.)
+  if (save === described?.save) return described.desc;
+  const desc = describe(save);
+  described = { save, desc };
+  return desc;
+}
+
+/** `describeRailway`'s last save and its answer. */
+let described: { save: string; desc: string | undefined } | null = null;
+
+function describe(save: string): string | undefined {
   try {
     const d = JSON.parse(save) as { pieces?: unknown[] };
     if (!Array.isArray(d.pieces)) return undefined;
