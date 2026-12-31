@@ -480,7 +480,7 @@ export class Economy {
    * Grand projects started on this map (Game mode, game/grand.ts), by project id: the city it's in, its stages done,
    * the goods its stage under way has had, its site's prop. Saved (`grandPlans`).
    */
-  readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number; big?: boolean }>();
+  readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number }>();
   /**
    * Town id → goods counted toward its growth that no train brought: the Great Exhibition's gift (game/grand.ts), and
    * what a town was short of its level when a fair's or royal visit's smile ran out (`keepLevel`, game/town-life.ts). Saved.

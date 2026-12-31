@@ -247,7 +247,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
    and stops under the top bar: taller, it scrolls as one (no list scrolling inside it), its head kept (below). */
 .card { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--tray-room, 156px) + 8px); max-height: calc(100dvh - var(--tray-room, 156px) - 8px - max(10px, env(safe-area-inset-top)) - 62px); overflow-y: auto; overscroll-behavior: contain; background: var(--wood-panel); color: var(--wood-ink); border-radius: 12px; box-shadow: var(--wood-panel-edge), var(--board-drop); padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px; align-items: center; min-width: 250px; }
 .card-title { font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.02em; line-height: 1.15; color: var(--wood-ink); }
-.card-row, .lever-row { display: flex; gap: 8px; }
+.card-row { display: flex; gap: 8px; }
 .card-hint { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); text-align: center; margin-top: -6px; max-width: 300px; }
 /* A landing's or yard's own rows (water-controls.ts): stacked with room, each line clear of the buttons around it. */
 .landing-boats { display: flex; flex-direction: column; align-items: center; gap: 10px; }
@@ -1797,10 +1797,6 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
   .bp-node.fresh::before { display: none; }
   .bp-link.fresh { stroke-dashoffset: 0; }
 }
-.icon-btn-alert { position: relative; }
-.icon-btn-alert::after { content: ""; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: #c8442f; box-shadow: 0 0 0 2px #fbf3e4; animation: alert-pulse 1.2s ease-in-out infinite; }
-@keyframes alert-pulse { 50% { transform: scale(1.3); } }
-@media (prefers-reduced-motion: reduce) { .icon-btn-alert::after { animation: none; } }
 /* Game mode's coins, by the logo: a stack of toy coins and the count. */
 .coins { display: inline-flex; align-items: center; gap: 5px; font-family: var(--display); font-size: 17px; font-weight: 400; line-height: 1; color: var(--wood-ink); font-variant-numeric: tabular-nums; padding: 2px 4px; }
 .coins i { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffe08a, #e2a12b 70%); box-shadow: inset 0 0 0 2px #c98a1c, 0 2px 0 #b07a1a; }
@@ -1977,11 +1973,8 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
 /* Editing: no panel (the card is the line's), the hint in plain words a line under the stops, then Take off line and
    Done at the foot. */
 .route-plan-hint { font-size: 14px; font-weight: 700; line-height: 19px; color: var(--ink-soft); }
-.route-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
-.route-foot .route-plan.on { margin-left: auto; min-width: 112px; }
 /* (A card taller than its room scrolls: Done and Take off line stay pinned at its foot, in reach, as a ruin's Restore
    does.) */
-.route-foot .route-leave:not(.asking) { background: var(--mottle); color: var(--stamp-red); box-shadow: inset 0 0 0 2.5px var(--stamp-red); }
 .route-stops { display: flex; flex-wrap: nowrap; gap: 4px; position: relative; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .route-stops::-webkit-scrollbar { display: none; }
 /* The line's colour is the stop number's lacquer ring (filled on the next stop), not a stripe down the side (audit F11). */
@@ -2016,8 +2009,6 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
 .route-stops > .route-insert { flex: 0 0 46px; width: 46px; min-width: 46px; height: 46px; min-height: 46px; box-sizing: border-box; margin: -6px -13px 0; padding: 0; border: 0; background: transparent; box-shadow: none; position: relative; z-index: 1; align-self: flex-start; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 /* (The line runs on through it, at the chips' line's height, to the next stop.) */
 .route-stops > .route-insert:not(.last)::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 20px; height: 6px; background: var(--line, #888); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
-.route-insert-peg { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--maple); color: var(--wood-ink); font-family: var(--display); font-size: 15px; line-height: 1; box-shadow: inset 0 0 0 2px var(--wood-ink), 0 1px 1px rgba(40, 22, 6, 0.35); }
-.route-insert.last .route-insert-peg { box-shadow: none; outline: 2px dashed var(--wood-ink); outline-offset: -2px; }
 .route-chip.next { font-weight: 800; }
 /* The stop's number, in a ring of the line's colour; the stop the train's heading for has it filled (audit F7). */
 .route-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 4px; margin-right: 5px; border-radius: 999px; font-size: 12px; font-weight: 900; line-height: 1; vertical-align: -4px; box-shadow: inset 0 0 0 2px var(--line, #888); }
@@ -2032,25 +2023,12 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
 .route-chip.lost { opacity: 0.7; text-decoration: line-through; }
 .route-chip.picked { outline: 2px solid #3a2a1c; outline-offset: 1px; }
 /* Only drop or Only pick up, on the chip beside its name (audit F2: the chip looked the same as one that does both). */
-.route-intent { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 999px; font-size: 11.5px; font-weight: 800; line-height: 1.5; background: rgba(58, 42, 28, 0.12); color: #3a2a1c; vertical-align: 1px; }
 /* What a picked stop does: three choices side by side, the one it does pressed (green, as a toggle that's on). */
-.route-modes { display: flex; gap: 4px; }
-.route-modes .route-mode { flex: 1 1 0; min-width: 0; min-height: 44px; height: auto; padding: 4px 6px; white-space: normal; line-height: 1.15; font-size: 13px; text-align: center; }
-.route-modes .route-mode.on { background: linear-gradient(180deg, var(--go-green-light), var(--go-green)); color: var(--go-green-ink); box-shadow: inset 0 1px 0 #fff8, inset 0 -3px 0 rgba(20, 60, 20, 0.3); }
 /* A via point (passed, not stopped at): a lighter chip, "via" and the line's dot. */
 .route-chip.route-via { border-left: none; background: rgba(255, 255, 255, 0.55); box-shadow: inset 0 0 0 2px var(--line, #888); font-weight: 700; font-size: 13px; padding-inline: 8px; display: inline-flex; align-items: center; }
-.route-via-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--line, #888); box-shadow: inset 0 0 0 3px #fff, 0 0 0 1px var(--line, #888); }
-.route-via-what { align-self: center; white-space: nowrap; }
 /* Planning: "+ via", after the last stop (audit F6): dashed, as something to add; pressed while it waits for a track tap. */
-.route-chip.route-add-via { border-left: none; background: transparent; box-shadow: none; outline: 2px dashed var(--line, #888); outline-offset: -4px; font-weight: 800; font-size: 13px; padding-inline: 10px; }
-.route-chip.route-add-via.on { background: rgba(255, 255, 255, 0.7); outline-style: solid; }
-.route-tools { display: flex; gap: 4px; }
-.route-tools .route-action { flex: 1 0 auto; }
-.route-tools button { white-space: nowrap; padding-inline: 10px; }
-.route-tools .route-move, .route-tools .route-remove { min-width: 44px; min-height: 44px; }
 /* Planning a route: the map wants the room, and the tray goes (the engine card is hidden by LineSheet below). */
 .planning .tray, .planning .tray-draw, .planning .tray-orient { display: none; }
-.route-tools { flex-wrap: wrap; }
 .route-wait.on { background: linear-gradient(180deg, var(--go-green-light), var(--go-green)); color: var(--go-green-ink); }
 .route-chip[data-wait]::before { content: "⏳ "; }
 .route-warn { font-size: 0.85em; color: var(--warn-ink); font-weight: 700; }
@@ -2073,8 +2051,6 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
 .route-stops.dragging .route-chip:not(.lifted) { opacity: 0.8; }
 /* (No faded ends while dragging: the bar and the chip show right to the strip's edge.) */
 .route-stops.dragging { mask-image: none; -webkit-mask-image: none; }
-.route-drop-mark { position: absolute; top: 2px; bottom: 4px; width: 4px; border-radius: 2px; background: var(--ink, #3a2a1c); box-shadow: 0 0 0 1.5px #fff8; pointer-events: none; z-index: 3; }
-.route-drop-mark.blocked { background: repeating-linear-gradient(180deg, var(--warn-ink) 0 5px, transparent 5px 8px); }
 .route-chip.dropped { animation: stop-dropped 0.45s ease-out; }
 @keyframes stop-dropped { 0% { transform: scale(1.1); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .route-chip.dropped { animation: none; } }
@@ -2147,7 +2123,6 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
 .route-riders { white-space: nowrap; flex: 0 0 auto; }
 /* A long name ends in "…" rather than wrapping the card's head. */
 .route-line-edit { margin-left: 2px; font-size: 13px; color: var(--ink-soft); flex: 0 0 auto; }
-.route-place-num { font-weight: 600; color: var(--ink-muted); }
 /* A route on a train's or a boat's card, drawn as the Lines list and the line sheet draw it: a rail in the line's colour with a
    column per stop: its number a maple peg on the rail (painted in the line's colour where the train's heading), its
    name under it ("only ⬇" stamped beside it), then what's loaded and dropped there. The whole column is the stop's
@@ -2174,9 +2149,7 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
   border-radius: 50%; font-family: var(--display); font-size: 14px; font-weight: 400; line-height: 1; vertical-align: 0; color: var(--wood-ink); background: var(--maple); box-shadow: inset 0 0 0 2.5px var(--wood-ink), 0 2px 1px rgba(40, 22, 6, 0.35); text-shadow: none; }
 .route-stops > .route-chip.next .route-num { color: #fff; background: var(--sheen), var(--line, #888); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 2px 1px rgba(40, 22, 6, 0.35); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6); }
 .route-stops > .route-chip.next { font-weight: 400; }
-.route-stops > .route-chip .route-place-num { margin-left: 4px; font-family: var(--display); font-weight: 400; color: var(--wood-ink-soft); }
 /* "only ⬇": stamped beside the name */
-.route-stops > .route-chip .route-intent { vertical-align: 1px; display: inline-flex; align-items: center; height: 17px; margin-left: 5px; padding: 0 4px; border-radius: 3px; background: var(--mottle); box-shadow: inset 0 0 0 1.2px rgba(90, 58, 26, 0.6); font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 11px; font-weight: 800; line-height: 1; color: var(--stamp-brown); }
 /* what's loaded and dropped: its own line, centred */
 .route-stops > .route-chip .route-goods { display: block; margin-top: 3px; font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 13px; font-weight: 700; line-height: 1.2; opacity: 1; color: var(--wood-ink-soft); }
 /* waiting to fill: an hourglass on the peg, not before the column */
@@ -2186,12 +2159,11 @@ html:not([lang="en"]) :is(.bp-fact, .bp-full-cost) > b { width: auto; min-width:
 .route-stops > .route-chip.lifted { background: var(--maple); box-shadow: var(--tile-face), 0 8px 8px -3px rgba(40, 22, 6, 0.45); outline: none; }
 /* a via point: a small ring on the rail, its words under it */
 .route-stops > .route-chip.route-via { display: flex; flex: 0 0 auto; min-width: 52px; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 6px; padding-top: 10px; font-family: "Woodrail Icons", "Nunito", sans-serif; font-weight: 700; font-size: 12px; color: var(--wood-ink-soft); }
-.route-stops > .route-chip.route-via .route-via-dot { order: -1; position: relative; z-index: 1; width: 14px; height: 14px; background: var(--maple); box-shadow: inset 0 0 0 3px var(--line, #888); }
 /* (its Stop, as the train's: red lacquer, the mark and the word on one centre line) */
 .boat-actions .chip.going { display: inline-flex; align-items: center; gap: 8px; line-height: 1; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; background: var(--sheen), var(--red); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--red-cut), var(--block-drop); }
 .route-line-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .route-head .route-plan, .route-head .route-leave { flex: 0 0 auto; }
-.route-leave.asking, .goals-new.asking { background: var(--warn-ink); color: #fff; }
+.route-leave.asking { background: var(--warn-ink); color: #fff; }
 .route-join-line:disabled { opacity: 0.45; }
 .route-riders { font-weight: 700; color: var(--ink-soft); }
 .route-head .route-leave { padding-inline: 10px; }
