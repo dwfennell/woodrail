@@ -456,6 +456,9 @@ export class Router {
    */
   laid(): void {
     const layout = this.host.layout;
+    // (Asked as the economy prunes, a train gone or the track changed: what's kept of trains no longer there goes too.
+    // Their ids change with every pick-up, coupling and turn, and it kept an entry for each ever seen.)
+    this.underCache.prune((id) => !!this.host.sim.getTrain(id));
     if (this.laidAt === layout.piecesVersion) return;
     this.laidAt = layout.piecesVersion;
     for (const id of this.defaults.keys()) if (!layout.getPiece(id)) this.defaults.delete(id);
