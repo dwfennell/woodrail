@@ -9,3 +9,4 @@ export const loadPaintSheet = () => import("./paint-sheet");
 export const loadCreditsSheet = () => import("./credits-sheet");
 export const loadStatsCard = () => import("./stats-card");
 export const loadFeedbackSheet = () => import("./feedback-sheet");
+export const loadCloudCard = () => import("./cloud-card");
