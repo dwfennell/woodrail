@@ -210,8 +210,17 @@ suite.add("sheet", async () => {
   await tap(p, ".new-game-step", "Mountainous");
   // (Some game years into the old one.)
   await p.evaluate(() => (window.woodrail.simSeconds = 50000));
+  // (And Tunnels and Roads learned in it: the handle's `learn`, a shortcut for the research, which isn't what's checked.)
+  await p.evaluate(() => (window.woodrail.learn("tunnels"), window.woodrail.learn("roads")));
+  const learnedOld = await p.evaluate(() => ({ tunnels: window.woodrail.tunnels, roadsTab: !!document.querySelector('.tab[data-tab="roads"]') }));
+  check("(the old game has Tunnels and its Roads tab)", learnedOld.tunnels && learnedOld.roadsTab, JSON.stringify(learnedOld));
   await tap(p, ".new-game-start");
   await p.waitForFunction(() => window.woodrail.landscape.hills === "mountains", null, { timeout: 120000 });
+  const fresh = await p.evaluate(() => {
+    const w = window.woodrail;
+    return { tunnels: w.tunnels, roadsTab: !!document.querySelector('.tab[data-tab="roads"]'), learned: [...w.progress().learned].filter((t) => t === "tunnels" || t === "roads"), roads: w.progress().roads };
+  });
+  check("…none of the old game's research with it: no tunnels, no Roads tab", !fresh.tunnels && !fresh.roadsTab && fresh.learned.length === 0, JSON.stringify(fresh));
   const clock = await p.evaluate(() => window.woodrail.simSeconds);
   check("…its calendar starts afresh, not on the old game's date", clock < 5000, `${clock} s`);
   await settle(p);

@@ -792,6 +792,11 @@ export class Game {
   /** Goes up whenever the track changes (or a new world is shown), for caches keyed by it (the whistle posts' near track). */
   trackVersion = 0;
 
+  /** Are tunnels on (`setTunnels`)? */
+  get tunnels(): boolean {
+    return tunnelsOn();
+  }
+
   /** Tunnels on or off (learned in Game mode, always in Sandbox): their rules, and the tunnels drawn again. */
   setTunnels(on: boolean): void {
     if (tunnelsOn() === on) return;

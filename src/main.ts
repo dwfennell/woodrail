@@ -2071,11 +2071,25 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     goalsPanel.reset();
   }
 
+  /**
+   * Game mode, in play: the progress was replaced whole (☰ New game, another device's merged in). What `enter` sets
+   * from it for a railway opened from the title, set again: tunnels as learned, the tray's tabs, counts and locks.
+   * (Without it the last game's Tunnels and Roads tab stayed till a reload.)
+   */
+  function progressReplaced(): void {
+    game.setTunnels(progress.learned.has("tunnels"));
+    hud.refreshTabs();
+    hud.refreshTrayBadges();
+  }
+
   /** Game mode, in play: start again on the starter map with no goals done, with these hills (the new-game sheet's). */
   function newGame(choices: NewGameChoices, seed: number): void {
     resetGoals();
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
+    // (The lanes the new map came with are yours, as `enter` says of a game opened from the title.)
+    progress.coverRoads(roadsOnMap(game.landscape.grid));
+    progressReplaced();
     // (Its calendar starts afresh, as from the title.)
     restoreSession("game", false);
     saving.nameNewGame();
@@ -2501,7 +2515,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       stickersOpen = false;
       syncLandmarks();
       hud.setCoins(progress.coins);
-      hud.refreshTrayBadges();
+      progressReplaced();
       refreshBoard();
       refreshPill();
       checkGoals(false);
