@@ -106,8 +106,9 @@ for (const [key, b] of Object.entries(budgets.budgets)) {
     verdict = "skipped: software WebGL (held by the js budgets)";
     skipped++;
   } else if (typeof v !== "number") {
-    verdict = run.maps[key.split(".")[0]]?.failed ? "FAIL (map failed)" : "missing";
-    if (verdict.startsWith("FAIL")) failed++;
+    // (A measure the run didn't make is a budget nothing holds: a rename in run.mjs, a profile that never attached.)
+    verdict = run.maps[key.split(".")[0]]?.failed ? "FAIL (map failed)" : "FAIL (not measured)";
+    failed++;
   } else if (v > limit) {
     verdict = "FAIL";
     failed++;
