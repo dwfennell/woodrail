@@ -234,8 +234,8 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.royalVisits.size > 0 ? { royalVisits: [...world.economy.royalVisits].map(([townId, v]) => [townId, v.left, v.year] as [number, number, number]) } : {}),
     // (Only engines still on the map: one put away takes its grade with it.)
     ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
-    ...(world.economy.gluts.size > 0 ? { gluts: [...world.economy.gluts].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
-    ...(world.economy.imports.size > 0 ? { imports: [...world.economy.imports].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
+    ...harbourBags("gluts", world.economy.gluts, renumbered),
+    ...harbourBags("imports", world.economy.imports, renumbered),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.specialties.size > 0 ? { specialties: [...world.economy.specialties].map(([townId, s]) => [townId, s.id, s.from] as [number, string, number]) } : {}),
@@ -250,6 +250,17 @@ export function serializeWorld(world: World): SaveData {
 
 /** A log for the save, or nothing (none yet). */
 const logOf = (h: ReturnType<typeof saveLog>): { history?: NonNullable<ReturnType<typeof saveLog>> } => (h ? { history: h } : {});
+
+/**
+ * A harbour's market or standing order by depot, the depots renumbered as the save numbers them (one no longer on the
+ * map is left out). They were saved under the live ids: with an earlier industry taken up since, a reload gave the
+ * order to the next depot along, or dropped it.
+ */
+function harbourBags<K extends "gluts" | "imports">(key: K, bags: ReadonlyMap<number, Readonly<Record<string, number | undefined>>>, renumbered: ReadonlyMap<number, number>): { [P in K]?: [number, Record<string, number>][] } {
+  const out: [number, Record<string, number>][] = [];
+  for (const [depotId, bag] of bags) if (renumbered.has(depotId)) out.push([renumbered.get(depotId)!, { ...bag } as Record<string, number>]);
+  return (out.length > 0 ? { [key]: out } : {}) as { [P in K]?: [number, Record<string, number>][] };
+}
 
 /** Where a car's load or its riders came aboard (depots renumbered), or nothing. */
 function sinceOf(world: World, carId: number, goods: number, riders: number, renumbered: ReadonlyMap<number, number>): { since?: [number, number][] } {
