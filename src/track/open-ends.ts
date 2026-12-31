@@ -45,6 +45,8 @@ const UNDER = TRACK_WIDTH / 2 - 1;
 const LOWER = RISER_HEIGHT / 2;
 /** Pieces further apart than this (pose to pose) can't reach each other. */
 const REACH = 600;
+/** `openEnds`' pieces within reach. */
+const near: number[] = [];
 
 /**
  * Which of a raised piece's end piers to leave out (`OPEN_START | OPEN_END`, 0 for none): those that would stand on
@@ -82,7 +84,10 @@ export function openEnds(layout: Layout, piece: At, levels: number, ignoreId: nu
   if (ends[0].length === 0 && ends[1].length === 0) return 0;
   let open = 0;
   const lowEnough = (e: number, h: number) => h <= decks[e] - LOWER && h >= ground - 2;
-  for (const id of layout.pieceIds()) {
+  // (Only the pieces within reach, from the layout's index, in the order a scan of every piece meets them: asked for
+  // every raised piece after each edit, a scan of them all was 52-98 ms an edit at 3000 pieces and 300 bridges.)
+  layout.queryPieces(piece.pose.x, piece.pose.z, REACH * Math.SQRT2, near);
+  for (const id of near) {
     if (open === (OPEN_START | OPEN_END)) break;
     if (id === ignoreId || layout.isLifted(id)) continue;
     const other = layout.getPiece(id)!;
