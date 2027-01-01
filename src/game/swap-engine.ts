@@ -2,6 +2,7 @@ import { msg, type Msg, say, tr, trn } from "../i18n";
 import type { Economy } from "../economy";
 import type { CarLook, Sim, Train } from "../sim";
 import { isRack, type Layout } from "../track";
+import { tradeBoxed } from "./engine-box";
 import { anEngine, ENGINES } from "./engines";
 import { speedWord } from "./train-summary";
 
@@ -37,7 +38,7 @@ export const SWAP_WHY: Record<SwapRefusal, Msg | null> = {
 export interface SwapWorld {
   readonly sim: Sim;
   readonly layout: Layout;
-  readonly economy: Pick<Economy, "breakdown">;
+  readonly economy: Pick<Economy, "breakdown" | "overhauls">;
 }
 
 /**
@@ -133,6 +134,7 @@ export function swapEngine(w: SwapWorld, carId: number, look: CarLook, rules: Sw
   if (swapRefusal(w, carId, look, rules) !== null) return null;
   const was = w.sim.lookOf(carId);
   w.sim.setLook(carId, look);
+  if (rules) tradeBoxed(w, look, was, rules.supply(look).free);
   return was;
 }
 

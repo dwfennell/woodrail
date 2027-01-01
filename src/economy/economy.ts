@@ -3511,6 +3511,7 @@ export class Economy {
     for (const id of this.passes.keys()) if (!this.sim.getTrain(id)) this.passes.delete(id);
     for (const id of this.trackOf.keys()) if (!this.sim.findCar(id)) this.trackOf.delete(id);
     for (const id of this.full.keys()) if (!this.sim.findCar(id)) this.full.delete(id);
+    for (const id of this.homeCalls.keys()) if (!this.sim.findCar(id)) this.homeCalls.delete(id);
     this.kitStops.prune();
     // (Points laid take the way they lie as their default; points taken up lose theirs.)
     this.router.laid();

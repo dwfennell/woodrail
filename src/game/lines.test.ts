@@ -271,6 +271,25 @@ describe("copying and reversing a line (the route UX audit, heuristic 7)", () =>
     expect(line.stops.map((s) => ({ d: s.depotId, via: s.via }))).toEqual([{ d: w.forest, via: undefined }, { d: w.mill, via: undefined }, { d: w.town, via: [42] }]);
   });
 
+  it("a train put away since the edit, its engine out of the box again: undoing doesn't put it back on the line, nor is it called home", () => {
+    const w = world();
+    const line = editLine(w.economy, w.engine, (s) => s.push({ depotId: w.forest, action: "auto" }, { depotId: w.mill, action: "drop" }))!;
+    const before = snapshotLines(w.economy);
+    line.name = "Coal line";
+    const after = snapshotLines(w.economy);
+    w.economy.homeCalls.set(w.engine, w.mill);
+    const train = w.economy.sim.findCar(w.engine)!.train;
+    const at = { ...train.bogies[0] };
+    w.economy.sim.removeTrain(train.id);
+    w.economy.sim.box(train.cars);
+    w.economy.prune();
+    expect(w.economy.homeCalls.size).toBe(0);
+    expect(w.economy.sim.addTrain(["engine"], at, [w.engine]).kind).toBe("placed");
+    restoreLines(w.economy, before, after);
+    expect(w.economy.lineIdOf.has(w.engine)).toBe(false);
+    expect(line.name).not.toBe("Coal line");
+  });
+
   it("copyLine: a new line in the next colour with the same stops (copies, not shared), run by the free train; undone, gone", () => {
     const w = world();
     const line = editLine(w.economy, w.engine, (s) => s.push({ depotId: w.forest, action: "pick", via: [7] }, { depotId: w.town, action: "drop", waitFill: true }))!;

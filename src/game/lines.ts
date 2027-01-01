@@ -457,7 +457,8 @@ export function sameLines(a: LinesSnapshot, b: LinesSnapshot): boolean {
  * Put the lines back as `to` has them (a route edit undone or redone): their stops, names and colours, which train
  * runs which. A train still where `from` (the state the edit left, or the undo before) had it on its line goes back to
  * where `to` had it (it heads where it did before the edit); one that has run on since keeps heading for its stop where
- * that's still on the line, else for the stop it comes to first. Trains no longer on the map are left out; a line no
+ * that's still on the line, else for the stop it comes to first. Trains no longer on the map are left out, and those put
+ * away since, though out of the box again (the edit left them on a line, and they're on none); a line no
  * train runs stays (but for a transient one).
  */
 export function restoreLines(economy: Economy, to: LinesSnapshot, from: LinesSnapshot): void {
@@ -471,7 +472,7 @@ export function restoreLines(economy: Economy, to: LinesSnapshot, from: LinesSna
     return n.line === f.line && n.heading === f.heading && n.at === f.at;
   };
   const still = new Map([...new Set([...now.keys(), ...to.runs.map((r) => r.engine)])].map((e) => [e, unmoved(e)]));
-  const onMap = (engine: number) => !!economy.sim.findCar(engine);
+  const onMap = (engine: number) => !!economy.sim.findCar(engine) && !(was.has(engine) && !now.has(engine));
   // The lines: each stop object as it was, in its place.
   for (const id of [...economy.lines.keys()]) if (!to.lines.some((l) => l.line.id === id)) economy.lines.delete(id);
   for (const l of to.lines) {
