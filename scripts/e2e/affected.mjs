@@ -250,7 +250,7 @@ export const RULES = [
 
   // Simulation and routing.
   ["src/sim/**", [TOUCH_TRAINS, TOUCH_ROUTES, "click:model-train,routes", "signals", "train-summary", "train-parts", "lift", "loop", "kits", "decks"]],
-  ["src/sim/engine-names.ts", ["engine-names"]],
+  [["src/sim/engine-names.ts", "src/game/engine-box.ts"], ["engine-names"]],
   // The sim's parts split out of sim.ts (src/sim/** above covers them too): its clock, read by all of it (sim.ts's own
   // suites); the decks, turntables' and transfer tables' turns and a lift's ride (the turntable taps, Lift and load).
   ["src/sim/clock.ts", ["rack", "tech-tree-5"]],

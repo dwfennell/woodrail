@@ -382,7 +382,10 @@ export class TrainHand {
     if (m.overTray) {
       if (m.origin) this.host.hud.toast(tr("Back in the box"));
       // (Off the map for good, as with Remove: off its line now, not at the next track edit.)
-      if (m.origin) g.economy.prune();
+      if (m.origin) {
+        g.sim.box(m.cars);
+        g.economy.prune();
+      }
       if (fresh) this.host.onTrayTrainDropped(false);
       this.host.changed();
       return;

@@ -492,7 +492,10 @@ export class Sim {
       world: bogies.map(() => createWorldSample()),
     };
     this.byId.set(train.id, train);
-    for (const car of train.cars) if (car.kind === "engine" && !this.names.has(car.id)) this.nameEngine(car.id);
+    for (const car of train.cars) {
+      if (car.kind === "engine" && !this.names.has(car.id)) this.nameEngine(car.id);
+      this.boxed.delete(car.id);
+    }
     // Put down straddling a switch on the road its points aren't set for (its front out along a branch, its back on
     // the trunk): the rest follow its road onto the switch, not the points, or the train splits across both roads.
     this.rememberStraddledSwitches(train);
@@ -627,10 +630,32 @@ export class Sim {
     this.liveriesVersion++;
   }
 
-  /** Give a new engine a name no other engine on the track has. */
+  /**
+   * Engines taken off the map into the toy box, by car id, the last one last. Each keeps its id, and so its look, name
+   * and livery here and its overhauls (`Economy.overhauls`): the next engine of its kind out of the box is it again
+   * (`outOfBox`, game/engine-box.ts). Out of the box as it's put down (`addTrain`). Saved.
+   */
+  readonly boxed = new Set<number>();
+
+  /** A train's cars taken off the map for good: its engines go in the box (`boxed`). */
+  box(cars: readonly { id?: number; kind: CarKind }[]): void {
+    for (const c of cars) if (c.kind === "engine" && c.id !== undefined) this.boxed.add(c.id);
+  }
+
+  /** An engine in the box as it was saved. */
+  boxSaved(carId: number, look: CarLook, name: string, livery: string): void {
+    this.boxed.add(carId);
+    this.setLook(carId, look);
+    const clean = cleanEngineName(name);
+    if (clean) this.names.set(carId, clean);
+    this.setLivery(carId, livery);
+  }
+
+  /** Give a new engine a name no other engine on the track, or in the box, has. */
   private nameEngine(carId: number): void {
     const taken = new Set<string>();
     for (const t of this.byId.values()) for (const c of t.cars) if (c.kind === "engine" && c.id !== carId && this.names.has(c.id)) taken.add(this.names.get(c.id)!);
+    for (const id of this.boxed) if (id !== carId && this.names.has(id)) taken.add(this.names.get(id)!);
     this.names.set(carId, pickEngineName(carId, taken));
     this.namesVersion++;
   }

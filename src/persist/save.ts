@@ -7,7 +7,7 @@ import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, I
 import type { GameMode } from "../game/modes";
 import { PropStore } from "../props/store";
 import { addTownProps, healTownSquares, repaintOldTowns, varyOldShops } from "../props/towns";
-import { CAR_LOOKS, Sim, trainKey } from "../sim";
+import { type CarLook, CAR_LOOKS, Sim, trainKey } from "../sim";
 import { loadLog, saveLog } from "../economy/history";
 import type { Bag } from "../economy/goods";
 import { canCarry, capAt, CARGO, CARGO_KINDS, Economy, LIFT_STACK, MAX_WAGON_CAPACITY, givesChoice, isStore, pilesOf, RECIPES, ANYWHERE, type BoatState, type Riders, type CargoKind, type DepotState, type RouteStopDef, type StoreMode } from "../economy";
@@ -232,8 +232,9 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.fairs.size > 0 ? { fairs: [...world.economy.fairs].map(([townId, f]) => [townId, f.left, f.year, [...f.props]] as [number, number, number, number[]]) } : {}),
     ...(world.economy.royalShed ? { royalShed: [world.economy.royalShed.name, world.economy.royalShed.line] as [string, number] } : {}),
     ...(world.economy.royalVisits.size > 0 ? { royalVisits: [...world.economy.royalVisits].map(([townId, v]) => [townId, v.left, v.year] as [number, number, number]) } : {}),
-    // (Only engines still on the map: one put away takes its grade with it.)
-    ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
+    ...boxedOf(world),
+    // (Engines on the map or in the box.)
+    ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => world.sim.boxed.has(carId) || !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
     ...harbourBags("gluts", world.economy.gluts, renumbered),
     ...harbourBags("imports", world.economy.imports, renumbered),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
@@ -273,6 +274,19 @@ function sinceOf(world: World, carId: number, goods: number, riders: number, ren
     if (s && renumbered.has(s.from)) out.push([renumbered.get(s.from)!, Math.round(s.at)]);
   }
   return out.length > 0 ? { since: out.slice(0, MAX_RIDERS) } : {};
+}
+
+/** Plain engines in the box a save keeps (the last put in): only their names are theirs. Overhauled or painted ones are all kept. */
+const PLAIN_BOXED = 60;
+
+/** The engines in the toy box, the last one last. */
+function boxedOf(world: World): Pick<SaveData, "boxed"> {
+  const { sim, economy } = world;
+  const all = [...sim.boxed];
+  const plain = all.filter((id) => !economy.overhauls.has(id) && !sim.liveryOf(id));
+  const gone = new Set(plain.slice(0, Math.max(0, plain.length - PLAIN_BOXED)));
+  const boxed = all.filter((id) => !gone.has(id)).map((id): [number, CarLook, string, string] => [id, sim.lookOf(id), sim.nameOf(id), sim.liveryOf(id)]);
+  return boxed.length > 0 ? { boxed } : {};
 }
 
 /** The yards' orders (renumbered as the depots are) and what the shipyards have built. */
@@ -716,6 +730,7 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   const used = new Set<number>();
   let top = 0;
   for (const t of save.trains) for (const c of t.cars) if (c.id !== undefined) top = Math.max(top, c.id);
+  for (const [id] of save.boxed ?? []) top = Math.max(top, id);
   sim.setIdCounters({ car: Math.max(save.ids?.car ?? 1, top + 1), train: save.ids?.train ?? 1 });
   for (const t of save.trains) {
     const lead = layout.getPiece(t.lead.pieceId);
@@ -784,6 +799,8 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
       }
     });
   }
+  // (Engines in the toy box, by ids no car on the map has.)
+  for (const [id, look, name, livery] of save.boxed ?? []) if (!sim.hasCar(id) && CAR_LOOKS.engine.includes(look)) sim.boxSaved(id, look, name, livery);
   for (const l of save.lines ?? []) if (l.toldFull && economy.lines.has(l.id)) economy.sections.markToldFull(l.id);
   economy.sections.restored();
   // (☰ Train dispatcher (beta), as the player set it: on, it steps in once a train is stuck.)

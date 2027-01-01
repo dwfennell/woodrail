@@ -53,10 +53,13 @@ export function trainInWorks(world: Pick<World, "economy">, train: Train): boole
   return false;
 }
 
-/** How many overhauls the engines on the map have had (every grade, those in the works too): one put away takes its own. */
+/**
+ * How many overhauls the player's engines have had (every grade, those in the works too), on the map or in the box: an
+ * engine put away keeps its own, so putting it away makes the next one no cheaper.
+ */
 export function overhaulsDone(world: Pick<World, "economy" | "sim">): number {
   let n = 0;
-  for (const [carId, r] of world.economy.overhauls) if (world.sim.findCar(carId)) n += r.grade;
+  for (const [carId, r] of world.economy.overhauls) if (world.sim.boxed.has(carId) || world.sim.findCar(carId)) n += r.grade;
   return n;
 }
 

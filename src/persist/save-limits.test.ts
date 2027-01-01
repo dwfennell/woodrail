@@ -149,6 +149,8 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.royalShed[0]": { reach: () => MAX_ENGINE_NAME * 2, why: "the Royal Train's name, kept while it's in its shed (game/royal.ts)" },
   "save.royalVisits[][1]": { reach: () => VISIT_SECONDS, why: "a royal visit's smile: its seconds left" },
   "save.royalVisits[][2]": { reach: () => VISIT_YEAR, why: "a royal visit's year: seconds till another" },
+  "save.boxed[][2]": { reach: () => 2 * MAX_ENGINE_NAME, why: "a boxed engine's name" },
+  "save.boxed[][3]": { reach: () => Math.max(longest(LIVERIES.map((l) => l.id)), longest(PAINT_COLOURS.flatMap((b) => PAINT_COLOURS.map((t) => ownLivery(b, t))))), why: "a boxed engine's livery" },
   "save.overhauls[][1]": { reach: () => GRADES.length, why: "an engine's overhaul grade (game/overhauls.ts)" },
   "save.overhauls[][2]": { reach: () => OVERHAUL_SECONDS, why: "an engine's seconds left in the works" },
   "save.specialties[][1]": { reach: () => longest(SPECIALTIES.map((s) => s.id)), why: "what a city is known for" },

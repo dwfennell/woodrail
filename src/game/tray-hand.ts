@@ -6,6 +6,7 @@ import { connectorRef, getPieceDef, isKit, normalizeAngle, WAIT_AHEAD, waitAhead
 import type { Hud, TrayItem } from "../ui/hud";
 import { trayKey } from "../ui/tray-catalogue";
 import { onwardEnds } from "./drop";
+import { idsFromBox } from "./engine-box";
 import type { Game } from "./game";
 import { COARSE_STEP, FINE_STEP, nextCoarse, nextFine } from "./headings";
 import { HOLD_LIFT, mirrors, TAP_REACH, whenIdle, type Mode, type Press } from "./interaction-types";
@@ -173,7 +174,7 @@ export class TrayHand {
       this.host.setMode(this.host.propHand.propDrag(item.asset, -1, e.pointerId, this.nextPropHeading(), null, { x: 0, z: 0 }));
     } else if (item.kind === "train") {
       // Ids now, so the train in the hand wears the colours it will have on the track.
-      const ids = this.host.game.sim.newCarIds(item.cars.length);
+      const ids = idsFromBox(this.host.game.world, item.cars, item.looks);
       const cars = item.cars.map((kind, i) => ({ kind, facing: 1 as const, lever: 0 as const, id: ids[i], look: item.looks?.[i] ?? ("classic" as const) }));
       this.host.setMode({ kind: "drag-train", pointerId: e.pointerId, cars, origin: null, ghost: this.host.trainHand.trainGhost(cars), target: null, overTray: true, motion: createPointerMotion(), facing: null });
     }
