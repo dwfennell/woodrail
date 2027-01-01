@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { SIM_HZ, type CarLook } from "../sim";
 import { appendPiece, connectorRef } from "../track";
+import { idsFromBox, tradeBoxed } from "./engine-box";
 import { attachEngines, load, topSpeed } from "./engines";
 import { createLine, joinLine, lineOf } from "./lines";
 import { swapChoices, swapEngine, swapRefusal, swappedWords, type SwapRules } from "./swap-engine";
@@ -46,6 +47,24 @@ const tick = (world: ReturnType<typeof trainOnALine>["world"], seconds: number) 
 };
 
 describe("swap engine", () => {
+  it("for the engine in the box: that one takes the kind that went in, its overhaul, paint and name still to be had; undone, as it was", () => {
+    const { world, engine } = trainOnALine();
+    const [boxed] = world.sim.newCarIds(1);
+    world.sim.boxSaved(boxed, "goods", "Bramble", "red");
+    world.economy.overhauls.set(boxed, { grade: 3, left: 0 });
+    // (One goods engine owned, in the box: none free once it's on the map.)
+    const one: SwapRules = { locked: () => null, supply: (look) => ({ free: look === "goods" && world.sim.lookOf(engine) !== "goods" ? 1 : 0, cost: "", short: null }) };
+    expect(swapEngine(world, engine, "goods", one)).toBe("tank");
+    expect(idsFromBox(world, ["engine"], ["tank"])).toEqual([boxed]);
+    world.sim.setLook(engine, "tank");
+    tradeBoxed(world, "tank", "goods", 0);
+    expect(idsFromBox(world, ["engine"], ["goods"])).toEqual([boxed]);
+    // (A plain goods engine spare beside it: the box is left alone.)
+    world.sim.setLook(engine, "goods");
+    tradeBoxed(world, "goods", "tank", 1);
+    expect(world.sim.lookOf(boxed)).toBe("goods");
+  });
+
   it("keeps the train's line, next stop, wagons, loads, name, paint and lever; runs as the new engine at once", () => {
     const { world, engine, line, wagons } = trainOnALine();
     const next = world.economy.routeOf(engine)!.next;

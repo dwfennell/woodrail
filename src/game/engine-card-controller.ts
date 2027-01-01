@@ -18,6 +18,7 @@ import { carriesOnText, CRANE_TEXT } from "./crane-text";
 import { craftNow, craftShort } from "./crafting";
 import { decoupleWords } from "./decouple-words";
 import { addTipped, emptyWords, type Tipped } from "./empty-words";
+import { tradeBoxed } from "./engine-box";
 import { blockerOf, engineView, trainState, type Blocker, type CantMove } from "./engine-status";
 import { cantMove, load as engineLoad, toppedUpLeft } from "./engines";
 import type { TipTracker } from "./feature-tips";
@@ -227,7 +228,11 @@ export class EngineCardController {
     if (make) hud.setCoins(progress.coins);
     hud.refreshTrayBadges();
     const put = (l: CarLook) => {
-      if (game.sim.findCar(carId)) game.sim.setLook(carId, l);
+      if (game.sim.findCar(carId)) {
+        const from = game.sim.lookOf(carId);
+        game.sim.setLook(carId, l);
+        if (rules && from !== l) tradeBoxed(game.world, l, from, rules.supply(l).free);
+      }
       hud.refreshTrayBadges();
       this.host.scheduleSave();
     };
