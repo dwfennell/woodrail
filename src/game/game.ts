@@ -1336,12 +1336,15 @@ export class Game {
     }
     const moved = this.cameraMoved();
     if (moved) this.onCameraMoved?.();
+    // (The player's boats, moved unseen: as below, but they're among the shadow pass's movers, so the still casters'
+    // depth is kept. A tug under way anywhere made every frame of a pan draw every caster again.)
+    const boatsUnseen = (moved || this.woken) && this.riverBoats.shadowsStale;
+    if (boatsUnseen) this.riverBoats.shadowsStale = false;
     if (moved || this.woken) {
       active = true;
       // A boat (or a harbour's derrick) moved unseen: its shadow may still be drawn where it was, now coming into view.
-      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale || this.depotView.shadowsStale || this.crossingsView.shadowsStale) {
+      if (this.boats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale || this.depotView.shadowsStale || this.crossingsView.shadowsStale) {
         this.boats.shadowsStale = false;
-        this.riverBoats.shadowsStale = false;
         this.ferriesView.shadowsStale = false;
         this.yardsView.shadowsStale = false;
         this.depotView.shadowsStale = false;
@@ -1401,7 +1404,7 @@ export class Game {
     this.trackView.setDetail(this.camera.position, pixelsHigh / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     // (Far tiles' track still to be merged, a frame's share at a time: another frame, till they are.)
     if (this.trackView.detailPending) this.redraw();
-    if (shadowsMoved || once || follow !== "kept" || culled || this.carvedUnseen || this.stationTouches.shadowsStale) this.renderer.shadowMap.needsUpdate = true;
+    if (shadowsMoved || boatsUnseen || once || follow !== "kept" || culled || this.carvedUnseen || this.stationTouches.shadowsStale) this.renderer.shadowMap.needsUpdate = true;
     // (Only the trains moved, the view panned, or parts came into view: the still casters' depth kept from the last
     // pass, moved with the shadow camera and with what's new drawn over it, the trains over that.)
     this.stage.shadowSplit.mode = stillsMoved || once || refit || this.carvedUnseen ? "all" : "movers";
