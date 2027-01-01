@@ -456,3 +456,11 @@ What's left, biggest first:
   their colours differ). A palette index per vertex and a colour per variant would keep one.
 - **The JS heap's copies**: three keeps every geometry's arrays after uploading them (raycasts, bounds, merging again).
   The merged scenery's could be let go once uploaded where nothing reads them again.
+
+## A pan with the boats sailing (2027-01-01)
+
+`node tools/perf/boat-pan.mjs --root <dir holding dist>`: the warehouse map running (run.mjs's pans are paused), its two
+tugs under way, 80 frames of a pan. A tug moved unseen marked every caster's shadow stale, so each frame of a pan drew
+them all: 80 of 80. The tugs are among the shadow pass's movers, so only those are drawn for them now: 13 of 80 (the
+renderer's JS 38 → 34 ms a frame, CPU ×4, one run each). Sea boats and ferries aren't movers: one sailing in view still
+draws every caster.
