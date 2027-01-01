@@ -3,7 +3,7 @@
 // its plates; a tap on it opens its card, titled with that name (not "Engine"); a tap on the title gives a little text
 // box (14 letters at most) and the name typed there is the engine's, on its card and its plates; and after a reload
 // (the game continued from its save) the engine's card still shows the new name. A name typed and then empty ground
-// tapped is kept too.
+// tapped is kept too. Removed by its card and an engine dragged out again, it's the same one: name, paint and overhaul.
 //
 // Usage: npm run e2e:engine-names [-- <out dir>]   (default out: e2e-out/engine-names)
 // Starts its own dev server (on 5397, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
@@ -230,6 +230,45 @@ if (line.pose) {
   check("a tap on it opens its card", await openCard());
   check("…titled Sir Toppington", (await cardTitle()) === "Sir Toppington", JSON.stringify(await cardTitle()));
   await shot("5-after-reload");
+
+  // 7. Removed by its card's Remove, then an engine dragged out of the box: it's that one again, its name, paint and
+  // overhaul with it, across a reload too. (Setup: painted and overhauled by hand; the paint shop's and the works' own
+  // taps are e2e:paint-picker's and e2e:overhauls'.)
+  const speed = () =>
+    p.evaluate(() => {
+      const w = window.woodrail;
+      const t = w.sim.getTrain(w.sim.trainIds()[0]);
+      return t ? { speed: w.sim.topSpeed(t), livery: w.sim.liveryOf(t.cars[0].id), grade: w.world.economy.overhauls.get(t.cars[0].id)?.grade ?? 0 } : null;
+    });
+  const plain = await speed();
+  await p.evaluate((id) => {
+    const w = window.woodrail;
+    w.sim.setLivery(id, "red");
+    w.world.economy.overhauls.set(id, { grade: 1, left: 0 });
+  }, back.id);
+  await tap(".engine-card .remove");
+  await settle();
+  check("Remove takes the engine off the map", (await engine()) === null);
+  await p.waitForTimeout(2500); // (saved)
+  await p.reload();
+  await enterGame();
+  await p.evaluate((pose) => {
+    const w = window.woodrail;
+    w.director.glideTo(new w.camera.position.constructor(pose.x, 0, pose.z), 500, { duration: 0.1 });
+  }, line.pose);
+  await p.waitForTimeout(800);
+  await tap(".tabs button", "Trains");
+  await p.waitForTimeout(1500);
+  await tap(".scroller .tray-item.tray-group", "Engines");
+  const again = await centre(".scroller .tray-item:not(.tray-group):not(.tray-back)", "Engine");
+  if (again) await drag(again, await onScreen(line.pose));
+  await settle();
+  const out = await engine();
+  const now = await speed();
+  check("an engine dragged out of the box is Sir Toppington again, on its plates too", out?.id === back.id && out.name === "Sir Toppington" && out.plate === "Sir Toppington", JSON.stringify(out));
+  check("…painted red, and Tuned: a tenth faster than it was", now?.livery === "red" && now.grade === 1 && Math.abs(now.speed - plain.speed * 1.1) < 1e-6, JSON.stringify({ plain, now }));
+  await openCard();
+  await shot("6-out-of-the-box");
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

@@ -198,6 +198,9 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   // `startOverhaul` makes them; the card's tap is overhauls.test.ts's).
   const engines = [...world.sim.trains()].flatMap((t) => t.cars.filter((c) => c.kind === "engine").map((c) => c.id));
   for (const id of engines) e.overhauls.set(id, { grade: GRADES.length, left: id === engines[engines.length - 1] ? OVERHAUL_SECONDS : 0 });
+  // An engine in the toy box, with the longest name, painted (harness shortcut: as the card's Remove leaves it).
+  const [boxed] = world.sim.newCarIds(1);
+  world.sim.boxSaved(boxed, "express", "🚂".repeat(MAX_ENGINE_NAME), "custom:ffffff:ffffff");
   // The Royal shed given, its train stored with the longest name and on a line; every town on its royal visit's first
   // second (harness shortcut: written as `toShed` and `visitTick` make them; the cards' taps are royal.test.ts's).
   e.royalShed = { name: "👑".repeat(MAX_ENGINE_NAME), line: l.id };
@@ -263,6 +266,8 @@ describe("a Game world at the game's maxima", () => {
     expect(data.specialties!.length).toBe(world.landscape.towns.length);
     expect(again.fairs).toEqual(data.fairs);
     expect(data.fairs!.length).toBe(world.landscape.towns.length);
+    expect(again.boxed).toEqual(data.boxed);
+    expect(data.boxed).toHaveLength(1);
     expect(again.overhauls).toEqual(data.overhauls);
     expect(data.overhauls!.length).toBeGreaterThan(0);
     // (What was put there is what was saved: the maxima themselves.)

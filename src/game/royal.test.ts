@@ -112,6 +112,7 @@ describe("the Royal shed", () => {
     expect(inShed(back, p)).toBe(true);
     const out = bringOut(back, p);
     expect(back.sim.nameOf(out)).toBe("Sovereign");
+    expect([out, back.sim.boxed.size]).toEqual([engine, 0]);
     expect(back.economy.lineIdOf.get(out)).toBe(line.id);
   });
 

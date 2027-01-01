@@ -242,6 +242,8 @@ describe("Breakdown crane", () => {
     expect(sim.findCar(stuckCar)).toBeUndefined();
     expect(sim.trainIds()).toHaveLength(1);
     expect(economy.breakdown.removed).toBe(1);
+    // (Its engine in the box as it was: the next one out is it.)
+    expect([...sim.boxed]).toEqual([stuckCar]);
   }, 60_000);
 
   it("with no crane, or one on a line, nothing is sent; a crane already beside the train works at once", () => {

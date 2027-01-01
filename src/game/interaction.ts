@@ -1939,6 +1939,7 @@ export class Interaction {
     const found = this.selectedCar === -1 ? undefined : this.game.sim.findCar(this.selectedCar);
     if (!found) return;
     this.game.sim.removeTrain(found.train.id);
+    this.game.sim.box(found.train.cars);
     // (Gone for good: off its line now, its cargo and route with it, not at the next track edit.)
     this.game.economy.prune();
     this.hud.hideCards();

@@ -191,6 +191,8 @@ export const saveSchema = z.object({
   royalShed: z.tuple([z.string().max(MAX_ENGINE_NAME * 4), z.number().int().min(-1)]).optional(),
   royalVisits: z.array(z.tuple([z.number().int().min(0), z.number().min(0).max(VISIT_SECONDS), z.number().min(0).max(VISIT_YEAR)])).optional(),
   overhauls: z.array(z.tuple([z.number().int().min(0), z.number().int().min(1).max(GRADES.length), z.number().min(0).max(OVERHAUL_SECONDS)])).optional(),
+  /** Engines in the toy box (`Sim.boxed`): car id, look, name ("" none), livery ("" none). Absent: none. */
+  boxed: z.array(z.tuple([z.number().int().positive(), z.enum(ALL_CAR_LOOKS as unknown as [CarLook, ...CarLook[]]), z.string().max(64), z.string().max(24)])).optional(),
   gluts: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().min(0).max(GLUT_MAX))])).optional(),
   /** Each harbour's standing order (game/harbours.ts): its depot id, and the goods every boat brings, at most a ship's load. Absent: none. */
   imports: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().int().min(0).max(SHIP_LOADS))])).optional(),

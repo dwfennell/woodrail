@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { ENGINE_SPEED } from "../sim";
 import { appendPiece, connectorRef } from "../track";
+import { idsFromBox } from "./engine-box";
 import { attachEngines, load, quickness, topSpeed } from "./engines";
 import {
   GRADES,
@@ -141,15 +142,39 @@ describe("engine overhauls", () => {
     expect(overhaulCoins(world, 0)).toBe(dear);
   });
 
-  it("an engine removed takes its grades off the next overhaul's price at once, as a reload would", () => {
+  it("an engine put away keeps its grades, paint and name for when it comes out again, and the next overhaul's price with them", () => {
     const { world, p, train, engine } = game();
     overhaul(world, p, engine);
     overhaul(world, p, engine);
-    expect(overhaulCoins(world, 0)).toBeGreaterThan(OVERHAUL_COINS[0]);
-    // (The card's Remove: the train off the map, then `prune`.)
+    const dear = overhaulCoins(world, 0);
+    expect(dear).toBeGreaterThan(OVERHAUL_COINS[0]);
+    world.sim.setName(engine, "Bramble");
+    world.sim.setLivery(engine, "red");
+    // (The card's Remove: the train off the map, its engine in the box, then `prune`.)
+    const at = { ...train.bogies[0] };
     world.sim.removeTrain(train.id);
+    world.sim.box(train.cars);
     world.economy.prune();
-    expect(overhaulCoins(world, 0)).toBe(OVERHAUL_COINS[0]);
-    expect(overhaulCoins(reload(world), 0)).toBe(OVERHAUL_COINS[0]);
+    for (const w of [world, reload(world)]) {
+      // (No cheaper for being put away: or the best engines would be boxed before each overhaul.)
+      expect(overhaulCoins(w, 0)).toBe(dear);
+      // Another kind out of the tray is a new engine; one of its kind is it again, once.
+      expect(idsFromBox(w, ["engine"], ["tank"])[0]).not.toBe(engine);
+      const ids = idsFromBox(w, ["engine", "hopper"]);
+      expect(ids[0]).toBe(engine);
+      expect(w.sim.addTrain(["engine", "hopper"], at, ids).kind).toBe("placed");
+      expect([w.sim.nameOf(engine), w.sim.liveryOf(engine), gradeOf(w, engine)]).toEqual(["Bramble", "red", 2]);
+      expect(idsFromBox(w, ["engine"])[0]).not.toBe(engine);
+      expect(overhaulCoins(w, 0)).toBe(dear);
+    }
+  });
+
+  it("of engines in the box, the most overhauled comes out first, then a painted one, then the last put in", () => {
+    const world = buildStarterWorld();
+    const ids = world.sim.newCarIds(4);
+    world.sim.box(ids.map((id) => ({ id, kind: "engine" as const })));
+    world.economy.overhauls.set(ids[1], { grade: 1, left: 0 });
+    world.sim.setLivery(ids[0], "red");
+    expect(idsFromBox(world, ["engine", "engine", "engine", "engine"])).toEqual([ids[1], ids[0], ids[3], ids[2]]);
   });
 });

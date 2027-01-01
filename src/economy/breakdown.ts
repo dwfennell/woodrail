@@ -364,6 +364,7 @@ export class Breakdown {
         this.events.push({ kind: "rerailed", crane: job.crane, target: job.target, goes });
       } else {
         sim.removeTrain(t.id);
+        sim.box(t.cars);
         this.host.removed();
         job.hoist = 0;
         this.removed++;

@@ -3,6 +3,7 @@ import type { DepotState } from "../economy";
 import type { CarKind } from "../sim";
 import { ROYAL_SHED_ROAD } from "../track/kits";
 import { MONTH_S } from "./calendar";
+import { idsFromBox } from "./engine-box";
 import { joinLine } from "./lines";
 import type { Progress } from "./progress";
 import type { World } from "./world";
@@ -87,6 +88,7 @@ export function toShed(world: Pick<World, "layout" | "sim" | "economy">, engine:
   const e = world.economy;
   e.royalShed = { name: world.sim.nameOf(engine), line: e.lineIdOf.get(engine) ?? -1 };
   world.sim.removeTrain(t.id);
+  world.sim.box(t.cars);
   e.prune();
   return true;
 }
@@ -99,13 +101,16 @@ export function bringOut(world: World, p: Progress): number {
   if (!inShed(world, p)) return -1;
   const shed = shedPiece(world);
   // (The engine at the road's open end, the saloons behind it toward the buffers: it drives out forwards.)
-  const placed = world.sim.addTrain(ROYAL_SET, { pieceId: shed, pathIndex: 0, reversed: true, s: ROYAL_SHED_ROAD - 20 });
+  const ids = idsFromBox(world, ROYAL_SET, ["royal"]);
+  const boxed = world.sim.boxed.has(ids[0]);
+  const placed = world.sim.addTrain(ROYAL_SET, { pieceId: shed, pathIndex: 0, reversed: true, s: ROYAL_SHED_ROAD - 20 }, ids);
   if (placed.kind !== "placed") return -1;
   const train = world.sim.getTrain(placed.trainId)!;
   for (const c of train.cars) world.sim.setLook(c.id, "royal");
   const engine = train.cars.find((c) => c.kind === "engine")!.id;
   const kept = world.economy.royalShed;
-  if (kept?.name) world.sim.setName(engine, kept.name);
+  // (From the box it has its name; an older save's has it only here.)
+  if (kept?.name && !boxed) world.sim.setName(engine, kept.name);
   if (kept && kept.line >= 0 && world.economy.lines.has(kept.line)) joinLine(world.economy, engine, kept.line);
   return engine;
 }
