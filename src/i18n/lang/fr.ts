@@ -1216,6 +1216,7 @@ const fr: Language = {
     "Boats only call at landings and harbours": "Les bateaux ne s'arrêtent qu'aux embarcadères et aux ports",
     "{boat} can't get there: it's on other water": "{boat} ne peut pas y aller : c'est sur d'autres eaux",
     "Waiting for a route: tap ✎ Route, then landings on this river, or the harbour it runs to": "Attend un itinéraire : touche ✎ Itinéraire, puis des embarcadères sur cette rivière, ou le port où elle mène",
+    "Waiting: no way by water to {place}. Change its route": "En attente : aucun accès par l'eau à cet arrêt : {place}. Change son itinéraire",
     "At {place}": "À quai : {place}",
     "its dock": "son embarcadère",
     "Going to {place}": "En route vers : {place}",
