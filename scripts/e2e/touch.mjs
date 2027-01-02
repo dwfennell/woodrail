@@ -268,7 +268,7 @@ async function selectThenDrag(ctx, p) {
       const until = performance.now() + 3000;
       const wait = () => (kind() !== "press" || performance.now() > until ? r(kind()) : requestAnimationFrame(wait));
       requestAnimationFrame(() => requestAnimationFrame(wait));
-    }, Math.max(0, window.__downAt + ms - performance.now()))), [ms, ms >= 380]);
+    }, Math.max(0, window.__downAt + ms - performance.now()))), [ms, ms >= 250]);
     // What the hold was at the end (its state, the touches, the mode), for a failing check to say why.
     holdWhy = await p.evaluate(() => {
       const i = window.woodrail.interaction;
@@ -301,6 +301,77 @@ async function selectThenDrag(ctx, p) {
     const short = await p.evaluate(() => window.woodrail.interaction.mode.kind);
     const after = await where();
     check("a short press (200 ms) doesn't pick it up (it's a tap: selected)", short === "idle" && JSON.stringify(after.piece) === JSON.stringify(before.piece) && (await p.evaluate(() => !document.querySelector(".piece-card").hidden)), `mode ${short}; piece ${before.piece} → ${after.piece}`);
+  }
+  const stamped = (type, x, y, t) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  // 2b-quick. How quick the pickup is, and that a pan starting on the piece still pans (the hold was 380 ms, too slow:
+  // it's HOLD_MS, 250). Decided by the events' own times, so these are exact however loaded the machine: a finger that
+  // rests 300 ms, then moves, has picked the piece up (at 380 it was a pan); one that moves off at 200 ms pans.
+  const restThenMove = async (restMs) => {
+    await p.keyboard.press("Escape");
+    [sx, sy] = await onScreen();
+    const before = await where();
+    const s = Date.now() / 1000;
+    await stamped("touchStart", sx, sy, s);
+    for (let k = 1; k <= 6; k++) await stamped("touchMove", sx - 4 * k, sy, s + restMs / 1000 + 0.016 * k);
+    const mode = await p.evaluate(() => window.woodrail.interaction.mode.kind);
+    await stamped("touchEnd", 0, 0, Math.max(Date.now() / 1000, s + restMs / 1000 + 0.2));
+    await p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
+    return { mode, before, after: await where() };
+  };
+  const rested = await restThenMove(300);
+  check("quick pickup: a finger that rests 300 ms on a piece, then moves, has picked it up (at the old 380 ms it panned)", rested.mode === "drag-piece", `mode ${rested.mode} ${JSON.stringify(rested.before)} → ${JSON.stringify(rested.after)}`);
+  const early = await restThenMove(200);
+  check("…one that moves off after 200 ms pans, and leaves the piece where it was", early.mode !== "drag-piece" && JSON.stringify(early.after.piece) === JSON.stringify(early.before.piece), `mode ${early.mode}; piece ${early.before.piece} → ${early.after.piece}`);
+  // By the timer (the finger rests and doesn't move): how long from the finger down to the piece in the hand, by the
+  // page's clock. On a loaded machine a timer and a frame run late, so it's checked only against the hold's time and
+  // reported; on a phone it's the hold's 250 ms and a frame.
+  {
+    await p.keyboard.press("Escape");
+    [sx, sy] = await onScreen();
+    const waitPickup = p.evaluate(() => new Promise((r) => {
+      window.addEventListener("pointerdown", (e) => {
+        const t = e.timeStamp;
+        const until = t + 5000;
+        const tick = () => {
+          const k = window.woodrail.interaction.mode.kind;
+          if (k !== "press" || performance.now() > until) r({ kind: k, ms: Math.round(performance.now() - t) });
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }, { capture: true, once: true });
+    }));
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+    await stamped("touchStart", sx, sy, Date.now() / 1000);
+    const took = await waitPickup;
+    await lift();
+    check("quick pickup: a finger resting on a piece picks it up by itself, no sooner than the hold's 250 ms", took.kind === "drag-piece" && took.ms >= 240, `${took.kind} after ${took.ms} ms (was 380 ms and a frame)`);
+  }
+  // A pan that starts on the piece and gets going slowly (1 px a frame for its first frames, crossing the 10 px slop at
+  // about 145 ms, then 10 px a frame): still a pan, never picked up, the piece left where it was and the view moved.
+  {
+    await p.keyboard.press("Escape");
+    [sx, sy] = await onScreen();
+    const before = await where();
+    const s = Date.now() / 1000;
+    await stamped("touchStart", sx, sy, s);
+    // (Stamped at the finger's own pace, sent without waiting on the page: a round trip a move would stretch it into a
+    // finger resting first.)
+    let x = sx;
+    let tk = s;
+    for (let k = 1; k <= 24; k++) {
+      x -= k <= 9 ? 1.2 : 10;
+      tk = s + 0.016 * k;
+      await stamped("touchMove", x, sy, tk);
+    }
+    const lifted = await p.evaluate(() => window.woodrail.interaction.mode.kind);
+    await stamped("touchMove", x, sy, tk + 0.15);
+    await stamped("touchEnd", 0, 0, tk + 0.16);
+    await p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
+    const after = await where();
+    // (A loaded machine may run the hold's timer before it delivers the pan's moves: then the late moves put the piece
+    // back, so what counts is where it is at the end, and the mode once the moves are in.)
+    const mode = await p.evaluate(() => window.woodrail.interaction.mode.kind);
+    check("a slow-starting pan from a piece pans the view and doesn't pick the piece up", mode !== "drag-piece" && JSON.stringify(after.piece) === JSON.stringify(before.piece) && (after.view[0] !== before.view[0] || after.view[1] !== before.view[1]), `mode ${mode} (after the moves: ${lifted}); piece ${before.piece} → ${after.piece}; view ${before.view} → ${after.view}`);
   }
   await p.keyboard.press("Escape");
   [sx, sy] = await onScreen();
@@ -363,11 +434,17 @@ async function selectThenDrag(ctx, p) {
   await p.keyboard.press("Escape");
   // 2b'. A slow phone (QA): the hold is decided by when things happened (the events' own times), not by which arrives
   // first. The touches are stamped with the times they happened at, then delivered late.
-  const stamped = (type, x, y, t) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
   // A pan whose moves (stamped 30–80 ms in) are only delivered after the hold's time is up: still a pan, put back.
   await p.keyboard.press("Escape");
   [sx, sy] = await onScreen();
   const before = await where();
+  // (The ground under the finger as it comes down, by the gestures' own reckoning: where the pan should keep it.)
+  const pressedGround = await p.evaluate(([x, y]) => {
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    const g = w.touchCamera.gestures.groundAt({ x: x - r.left, y: y - r.top }, { width: w.canvas.clientWidth, height: w.canvas.clientHeight }, new w.camera.position.constructor());
+    return g ? [g.x, g.y, g.z] : [0, 0, 0];
+  }, [sx, sy]);
   let s0 = Date.now() / 1000;
   await stamped("touchStart", sx, sy, s0);
   await new Promise((r) => setTimeout(r, 900));
@@ -375,10 +452,20 @@ async function selectThenDrag(ctx, p) {
   for (let k = 1; k <= 6; k++) await stamped("touchMove", sx + 6 * k, sy, s0 + 0.03 + 0.01 * k);
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const lateMoves = await p.evaluate(() => window.woodrail.interaction.mode.kind);
+  // …and the view takes the whole pan up, from where the finger came down: the ground pressed is under the finger now
+  // (it used to follow only from the move after the put-back, lagging the finger by what it had moved till then).
+  const slip = await p.evaluate(([[x, y, z], fx, fy]) => {
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    w.camera.updateMatrixWorld();
+    const q = new w.camera.position.constructor(x, y, z).project(w.camera);
+    return Math.round(Math.hypot(r.left + ((q.x + 1) / 2) * r.width - fx, r.top + ((1 - q.y) / 2) * r.height - fy));
+  }, [pressedGround, sx + 36, sy]);
   await stamped("touchEnd", 0, 0, Date.now() / 1000);
   await p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
   const after = await where();
-  check("slow phone: a pan's moves delivered after the hold's time is up stay a pan (put back)", lateMoves !== "drag-piece" && JSON.stringify(after.piece) === JSON.stringify(before.piece), `mode ${lateMoves}; piece ${before.piece} → ${after.piece}`);
+  check("slow phone: a pan's moves delivered after the hold's time is up stay a pan (put back)", lateMoves !== "drag-piece" && JSON.stringify(after.piece) === JSON.stringify(before.piece), `mode ${lateMoves}; piece ${before.piece} → ${after.piece}; view ${before.view} → ${after.view}`);
+  check("…and the view takes the whole pan up: the ground pressed is under the finger", slip !== null && slip <= 4, `${slip} px off the finger`);
   // A real hold whose timer is late: the drag's first moves, stamped 450 ms in, arrive first: picked up.
   await p.keyboard.press("Escape");
   [sx, sy] = await onScreen();

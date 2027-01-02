@@ -232,6 +232,8 @@ export type Mode =
         t: number;
         /** When (ms after `t`) the finger first went past the slop, or null. */
         strayedAt: number | null;
+        /** How long it must rest: `HOLD_MS`, or drawing on a line's body `DRAW_HOLD_MS` (a drag there draws a branch). */
+        ms: number;
         /** A train held: it's picked up only once the finger moves (let go, and it's just selected, still running). */
         armed?: boolean;
       };

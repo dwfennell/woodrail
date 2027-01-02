@@ -23,7 +23,7 @@ Not in scope: the economy, the sim, or drawing logic, beyond the gestures that s
 - `e2e:draw` takes more than 1.5 h; run it by group with E2E_ONLY.
 - Run long jobs in the background with a log, then grep the log.
 
-**Touch timing.** Send touches with CDP `Input.dispatchTouchEvent` and explicit timestamps. Hold and pin are decided by event time (decideHold), not by when an event arrives. Hold is 380 ms, pin 450 ms, HOLD_SLOP 10 px and BRANCH_SLOP 7 px.
+**Touch timing.** Send touches with CDP `Input.dispatchTouchEvent` and explicit timestamps. Hold and pin are decided by event time (decideHold), not by when an event arrives. Hold is 250 ms (380 ms drawing, on a line's body), pin 450 ms, HOLD_SLOP 10 px and BRANCH_SLOP 7 px.
 
 **Wait on conditions, not sleeps.** Use `woodrail.settled()`, `!director.busy`, a toast's `.show` with its transform settled, and train speed above 0. Headless frames can take seconds.
 

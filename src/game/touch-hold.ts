@@ -5,9 +5,14 @@ import type { DragTarget } from "./drag-rule";
  * drag without selecting it first. A finger that moves first pans, as it always has (see `dragMoves`), so panning a busy
  * map never grabs anything; a quick tap still selects (or, on cargo, moves it).
  *
- * HOLD_MS: 380 ms. Long enough that a finger landing to pan (which moves within a frame or two) or a tap (well under
- * 250 ms) never counts; shorter than the 500 ms the phone's own long-press menus take, since here it's the main way to
- * move things and should feel quick, not like waiting for a menu.
+ * HOLD_MS: 250 ms (was 380, which players found too slow to be the main way of moving things). A pan has left the
+ * slop long before it: a finger landing to pan moves within a frame or two (a quick one 10 px in 30 to 60 ms, a slow
+ * start by 150), and it's the slop crossed first, by the events' own times, that makes it a pan however late the moves
+ * arrive. A tap is mostly over by 150 ms; a slow one held past 250 lifts the piece, but letting go unmoved puts it back
+ * and selects it, as the tap would have. Well short of the phone's own long-press menus (400 to 500 ms).
+ *
+ * DRAW_HOLD_MS: 380 ms, drawing, on a line's body, where a drag draws a branch: a branch stroke started slowly (a few
+ * pixels a frame, QA Draw N1) needs the longer wait to show it's leaving the line before the hold picks the piece up.
  *
  * HOLD_SLOP: 10 px. A finger held still wobbles a few pixels; 10 is what a tap allows here (and about what iOS allows a
  * long press), so a deliberate hold isn't spoilt by a tremble, while a pan has left it within its first frames.
@@ -15,7 +20,8 @@ import type { DragTarget } from "./drag-rule";
  * It's decided by when things happened (the events' own timestamps), not by which arrives first: on a slow phone the
  * moves of a pan can be delivered after the hold's timer, and the timer can fire late after a real hold.
  */
-export const HOLD_MS = 380;
+export const HOLD_MS = 250;
+export const DRAW_HOLD_MS = 380;
 export const HOLD_SLOP = 10;
 
 /**
@@ -64,8 +70,8 @@ export function undoesHold(at: number, travel: number, lifted: boolean, ms = HOL
 /**
  * Drawing, a press on a line's body (a branch's start): this far (px) off the line, across it, and it's begun to leave
  * it (a slow-starting branch stroke), not a hold. A resting finger wobbles 4 to 6 px (QA: a 4 px wobble across the
- * line drew a switch and a curve); a slow start, a few pixels a frame, is past 7 within a few frames of the hold's 380
- * ms. Along the line, a wobble up to the hold's own slop.
+ * line drew a switch and a curve); a slow start, a few pixels a frame, is past 7 within a few frames of the
+ * hold's `DRAW_HOLD_MS`. Along the line, a wobble up to the hold's own slop.
  */
 export const BRANCH_SLOP = 7;
 

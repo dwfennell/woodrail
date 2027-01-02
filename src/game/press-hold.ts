@@ -8,7 +8,7 @@ import { coalesced, type Mode, type Press } from "./interaction-types";
 import type { PlaceRules } from "./place-rules";
 import type { RoadHand } from "./road-hand";
 import type { PinHint, PinHintState } from "./switch-pin";
-import { branchStrayed, decideHold, HOLD_MS, HOLD_SLOP, holdPicksUp, PIN_HOLD_MS, undoesHold } from "./touch-hold";
+import { branchStrayed, decideHold, DRAW_HOLD_MS, HOLD_MS, HOLD_SLOP, holdPicksUp, PIN_HOLD_MS, undoesHold } from "./touch-hold";
 import { pressPins } from "./touch-pick";
 
 /** What the press's timers read from the interaction that owns them: its parts, its mode, and the gestures they start. */
@@ -106,12 +106,13 @@ export class PressHold {
     if (this.drawing && !branch && !house) return;
     if (m.press.kind === "piece" && (this.picking || (this.placeRules.fixedLabel(m.press.pieceId) && !this.placeRules.movesAsPlaced(m.press.pieceId)))) return;
     if (m.press.kind === "depot" && this.placeRules.movableIndustry(m.press.depotId) === -1) return;
-    m.hold = { timer: window.setTimeout(() => this.holdFired(m), HOLD_MS), t, strayedAt: null };
-    this.holdFrom = t;
+    const ms = branch ? DRAW_HOLD_MS : HOLD_MS;
+    m.hold = { timer: window.setTimeout(() => this.holdFired(m), ms), t, strayedAt: null, ms };
+    this.holdFrom = { t, ms };
   }
 
-  /** When (event time) the last press that may become a hold came down, till the gesture ends: see `beginTwist`. */
-  holdFrom: number | null = null;
+  /** When (event time) the last press that may become a hold came down, and its hold's time, till the gesture ends: see `beginTwist`. */
+  holdFrom: { t: number; ms: number } | null = null;
 
   /**
    * A press on a switch's lever (or its semaphore), with a finger or a mouse: if it rests `PIN_HOLD_MS`, the switch is
@@ -204,7 +205,7 @@ export class PressHold {
     requestAnimationFrame(() => {
       const h = m.hold;
       if (this.mode !== m || !h || h.armed) return;
-      const outcome = decideHold(h.strayedAt, performance.now() - h.t, this.touches.size);
+      const outcome = decideHold(h.strayedAt, performance.now() - h.t, this.touches.size, h.ms);
       if (outcome !== "hold") return;
       // A signal: a long press opens its card (signals spec §4); a drag then moves it.
       if (m.press.kind === "signal") {
@@ -224,7 +225,7 @@ export class PressHold {
       m.hold = undefined;
       if (!this.host.startDrag(m)) return;
       this.heldStill = { pointerId: m.pointerId, x: m.x, y: m.y, press: m.press };
-      this.heldUnsure = { pointerId: m.pointerId, x: m.x, y: m.y, t: h.t, press: m };
+      this.heldUnsure = { pointerId: m.pointerId, x: m.x, y: m.y, t: h.t, ms: h.ms, press: m };
       this.host.updateDrag(m.x, m.y);
       // (The buzz waits a frame: moves a slow phone delivers late may yet undo the pickup, and it shouldn't buzz then.)
       const drag = this.mode;
@@ -237,7 +238,7 @@ export class PressHold {
    * If the first moves to come say the finger had strayed before the hold's time was up, it was a pan: put it back.
    * Settled (null) by the first move from after that time.
    */
-  heldUnsure: { pointerId: number; x: number; y: number; t: number; press: Extract<Mode, { kind: "press" }> } | null = null;
+  heldUnsure: { pointerId: number; x: number; y: number; t: number; ms: number; press: Extract<Mode, { kind: "press" }> } | null = null;
 
   /**
    * A branch waiting for its way: the moves a slow phone ran together into this event, in order, so the switch faces
@@ -273,10 +274,10 @@ export class PressHold {
     if (!u || u.pointerId !== e.pointerId) return false;
     for (const c of coalesced(e)) {
       const at = c.timeStamp - u.t;
-      if (at >= HOLD_MS) break;
+      if (at >= u.ms) break;
       // (Drawing, on a line's body: a few pixels across it is enough, and it was a branch, not a pan.)
-      const strayed = at < HOLD_MS && this.strayed(u.press, c.clientX - u.x, c.clientY - u.y);
-      if (strayed || undoesHold(at, Math.hypot(c.clientX - u.x, c.clientY - u.y), false)) {
+      const strayed = at < u.ms && this.strayed(u.press, c.clientX - u.x, c.clientY - u.y);
+      if (strayed || undoesHold(at, Math.hypot(c.clientX - u.x, c.clientY - u.y), false, u.ms)) {
         this.heldUnsure = null;
         this.heldStill = null;
         this.host.cancel();
@@ -287,11 +288,11 @@ export class PressHold {
           this.mode = { kind: "draw-track", pointerId: e.pointerId };
           this.feelBranch(e);
           this.host.updateDrawFrom(e);
-        }
+        } else if (e.pointerType === "touch") this.game.touchCamera.takeOver(e.pointerId, u.x, u.y, e.timeStamp);
         return true;
       }
     }
-    if (e.timeStamp - u.t >= HOLD_MS) this.heldUnsure = null;
+    if (e.timeStamp - u.t >= u.ms) this.heldUnsure = null;
     return false;
   }
 }
