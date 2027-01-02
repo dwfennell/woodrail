@@ -18,7 +18,7 @@ Two jobs share this file. You are the **builder** when the user asks you directl
 
 ## Runs
 
-`.crew/scripts/crew-run.sh <agent> <work|answer|review|advise> <n>` starts one agent detached, in its own worktree, and returns at once. What it prints:
+`.crew/scripts/crew-run.sh <agent> <work|answer|review|advise> <n>` starts one agent detached and returns at once. Nothing it does needs a clean checkout. It makes the agent its own worktree; with `--here` (work, answer, advise) the agent uses this checkout instead, uncommitted changes included. Use `--here` when the user wants that, or when advice depends on uncommitted work. `review here` reviews this checkout's changes with no issue or PR; relay the saved text. What it prints:
 
 - `started: <agent> <role> <n>` and `progress: <file>`: it runs on its own; the board shows it as `run`.
 - `running: <agent> <role> <n> since <time>`: a run already holds that item, maybe another agent's. Report it; start nothing.
@@ -26,7 +26,7 @@ Two jobs share this file. You are the **builder** when the user asks you directl
 - crew-run fails inside your own sandbox (`not found on PATH`, `cannot create .git/crew`, `Operation not permitted`): ask the user to approve running it outside the sandbox, or give them the exact command to run. Never work around a sandbox, and never take it as a reason for a fallback review.
 - `claimed: <agent|unknown>`, or `session: <agent> is building #<n> in a session`: the task is someone else's. Leave it; report who (Check in, rule 1 for a session, rule 13 otherwise). Except `claimed: unknown` right after that task's author run failed: its own half-claim (rule 4).
 - `same family: <agent> is the author of #<n>`: pick a reviewer or advisor from another family.
-- `busy: <path> holds <branch>`: the branch is checked out elsewhere. For a work run, report it as in progress there. For an answer run, put it under Needs you with the line for that session or app (for example tell Codex "answer the review on PR #21"), or `git worktree remove <path>` if nothing uses it.
+- `busy: <path> holds <branch>`: the branch is checked out elsewhere. If that is your own earlier worktree for the task, carry on there. For a work run, report it as in progress there. For an answer run, put it under Needs you with the line for that session or app (for example tell Codex "answer the review on PR #21"), or start it with `--here` to work in that checkout as it is, or `git worktree remove <path>` if nothing uses it.
 - `capped: 2 rounds`: no review was started; the PR is at 2 rounds.
 - `stuck: <agent> <role> <n> (<last result>, twice)`: two failed attempts. Needs you, with the stop command it names (that resets it).
 
@@ -42,11 +42,11 @@ The runner posts reviews and advice itself (signed, on the PR or issue, or in th
 
 ## You are the builder
 
-AGENTS.md sends you here once the task exists, its brief written from the template in Hand this out (with Consult and Suggested), its worktree prepared (`crew-run.sh <you> work <n> --prepare`), and then claimed `(session)` with the printed branch. As the builder, run the version check once and post no lead notes. Everything happens in this conversation, where the user can steer:
+AGENTS.md sends you here once the task exists, its brief written from the template in Hand this out (with Consult and Suggested), its workspace prepared (`crew-run.sh <you> work <n> --prepare`: this checkout and branch, dirty or not; on the base branch it switches to a new one and your changes come along), and then claimed `(session)` with the printed branch. Relay any `shared:` or `note:` line it prints. Add `--worktree` only if the user wants the work kept apart. As the builder, run the version check once and post no lead notes. Everything happens in this conversation, where the user can steer:
 
 1. **Plan.** Post your plan as one post: your signature, then `Plan:`.
-2. **Consult**, if the brief says yes: start one or two advisors from other families (`crew-run.sh <other> advise <n>`). `wait` on each until it is done, relaying each `progress:` or `activity:` line in one short line. The runner posts their advice. Answer every point in one post (taken or not, and why). Scope or cost changes go to the user.
-3. **Build** in the prepared worktree. Run the tests. Give the user one short progress line at each milestone.
+2. **Consult**, if the brief says yes: start one or two advisors from other families (`crew-run.sh <other> advise <n>`, with `--here` if the plan builds on uncommitted work). `wait` on each until it is done, relaying each `progress:` or `activity:` line in one short line. The runner posts their advice. Answer every point in one post (taken or not, and why). Scope or cost changes go to the user.
+3. **Build** in the prepared workspace. Commit only your own files (Shared checkouts in AGENTS.md). Run the tests. Give the user one short progress line at each milestone.
 4. **PR.** Open it (`Closes #<n>`, the `review` label); in local mode post `Ready for review.`
 5. **Review.** Start a reviewer from another family (`crew-run.sh <other> review <pr>`) and `wait`. Answer every point in one post: fix it and say `fixed in <sha>`, or `disagree: <reason>`.
 6. **Round 2** only if a point was answered with a fix: review and answer once more. At most 2 rounds.
@@ -120,7 +120,7 @@ When the board's `source` is `local` (no GitHub remote, or `git config crew.mode
 - **PRs.** A task whose author posted `Ready for review.` appears in the board's `prs` (`local: true`, `head` is its branch). Check in works on it unchanged.
 - **Full text** (open points, a dispute): read the task file.
 - **Your notes** are paragraphs appended to the task file, starting with the signature and `(<UTC time>)`, for example `**[crew lead]** (2026-12-15T10:00:00Z) started claude review`.
-- **Merging** (only the task the user named, same conditions as Merging): only when the main checkout is clean and on `crew.base`, run `git merge --squash <branch>` there, commit `Task #N: <title> (squash)`, set the task file's first line to `Status: done`, append a note. Never push. Otherwise tell the user `git switch <base> && git merge --squash <branch>`.
+- **Merging** (only the task the user named, same conditions as Merging): only when the main checkout is on `crew.base` and `git merge-tree --write-tree <base> <branch>` exits 0 (no conflicts; it prints the merged `<tree>`). It need not be clean. List the files with `git diff --name-only --no-renames <base> <tree>`; if the list is empty, or `git status --porcelain --ignored -- <files>` prints anything (uncommitted changes, or an ignored file in the way), stop and tell the user. Otherwise run `git restore --source=<tree> --staged --worktree -- <files>`, then `git commit -m "Task #N: <title> (squash)" -- <files>` (`git merge` would refuse beside staged changes; this leaves them staged). Check that `git show --stat HEAD` lists just those files. Then set the task file's first line to `Status: done`, append a note. Never push. Otherwise tell the user `git switch <base> && git merge --squash <branch>`.
 - **Update / remove the crew:** a branch and a commit, no push, no PR; tell the user the branch to merge locally.
 
 ## Other requests
@@ -131,7 +131,7 @@ When the board's `source` is `local` (no GitHub remote, or `git config crew.mode
 - **"consult on #N" / "review #N":** run that checkpoint now, with agents of other families than the author (`advise` for one or two, or `review`), then `wait`. The runner posts them. At most 2 review rounds.
 - **A cloud agent as lead:** A cloud lead can only read the board and report. Tell the user to run a check-in locally to start agents.
 - **"update the crew":** follow `.crew/UPDATE.md`.
-- **"remove the crew":** on a new branch `crew/remove`, run `.crew/scripts/crew-section.sh remove .`, delete `.crew/` and `.github/workflows/crew-review-claude.yml` if it exists, then commit. On GitHub, push and open a PR signed `**[crew lead]**`; in local mode, commit only: no push, no PR, tell the user the branch to merge. Then `git switch <base>`, so the checkout keeps its `.crew/` until the user merges. Labels can stay. The user merges.
+- **"remove the crew":** work in a temporary worktree, so the user's checkout stays as it is: `tmp="$(mktemp -d)/crew" && git worktree add -b crew/remove "$tmp" <base>` (`origin/<base>` after a fetch on GitHub). Run `.crew/scripts/crew-section.sh remove "$tmp"`; in `$tmp`, delete `.crew/` and `.github/workflows/crew-review-claude.yml` if it exists, then commit. On GitHub, push and open a PR signed `**[crew lead]**`; in local mode, commit only: no push, no PR, tell the user the branch to merge. Then `git worktree remove "$tmp"`. Labels can stay. The user merges.
 
 ## Report format
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Usage: crew-run.sh <agent> <role> <number> [--dry-run] [--fallback] [--take]
-#        crew-run.sh <agent> work <number> --prepare [--take]
+#        crew-run.sh <agent> work <number> --prepare [--take] [--worktree]
+#        crew-run.sh <agent> review here [--about "<text>"]
 #        crew-run.sh wait <agent> <role> <number>
 #        crew-run.sh stop <agent> <role> <number>
 #   agent: claude | gemini | codex. "gemini" runs the Antigravity CLI (`agy`),
@@ -15,6 +16,17 @@
 #   command: <the exact command>
 #   started: <agent> <role> <n>
 #   progress: <file>
+# No role needs a clean checkout: nothing here stashes, resets or commits.
+# --here (work, answer, advise) runs the agent in the checkout this is called
+# from instead of its own worktree, uncommitted changes included: work on the
+# current branch (on the base or a detached HEAD it first switches to
+# <agent>/<n>-<slug>, which takes uncommitted changes along); answer in
+# whichever checkout holds the PR's branch; advise reads the files as they are.
+# "review here" reviews this checkout's changes against the base, committed or
+# not, new files included, with no issue or PR; the text is not posted, only
+# saved ("result: review ready", then "output: <file>" from wait). Files named
+# like secrets (.env*, *.pem, *.key) are left out of the diff.
+# A line "shared: ..." names other crew runs writing in the same checkout.
 # --dry-run prints the first three lines and creates nothing: a missing
 # worktree shows as "(would create)", and no lock, prompt or input file is
 # written.
@@ -59,9 +71,10 @@
 #   "claimed: unknown" / "claimed: <agent>": a work run on a task claimed
 #   without a readable claim, or by another agent, unless --take. --take never
 #   overrides "same family:" or a live run ("running:").
-# --prepare (work only): the building session's workspace. Creates or reuses
-# the branch <agent>/<n>-<slug> from the base in <repo>-crew/<agent>-<n>,
-# prints "worktree: <path>" and "branch: <name>", and starts nothing. The
+# --prepare (work only): the building session's workspace: this checkout, as
+# with --here, or with --worktree the branch <agent>/<n>-<slug> from the base
+# in <repo>-crew/<agent>-<n>. Prints "worktree: <path>" and "branch: <name>"
+# (then "uncommitted:", "shared:" and "note:" lines if any), starts nothing. The
 # session's own claim is no obstacle; another agent's session claim is, unless
 # --take.
 # Base: `git config crew.base`, else origin's default branch, else main, else
@@ -90,7 +103,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 . "$HERE/crew-lib.sh"
 
 usage() {
-  echo "usage: crew-run.sh [wait|stop] claude|gemini|codex work|answer|advise|review <number> [--dry-run] [--fallback] [--take] [--prepare] [--effort light|standard|deep]" >&2
+  echo "usage: crew-run.sh [wait|stop] claude|gemini|codex work|answer|advise|review <number> [--dry-run] [--fallback] [--take] [--prepare [--worktree]] [--here] [--effort light|standard|deep]" >&2
+  echo "       crew-run.sh [wait|stop] claude|gemini|codex review here [--about <text>] [--dry-run] [--effort light|standard|deep]" >&2
   exit 2
 }
 
@@ -368,6 +382,7 @@ supervise() {
   # a second line: the base moved during the run (the board warns about it)
   line="$(base_moved_note)"
   [ -n "$line" ] && printf '%s\n' "$line" >> "$s_base.result"
+  case "$s_agent_progress" in */.crew-progress-*) rm -f "$s_agent_progress" ;; esac
   crew_lock_release "$lock" pid "$$"
 }
 
@@ -498,6 +513,8 @@ post_output() {
     } > "$tmp.2" && mv -f "$tmp.2" "$tmp"
   fi
   mv -f "$tmp" "$s_md"
+  # "review here": there is nowhere to post; wait names the file
+  if [ "$s_number" = here ]; then echo "result: review ready"; return 0; fi
   if [ "$s_github" = 1 ]; then
     if [ "$s_role" = review ]; then
       gh pr review "$s_number" --comment --body-file "$s_md" >> "$s_log" 2>&1
@@ -633,6 +650,10 @@ dry_run=0
 fallback=0
 take=0
 prepare=0
+here=0
+worktree=0
+about=""
+want_about=0
 effort=""
 want_effort=0
 args=()
@@ -642,26 +663,39 @@ for a in "$@"; do
     want_effort=0
     continue
   fi
+  if [ "$want_about" = 1 ]; then about="$a"; want_about=0; continue; fi
   case "$a" in
     --effort) [ "$action" = start ] || usage; want_effort=1 ;;
     --dry-run) [ "$action" = start ] || usage; dry_run=1 ;;
     --fallback) [ "$action" = start ] || usage; fallback=1 ;;
     --take) [ "$action" = start ] || usage; take=1 ;;
     --prepare) [ "$action" = start ] || usage; prepare=1 ;;
+    --here) [ "$action" = start ] || usage; here=1 ;;
+    --worktree) [ "$action" = start ] || usage; worktree=1 ;;
+    --about) [ "$action" = start ] || usage; want_about=1 ;;
     *) args+=("$a") ;;
   esac
 done
-[ "$want_effort" = 0 ] || usage
+[ "$want_effort" = 0 ] && [ "$want_about" = 0 ] || usage
 [ "${#args[@]}" -eq 3 ] || usage
 agent="${args[0]}"
 role="${args[1]}"
 number="${args[2]}"
 case "$agent" in claude|gemini|codex) ;; *) usage ;; esac
 case "$role" in work|answer|advise|review) ;; *) usage ;; esac
-case "$number" in ''|*[!0-9]*) usage ;; esac
+case "$number" in
+  here) [ "$role" = review ] && [ "$here" -eq 0 ] && [ "$fallback" -eq 0 ] && [ "$take" -eq 0 ] || usage ;;
+  ''|*[!0-9]*) usage ;;
+  *) [ -z "$about" ] || usage
+     # a numbered review reads the PR's head, never this checkout
+     [ "$role" != review ] || [ "$here" -eq 0 ] || usage ;;
+esac
 if [ "$prepare" -eq 1 ]; then
   [ "$role" = work ] && [ "$dry_run" -eq 0 ] || usage
+  # the session builds in this checkout unless it asks for its own worktree
+  [ "$worktree" -eq 1 ] || here=1
 fi
+[ "$worktree" -eq 0 ] || { [ "$prepare" -eq 1 ] && [ "$here" -eq 0 ]; } || usage
 
 # prog: the program that runs the agent
 prog="$agent"
@@ -701,6 +735,7 @@ answer_task() {
 task_number="$number"
 [ "$role" = answer ] && task_number="$(answer_task "$number")"
 slot="$(crew_slot "$role" "$task_number" "$agent")"
+[ "$number" = here ] && slot="review-here-$agent"
 base_file="$out_dir/$slot"
 lock="$base_file.lock"
 
@@ -845,6 +880,67 @@ use_branch() {
   wt_state=created
 }
 
+# use_here <branch>: this checkout as it is, on its current branch (sets
+# branch). On the base or a detached HEAD, switches to <branch>, creating it
+# from HEAD if needed: git carries uncommitted changes along, or refuses and
+# changes nothing.
+use_here() {
+  local cur other
+  wt="$repo_dir"; wt_state=here
+  cur="$(git -C "$wt" symbolic-ref --short -q HEAD)"
+  if [ -n "$cur" ] && [ "$cur" != "${default_branch#origin/}" ] && [ "$cur" != main ] && [ "$cur" != master ]; then
+    branch="$cur"
+    return 0
+  fi
+  branch="$1"
+  other="$(worktree_of_branch "$branch")"
+  if [ -n "$other" ]; then echo "busy: $other holds $branch"; exit 0; fi
+  [ "$dry_run" -eq 1 ] && return 0
+  if git -C "$repo_dir" show-ref --verify --quiet "refs/heads/$branch"; then
+    # git would otherwise replace ignored files (.env) the branch tracks
+    git_quiet switch --no-overwrite-ignore "$branch"
+  else
+    git_quiet switch -c "$branch"
+  fi
+}
+
+# here_lines: what the caller should know about the shared checkout $wt:
+# uncommitted changes, other live crew runs writing in it, another task's branch
+here_lines() {
+  local n l env other=""
+  n="$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  [ "$n" -eq 0 ] || echo "uncommitted: $n changed or new files, left as they are"
+  for l in "$out_dir"/author-*.lock; do
+    [ -f "$l/env" ] && [ "$l" != "$lock" ] || continue
+    tr '\0' '\n' < "$l/env" | grep -qxF "s_wt=$wt" && crew_lock_live "$l" || continue
+    other="$other${other:+, }$(basename "$l" .lock)"
+  done
+  [ -z "$other" ] || echo "shared: $other is writing in this checkout too"
+  case "$branch" in
+    */"$task_number"-*) ;;
+    claude/[0-9]*|codex/[0-9]*|gemini/[0-9]*)
+      echo "note: $branch looks like another task's branch; a PR from it carries that work too" ;;
+  esac
+}
+
+# The diff leaves these out, tracked or not.
+NOT_SHOWN=(':(exclude,glob)**/.env*' ':(exclude,glob)**/*.pem' ':(exclude,glob)**/*.key')
+
+# here_diff <commit>: this checkout's changes since <commit>, committed or
+# not, new files included (ignored ones not). Works on a copy of the index, so
+# what is staged stays as it is.
+here_diff() {
+  local idx real rc
+  real="$(git -C "$repo_dir" rev-parse --path-format=absolute --git-path index)" || return 1
+  idx="$(mktemp -d)" || return 1
+  [ ! -f "$real" ] || cp "$real" "$idx/index" || { rm -rf "$idx"; return 1; }
+  GIT_INDEX_FILE="$idx/index" git -C "$repo_dir" add -N -- . "${NOT_SHOWN[@]}" 2>/dev/null \
+    && GIT_INDEX_FILE="$idx/index" git -C "$repo_dir" diff --no-color --no-ext-diff "$1" -- . "${NOT_SHOWN[@]}"
+  rc=$?
+  rm -rf "$idx"
+  return "$rc"
+}
+
 # use_detached <path> <commit>: a detached worktree at <commit>.
 use_detached() {
   local path="$1" commit="$2"
@@ -862,6 +958,26 @@ use_detached() {
   mkdir -p "$wt_parent" || return 1
   git_quiet worktree add --detach "$path" "$commit" || return 1
   wt_state=created
+}
+
+# use_holder: with --here, the checkout that already has $branch, dirty or not
+use_holder() {
+  local other
+  [ "$here" -eq 1 ] || return 1
+  other="$(worktree_of_branch "$branch")"
+  [ -n "$other" ] || return 1
+  wt="$other"; wt_state=here
+}
+
+# use_readonly <commit>: where an advisor reads: this checkout with --here,
+# its uncommitted changes added to the input, else a detached worktree
+use_readonly() {
+  local d
+  [ "$here" -eq 1 ] || { use_detached "$wt_parent/$agent-$number-ro" "$1"; return; }
+  wt="$repo_dir"; wt_state=here
+  git -C "$wt" rev-parse --verify -q HEAD >/dev/null || return 0
+  d="$(here_diff HEAD)" || return 1
+  [ -z "$d" ] || input="$input"$'\n\n'"Uncommitted changes in the checkout you are reading (work in progress):"$'\n\n'"$d"
 }
 
 # fetch_branch <name>: update origin/<name> (skipped with --dry-run)
@@ -932,20 +1048,20 @@ local_task_file() {
 # task file's claim names.
 local_task_branch() {
   local b matches="" count=0 claim
+  claim="$("$HERE/crew-board.sh" "$repo_dir" 2>/dev/null | jq -r --argjson n "$number" \
+    '[.tasks[] | select(.number == $n)][0].claim.branch // empty' 2>/dev/null)"
+  if [ -n "$claim" ] && git -C "$repo_dir" show-ref --verify --quiet "refs/heads/$claim"; then
+    printf '%s\n' "$claim"
+    return 0
+  fi
   for b in $(git -C "$repo_dir" for-each-ref --format='%(refname:short)' refs/heads/); do
     case "$b" in
       */"$number"-*) matches="$matches$b"$'\n'; count=$((count + 1)) ;;
     esac
   done
+  [ "$count" -eq 0 ] && return 1
   if [ "$count" -eq 1 ]; then
     printf '%s' "$matches"
-    return 0
-  fi
-  [ "$count" -eq 0 ] && return 1
-  claim="$("$HERE/crew-board.sh" "$repo_dir" | jq -r --argjson n "$number" \
-    '[.tasks[] | select(.number == $n)][0].claim.branch // empty')"
-  if [ -n "$claim" ] && printf '%s' "$matches" | grep -qxF "$claim"; then
-    printf '%s\n' "$claim"
     return 0
   fi
   echo "crew-run: several branches match */$number-*:" $matches >&2
@@ -994,15 +1110,22 @@ stop_if_capped() {
   fi
 }
 
-# author_of <branch> <task>: the author's agent: the branch's <agent>/
-# prefix, else the agent the task's claim names on the board; nothing when
-# neither names one.
+# author_of <branch> <task>: the author's agent. The <agent>/ prefix when the
+# branch is <agent>/<task>-...; else the agent the task's claim names on the
+# board (a session may build on any branch); else the prefix; else nothing.
 author_of() {
-  case "$1" in claude/*|codex/*|gemini/*) echo "${1%%/*}"; return 0 ;; esac
-  case "$2" in ''|*[!0-9]*) return 0 ;; esac
-  "$HERE/crew-board.sh" "$repo_dir" 2>/dev/null | jq -r --argjson n "$2" \
-    '[.tasks[] | select(.number == $n)][0].claim.agent // empty
-     | select(. == "claude" or . == "codex" or . == "gemini")' 2>/dev/null
+  local prefix="" a=""
+  case "$1" in claude/*|codex/*|gemini/*) prefix="${1%%/*}" ;; esac
+  case "$2" in
+    ''|*[!0-9]*) ;;
+    *)
+      case "$1" in "$prefix/$2"-*) a="$prefix" ;; esac
+      [ -n "$a" ] || a="$("$HERE/crew-board.sh" "$repo_dir" 2>/dev/null | jq -r --argjson n "$2" \
+        '[.tasks[] | select(.number == $n)][0].claim.agent // empty
+         | select(. == "claude" or . == "codex" or . == "gemini")' 2>/dev/null)" ;;
+  esac
+  [ -n "$a" ] || a="$prefix"
+  [ -z "$a" ] || echo "$a"
 }
 
 # check_family <author>: review and advice come from another family than the
@@ -1062,16 +1185,33 @@ if [ "$role" = work ]; then
   [ -n "$slug" ] || slug=task
   branch="$agent/$number-$slug"
   base="$default_branch"
-  if [ "$github" -eq 1 ] && ! git -C "$repo_dir" show-ref --verify --quiet "refs/heads/$branch"; then
+  if [ "$here" -eq 1 ]; then
+    use_here "$branch" || die "could not switch to $branch with your changes in place; nothing was changed. Use another branch, or a worktree (--prepare --worktree; a run without --here)"
+  elif [ "$github" -eq 1 ] && ! git -C "$repo_dir" show-ref --verify --quiet "refs/heads/$branch"; then
     fetch_branch "$default_branch" || die "git fetch origin $default_branch failed"
     base="origin/$default_branch"
   fi
-  use_branch "$wt_parent/$agent-$number" "$branch" "$base" || die "could not prepare the worktree"
+  [ "$here" -eq 1 ] || use_branch "$wt_parent/$agent-$number" "$branch" "$base" || die "could not prepare the worktree"
   if [ "$prepare" -eq 1 ]; then
     echo "worktree: $wt"
     echo "branch: $branch"
+    [ "$here" -eq 0 ] || here_lines
     exit 0
   fi
+
+elif [ "$number" = here ]; then
+  # this checkout's own changes: no issue, no PR, nothing posted
+  wt="$repo_dir"; wt_state=here
+  branch="$(git -C "$wt" symbolic-ref --short -q HEAD || echo "(detached)")"
+  b="$default_branch"
+  [ "$github" -eq 1 ] && git -C "$wt" show-ref --verify --quiet "refs/remotes/origin/$b" && b="origin/$b"
+  head="$(git -C "$wt" merge-base "$b" HEAD 2>/dev/null)" || head="$(git -C "$wt" rev-parse --verify -q HEAD)" \
+    || die "no commits yet: nothing to compare with"
+  diff="$(here_diff "$head")" || die "could not read this checkout's changes"
+  if [ -z "$diff" ]; then echo "nothing to review: no changes against $b"; exit 0; fi
+  input="Changes in $wt (branch $branch) against $b, committed or not. Files named like secrets are left out."
+  [ -z "$about" ] || input="$input"$'\n\n'"What they are for: $about"
+  input="$input"$'\n\n'"Diff:"$'\n\n'"$diff"
 
 elif [ "$github" -eq 0 ]; then
   # Local mode: the task file stands in for both the issue and the PR.
@@ -1081,7 +1221,7 @@ elif [ "$github" -eq 0 ]; then
     check_family "$(author_of "$(local_task_branch 2>/dev/null)" "$number")"
     branch="$default_branch"
     input="$task_text"
-    use_detached "$wt_parent/$agent-$number-ro" "$default_branch" || die "could not prepare the worktree"
+    use_readonly "$default_branch" || die "could not prepare the worktree"
   else
     branch="$(local_task_branch)" || die "no local branch matches */$number-*"
     if [ "$role" = review ]; then
@@ -1096,7 +1236,7 @@ elif [ "$github" -eq 0 ]; then
       # The prompt is one argv word (Linux caps one at 128 KiB), so a local
       # answer gets pointers, not the file text or the diff.
       answer_note="Local mode: the review is in the task file $task_file (main checkout). Read it, and see the changes with: git diff $default_branch...$branch"
-      use_branch "$wt_parent/$agent-$number" "$branch" "" || die "could not prepare the worktree"
+      use_holder || use_branch "$wt_parent/$agent-$number" "$branch" "" || die "could not prepare the worktree"
     fi
   fi
 
@@ -1105,7 +1245,7 @@ elif [ "$role" = answer ]; then
   branch="$(printf '%s' "$pr" | jq -r '.headRefName // empty')"
   [ -n "$branch" ] || die "PR #$number has no head branch"
   fetch_branch "$branch" || die "git fetch origin $branch failed"
-  use_branch "$wt_parent/$agent-$number" "$branch" "origin/$branch" track || die "could not prepare the worktree"
+  use_holder || use_branch "$wt_parent/$agent-$number" "$branch" "origin/$branch" track || die "could not prepare the worktree"
 
 else
   # review or advise on GitHub
@@ -1139,7 +1279,7 @@ else
     fetch_branch "$default_branch" || die "git fetch origin $default_branch failed"
     head="origin/$default_branch"
   fi
-  use_detached "$wt_parent/$agent-$number-ro" "$head" || die "could not prepare the worktree"
+  use_readonly "$head" || die "could not prepare the worktree"
 fi
 
 # The progress file a work or answer agent appends to: in its own worktree
@@ -1148,6 +1288,12 @@ fi
 agent_progress="$base_file.progress"
 if [ "$role" = work ] || [ "$role" = answer ]; then
   agent_progress="$wt/.crew-progress"
+  # a shared checkout may hold several runs, and the user's files: a name of
+  # this run's own, which the supervisor removes when the run ends
+  if [ "$wt_state" = here ]; then
+    agent_progress="$wt/.crew-progress-$task_number-$$"
+    [ ! -e "$agent_progress" ] || die "$agent_progress is in the way"
+  fi
 fi
 
 # Wording that differs between GitHub and local mode, filled into the prompt.
@@ -1159,6 +1305,8 @@ if [ "$github" -eq 1 ]; then
   p_pr="PR #$number in $repo"
   p_push="Push fixes to $branch."
   p_poststart="$signature"
+elif [ "$number" = here ]; then
+  p_task="" p_brief="" p_claim="" p_deliver="" p_push="" p_poststart="$signature"
 else
   local_file="$(local_task_file)" || die "no task file for #$number in $home/.agents/tasks"
   p_task="task #$number (the task file $local_file, in the main checkout; local mode, no GitHub)"
@@ -1169,11 +1317,18 @@ else
   p_push="Commit fixes on $branch; don't push. Append your answers to the task file."
   p_poststart="$signature (<UTC time>)"
 fi
+[ "$number" = here ] && p_pr="the changes in this checkout (no PR or issue: ignore what follows about them)"
 prompt="$(fill_prompt "$(crew_root)/prompts/$role.md" REPO="$repo" NUMBER="$number" \
   AGENT="$agent" SIGNATURE="$signature" BRANCH="$branch" TEST_COMMAND="$test_command" \
   ROUND="$round" TASK="$p_task" BRIEF="$p_brief" CLAIM="$p_claim" DELIVER="$p_deliver" \
   PR="$p_pr" PUSH="$p_push" POSTSTART="$p_poststart" PROGRESS="$agent_progress")" \
   || die "could not fill the $role prompt"
+if [ "$wt_state" = here ] && { [ "$role" = work ] || [ "$role" = answer ]; }; then
+  prompt="$prompt"$'\n\n'"You are in a checkout shared with the user ($wt), on branch $branch. It may hold uncommitted changes that aren't yours: that is fine, work around them. Commit only the files you changed (\`git add\` your new files, then \`git commit -- <your files>\`). Never stash, reset, restore, clean or switch branches. Before you change a file, check \`git status --porcelain -- <file>\`: if it already has uncommitted edits that aren't yours, leave that file alone, do the rest, and post \`Needs user: <file> has uncommitted edits; may I change and commit it?\`"
+fi
+if [ "$wt_state" = here ] && { [ "$role" = review ] || [ "$role" = advise ]; }; then
+  prompt="$prompt"$'\n\n'"You are reading the user's own checkout, uncommitted work included. Don't open files that may hold secrets (.env*, *.pem, *.key). Your text may be posted: don't quote or describe uncommitted work that has nothing to do with the question."
+fi
 if [ -n "$answer_note" ]; then
   prompt="$prompt"$'\n\n'"$answer_note"
 fi
@@ -1208,7 +1363,7 @@ fi
 # "Effort: light|standard|deep" line, else standard: low, medium or high for
 # each agent. Claude starts without the user's MCP servers
 # (--strict-mcp-config, no --mcp-config).
-[ -n "$effort" ] || effort="$(brief_effort "${effort_task:-$task_number}")"
+[ -n "$effort" ] || [ "$number" = here ] || effort="$(brief_effort "${effort_task:-$task_number}")"
 case "$effort" in
   light) level=low ;;
   deep) level=high ;;
@@ -1288,6 +1443,7 @@ fi
 echo "worktree: $wt ($wt_state)"
 echo "branch: $branch"
 echo "command:$shown"
+if [ "$wt_state" = here ] && { [ "$role" = work ] || [ "$role" = answer ]; }; then here_lines; fi
 
 [ "$dry_run" -eq 1 ] && exit 0
 
@@ -1315,8 +1471,11 @@ fi
 # The board's item for this run before it starts (ITEM_JQ), the supervisor's
 # baseline for the outcome; {} when the board cannot be read.
 task_path=""
-[ "$github" -eq 0 ] && task_path="$(local_task_file)"
-before="$(board_item "$repo_dir" "$number" "$task_number" "$role" "$github" "$task_path")"
+before=""
+if [ "$number" != here ]; then
+  [ "$github" -eq 0 ] && task_path="$(local_task_file)"
+  before="$(board_item "$repo_dir" "$number" "$task_number" "$role" "$github" "$task_path")"
+fi
 [ -n "$before" ] || before='{}'
 write_line "$base_file.before.json" "$before" || die "cannot write $base_file.before.json"
 # the base's commit now, so the supervisor can tell if it moved during the run
@@ -1335,9 +1494,9 @@ if [ "$agent_progress" != "$base_file.progress" ]; then
   rm -f "$agent_progress"
   : > "$agent_progress" || die "cannot write $agent_progress"
   exclude="$common/info/exclude"
-  if ! grep -qxF '/.crew-progress' "$exclude" 2>/dev/null; then
+  if ! grep -qxF '/.crew-progress*' "$exclude" 2>/dev/null; then
     mkdir -p "$common/info" || die "cannot create $common/info"
-    { [ -s "$exclude" ] && [ -n "$(tail -c 1 "$exclude")" ] && echo; echo '/.crew-progress'; } >> "$exclude" \
+    { [ -s "$exclude" ] && [ -n "$(tail -c 1 "$exclude")" ] && echo; echo '/.crew-progress*'; } >> "$exclude" \
       || die "cannot write $exclude"
   fi
 fi
