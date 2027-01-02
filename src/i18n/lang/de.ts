@@ -1064,6 +1064,7 @@ const de: Language = {
     "Boats only call at landings and harbours": "Boote legen nur an Anlegern und Häfen an",
     "{boat} can't get there: it's on other water": "{boat} kommt dort nicht hin: Das ist ein anderes Gewässer",
     "Waiting for a route: tap ✎ Route, then landings on this river, or the harbour it runs to": "Wartet auf eine Route: Tippe ✎ Route an, dann Anleger an diesem Fluss oder den Hafen, in den er mündet",
+    "Waiting: no way by water to {place}. Change its route": "Wartet: Kein Wasserweg zu diesem Halt: {place}. Ändere die Route",
     "At {place}": "Liegt hier: {place}",
     "its dock": "an seinem Anleger",
     "Going to {place}": "Fährt nach: {place}",

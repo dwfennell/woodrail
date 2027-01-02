@@ -236,5 +236,16 @@ describe("tugs at the seaport", () => {
     const fleet = new Fleet(() => w);
     const b = fleet.launch(L)!;
     expect(fleet.addStop(b.id, H)).toMatch(/other water/);
+    // (On its route all the same, as a dock moved to other water since: it waits, and its card says why.)
+    const nameOf = (id: number) => (id === H ? "the harbour" : "the landing");
+    b.stops.push({ depotId: H, action: "both" });
+    for (let i = 0; i < 60; i++) fleet.tick(1);
+    expect(b.docked).toBe(true);
+    expect(fleet.status(b, nameOf)).toBe("Waiting: no way by water to the harbour. Change its route");
+    b.going = false;
+    expect(fleet.status(b, nameOf)).toBe("Stopped");
+    b.going = true;
+    b.stops.splice(1, 1, { depotId: L, action: "both" });
+    expect(fleet.status(b, nameOf)).toBe("At the landing");
   });
 });

@@ -443,8 +443,11 @@ export class Fleet {
     const name = (id: number) => this.world().economy.depot(id) && nameOf(id);
     if (b.stops.length < 2) return tr("Waiting for a route: tap ✎ Route, then landings on this river, or the harbour it runs to");
     if (!b.going) return tr("Stopped");
+    const next = b.stops[this.nextOf(b)].depotId;
+    // (A landing moved to other water since it was put on the route: the boat waits at its dock, `stuck`.)
+    if (b.docked && name(next) && !this.wayBetween(b.stops[b.from].depotId, next).way) return tr("Waiting: no way by water to {place}. Change its route", { place: name(next)! });
     if (b.docked) return tr("At {place}", { place: name(b.stops[b.from].depotId) || tr("its dock") });
-    return tr("Going to {place}", { place: name(b.stops[this.nextOf(b)].depotId) || tr("its next stop") });
+    return tr("Going to {place}", { place: name(next) || tr("its next stop") });
   }
 
   /**
